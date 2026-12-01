@@ -585,7 +585,7 @@ export function TopToolbar({
                       }}
                     >
                       <Upload size={14} aria-hidden="true" />
-                      <span>Import (.json/.mup/.mm/.md)</span>
+                      <span>Import (.json/.mup/.mm/.md/.html)</span>
                     </button>
                     <button
                       type="button"

@@ -22,6 +22,7 @@ import {
   wrapCrossLinkLabelLines,
 } from "./layoutEngine";
 import { renderRichNodeContent } from "./llmMathNormalizer";
+import { parseHtmlOutline } from "./htmlOutlineImporter";
 import { parseMarkdownToSubtree, type SubtreeBranch } from "./markdownToSubtree";
 import { getContrastTextColor, MIND_THEMES } from "./themes";
 import { createBlankMap, makeId } from "./treeOps";
@@ -1672,6 +1673,19 @@ export function importMapFromFileContent(filename: string, rawText: string): Min
 
   if (lower.endsWith(".mm") || lower.endsWith(".xml")) {
     return importFreeMindXml(rawText, fallbackTitle);
+  }
+
+  if (lower.endsWith(".html") || lower.endsWith(".htm")) {
+    const parsedHtml = parseHtmlOutline(rawText, fallbackTitle);
+    return normalizeImportedDocument(
+      {
+        title: parsedHtml.title,
+        rootIds: parsedHtml.rootIds,
+        nodes: parsedHtml.nodes,
+        crossLinks: [],
+      },
+      fallbackTitle
+    );
   }
 
   if (lower.endsWith(".md") || lower.endsWith(".markdown") || lower.endsWith(".txt")) {

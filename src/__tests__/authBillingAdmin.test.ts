@@ -560,6 +560,68 @@ describe("Multi-User Maps, BYOK Vault, 3-Trial Anti-Abuse, KBZPay & Admin API", 
     expect(managedData.usage.mode).toBe("managed");
     expect(managedData.usage.monthlyRemaining).toBe(149);
   });
+
+  it("reports truncated=true and finishReason=MAX_TOKENS when upstream Gemini hits output token limit", async () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "lazymindmap-trunc-test-"));
+    tempDirs.push(tempDir);
+
+    const middleware = createApiMiddleware(tempDir, {
+      forceLocal: true,
+      requireAuthForCloudMaps: true,
+      llmFetch: (async () =>
+        new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                finishReason: "MAX_TOKENS",
+                content: {
+                  parts: [{ text: '{"explanation": "cut off mid-sentence' }],
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )) as typeof fetch,
+    });
+
+    const server = http.createServer((req, res) => {
+      void middleware(req, res, () => {
+        res.writeHead(404);
+        res.end("Not found");
+      });
+    });
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+    const addr = server.address();
+    const port = typeof addr === "object" && addr ? addr.port : 0;
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    const chatRes = await fetch(`${baseUrl}/api/llm/chat`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-BYOK-Key": "AIza-test-key",
+      },
+      body: JSON.stringify({
+        mode: "byok_session",
+        provider: "gemini",
+        model: "gemini-3.1-flash-lite",
+        systemPrompt: "Sys",
+        messages: [{ role: "user", content: "Import huge file" }],
+      }),
+    });
+
+    expect(chatRes.status).toBe(200);
+    const body = (await chatRes.json()) as {
+      ok: boolean;
+      text: string;
+      truncated: boolean;
+      finishReason: string;
+    };
+    expect(body.ok).toBe(true);
+    expect(body.truncated).toBe(true);
+    expect(body.finishReason).toBe("MAX_TOKENS");
+  });
 });
 
 function createInMemoryMongoClient() {

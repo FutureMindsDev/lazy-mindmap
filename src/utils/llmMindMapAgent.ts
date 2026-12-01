@@ -706,7 +706,6 @@ INSTRUCTIONS:
 2. Decide which EXISTING nodes should be modified (if the prompt asks to update, expand, fix, summarize, or attach info to an existing topic) and/or which NEW child/root nodes should be created.
 3. Return ONLY a valid JSON object matching this exact schema (no extra prose outside JSON, or inside a \`\`\`json code fence):
 {
-  "explanation": "Concise response explaining the changes made and explicitly naming the nodes modified or created.",
   "operations": [
     {
       "type": "modify_node",
@@ -737,10 +736,12 @@ INSTRUCTIONS:
       "attachFiles": false,
       "children": []
     }
-  ]
+  ],
+  "explanation": "Brief 1-3 sentence summary naming the nodes modified or created."
 }
 
 RULES:
+- Keep "explanation" brief (1-3 short sentences) so output tokens are reserved for "operations".
 - Use exact node IDs from the provided Current Mind Map Nodes JSON.
 - If the user didn't specify a target node and no existing node is clearly related, create child nodes under the currently selected node (or Primary Root ID if nothing is selected), OR create a new root node if they asked for a separate topic.
 - Use rich Markdown, KaTeX math ($...$ or $$...$$), task lists (- [ ]), tables, or fenced code/mermaid blocks inside node text when appropriate.
@@ -810,6 +811,22 @@ function extractJsonPayload(rawText: string): LlmStructuredPayload | null {
   return null;
 }
 
+function looksLikeMalformedJsonResponse(rawText: string): boolean {
+  const trimmed = rawText.trim();
+  if (!trimmed) return false;
+  const unwrapped = trimmed.replace(/^```(?:json)?\s*/i, "").trim();
+  if (!unwrapped.startsWith("{") && !unwrapped.startsWith("[")) {
+    return false;
+  }
+  if (/^\{[\s\S]*"(?:explanation|operations|type|branches|parentId|nodeId)"\s*:/.test(unwrapped)) {
+    return true;
+  }
+  if (/^```\s*json\b/i.test(trimmed)) {
+    return true;
+  }
+  return /^\{\s*"[A-Za-z0-9_]+"/.test(unwrapped);
+}
+
 function resolveExistingNodeId(doc: MindMapDocument, idOrLabel?: string): string | null {
   if (!idOrLabel) return null;
   const trimmed = idOrLabel.trim();
@@ -877,7 +894,8 @@ export function parseAndApplyLlmResponse(
   doc: MindMapDocument,
   rawResponse: string,
   fallbackParentId: string,
-  uploadedFiles: LlmChatFile[] = []
+  uploadedFiles: LlmChatFile[] = [],
+  options?: { truncated?: boolean; finishReason?: string }
 ): {
   doc: MindMapDocument;
   explanation: string;
@@ -890,8 +908,20 @@ export function parseAndApplyLlmResponse(
 
   const structured = extractJsonPayload(rawResponse);
 
-  // Fallback: treat plain Markdown response as subtree branches under fallbackParentId
+  // Guard against truncated or malformed JSON so broken payloads are never dumped into a single node
   if (!structured || !Array.isArray(structured.operations) || structured.operations.length === 0) {
+    if (options?.truncated || looksLikeMalformedJsonResponse(rawResponse)) {
+      const reasonHint = options?.truncated
+        ? `The AI response hit the output token limit (${options.finishReason || "MAX_TOKENS"}) and was cut off before finishing the mind map operations.`
+        : "The AI returned an incomplete or malformed JSON response before finishing the mind map operations.";
+      return {
+        doc,
+        explanation: `${reasonHint} No nodes were changed. Try breaking large inputs into smaller requests, or use Menu → Import for .html, .mup, .mm, .md, or .json mind map files.`,
+        affectedNodes: [],
+        firstAffectedNodeId: null,
+      };
+    }
+
     const branches: SubtreeBranch[] = parseMarkdownToSubtree(rawResponse);
     if (branches.length === 0) {
       return {
@@ -1172,6 +1202,7 @@ export async function callLlmProvider(params: {
   authToken?: string | null;
   deviceFingerprint?: string | null;
   onUsageUpdate?: (usage: Record<string, unknown>) => void;
+  onMeta?: (meta: { truncated?: boolean; finishReason?: string }) => void;
 }): Promise<string> {
   const { config, systemPrompt, messages } = params;
   const effectiveMode: AiAccessMode = params.mode || config.mode || "byok_session";
@@ -1252,9 +1283,20 @@ export async function callLlmProvider(params: {
         } catch {}
         throw new LlmApiError(errMsg, proxyRes.status, rawError, code);
       }
-      const data = JSON.parse(rawBody) as { text?: string; usage?: Record<string, unknown> };
+      const data = JSON.parse(rawBody) as {
+        text?: string;
+        truncated?: boolean;
+        finishReason?: string;
+        usage?: Record<string, unknown>;
+      };
       if (data.usage && params.onUsageUpdate) {
         params.onUsageUpdate(data.usage);
+      }
+      if (params.onMeta) {
+        params.onMeta({
+          truncated: Boolean(data.truncated),
+          finishReason: data.finishReason,
+        });
       }
       return String(data.text || "");
     }
@@ -1314,8 +1356,18 @@ export async function callLlmProvider(params: {
       throw new LlmApiError(extractDirectError(raw, res.statusText), res.status, raw);
     }
     const parsed = JSON.parse(raw) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      candidates?: Array<{
+        finishReason?: string;
+        content?: { parts?: Array<{ text?: string }> };
+      }>;
     };
+    const finishReason = parsed.candidates?.[0]?.finishReason;
+    if (params.onMeta) {
+      params.onMeta({
+        truncated: finishReason === "MAX_TOKENS",
+        finishReason,
+      });
+    }
     return (parsed.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("").trim();
   }
 
@@ -1350,7 +1402,14 @@ export async function callLlmProvider(params: {
     throw new LlmApiError(extractDirectError(raw, res.statusText), res.status, raw);
   }
   const parsed = JSON.parse(raw) as {
-    choices?: Array<{ message?: { content?: string } }>;
+    choices?: Array<{ finish_reason?: string; message?: { content?: string } }>;
   };
+  const finishReason = parsed.choices?.[0]?.finish_reason;
+  if (params.onMeta) {
+    params.onMeta({
+      truncated: finishReason === "length",
+      finishReason,
+    });
+  }
   return String(parsed.choices?.[0]?.message?.content || "").trim();
 }
