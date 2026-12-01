@@ -1401,4 +1401,136 @@ describe("Node Detaching (Floating Toolbar Batch & Drag Far Away)", () => {
     // Null/unknown drag id yields empty preview set
     expect(getVisibleDragPreviewIds(doc, null).size).toBe(0);
   });
+
+  it("imports MindMup (.outline.html), MindMeister (nested lists), and generic HTML outlines with rich notes", () => {
+    // 1. MindMup outline HTML with multiple <h1> roots, <h2>-<h5> nesting, <ul><li>, <br>, and <div class="note-content">
+    const mindMupHtml = `<!DOCTYPE html>
+<html>
+<head><title>CSE</title></head>
+<body>
+  <h1>CSE326<br>Javascript</h1>
+  <h2>VARIABLES</h2>
+  <h3>var</h3>
+  <h4>redeclared &amp; updated</h4>
+  <h1>CSE423<br>VIRTUALIZATION</h1>
+  <h2>COMPONENTS</h2>
+  <h3>I/O</h3>
+  <h4>mechanism</h4>
+  <h5>Xen: Indirect driver model</h5>
+  <ul>
+    <li>Split Driver Model
+      <ul>
+        <li>front-end =&gt; Domain U</li>
+        <li>back-end =&gt; Domain 0</li>
+      </ul>
+    </li>
+  </ul>
+  <h2>TYPES OF HYPERVISORS</h2>
+  <h3>by architecture</h3>
+  <h4>Type 1: bare metal</h4>
+  <div class="note-content"><p>Runs <b>directly on hardware</b>.</p><ul><li><b>Architecture:</b> Hardware <span>$\\rightarrow$</span> Hypervisor</li></ul></div>
+  <h5>installed directly on hardware</h5>
+</body>
+</html>`;
+
+    const fromMindMupHtml = importMapFromFileContent("CSE.outline.html", mindMupHtml);
+    expect(fromMindMupHtml.title).toBe("CSE");
+    expect(fromMindMupHtml.rootIds).toHaveLength(2);
+
+    const root1 = fromMindMupHtml.nodes[fromMindMupHtml.rootIds[0]];
+    expect(root1.text).toBe("CSE326\nJavascript");
+    const varsNode = fromMindMupHtml.nodes[root1.childrenIds[0]];
+    expect(varsNode.text).toBe("VARIABLES");
+    const varNode = fromMindMupHtml.nodes[varsNode.childrenIds[0]];
+    expect(varNode.text).toBe("var");
+    const redeclaredNode = fromMindMupHtml.nodes[varNode.childrenIds[0]];
+    expect(redeclaredNode.text).toBe("redeclared & updated");
+
+    const root2 = fromMindMupHtml.nodes[fromMindMupHtml.rootIds[1]];
+    expect(root2.text).toBe("CSE423\nVIRTUALIZATION");
+    const compNode = fromMindMupHtml.nodes[root2.childrenIds[0]];
+    const ioNode = fromMindMupHtml.nodes[compNode.childrenIds[0]];
+    const mechNode = fromMindMupHtml.nodes[ioNode.childrenIds[0]];
+    const xenNode = fromMindMupHtml.nodes[mechNode.childrenIds[0]];
+    expect(xenNode.text).toBe("Xen: Indirect driver model");
+    const splitNode = fromMindMupHtml.nodes[xenNode.childrenIds[0]];
+    expect(splitNode.text).toBe("Split Driver Model");
+    expect(splitNode.childrenIds).toHaveLength(2);
+    expect(fromMindMupHtml.nodes[splitNode.childrenIds[0]].text).toBe("front-end => Domain U");
+
+    const hyperNode = fromMindMupHtml.nodes[root2.childrenIds[1]];
+    const byArchNode = fromMindMupHtml.nodes[hyperNode.childrenIds[0]];
+    const type1Node = fromMindMupHtml.nodes[byArchNode.childrenIds[0]];
+    expect(type1Node.text).toBe("Type 1: bare metal");
+    expect(type1Node.notes).toContain("**directly on hardware**");
+    expect(type1Node.notes).toContain("- **Architecture:** Hardware $\\rightarrow$ Hypervisor");
+    expect(fromMindMupHtml.nodes[type1Node.childrenIds[0]].text).toBe(
+      "installed directly on hardware"
+    );
+
+    // 2. MindMeister / pure nested <ul><li> HTML outline with <p class="note"> and links
+    const mindMeisterHtml = `<html><body>
+      <ul>
+        <li>Project Plan
+          <p class="note">Created in <em>MindMeister</em></p>
+          <ul>
+            <li>Research <a href="https://example.com/docs">Docs</a></li>
+            <li>Implementation</li>
+          </ul>
+        </li>
+      </ul>
+    </body></html>`;
+
+    const fromListHtml = importMapFromFileContent("plan.html", mindMeisterHtml);
+    expect(fromListHtml.rootIds).toHaveLength(1);
+    const listRoot = fromListHtml.nodes[fromListHtml.rootIds[0]];
+    expect(listRoot.text).toBe("Project Plan");
+    expect(listRoot.notes).toBe("Created in *MindMeister*");
+    expect(listRoot.childrenIds).toHaveLength(2);
+    expect(fromListHtml.nodes[listRoot.childrenIds[0]].text).toBe(
+      "Research [Docs](https://example.com/docs)"
+    );
+
+    // 3. Generic HTML outline with <article>/<section> containers and <p> notes
+    const genericHtml = `<main><article>
+      <h1>Main Topic</h1>
+      <p>Introductory context paragraph.</p>
+      <section><h2>Subtopic A</h2><blockquote>Key quote</blockquote></section>
+    </article></main>`;
+
+    const fromGenericHtml = importMapFromFileContent("notes.htm", genericHtml);
+    expect(fromGenericHtml.rootIds).toHaveLength(1);
+    const genRoot = fromGenericHtml.nodes[fromGenericHtml.rootIds[0]];
+    expect(genRoot.text).toBe("Main Topic");
+    expect(genRoot.notes).toBe("Introductory context paragraph.");
+    const subA = fromGenericHtml.nodes[genRoot.childrenIds[0]];
+    expect(subA.text).toBe("Subtopic A");
+    expect(subA.notes).toBe("> Key quote");
+  });
+
+  it("refuses to dump truncated or malformed JSON into a single node and reports truncation cleanly", () => {
+    const doc = createInitialMap();
+    const truncatedJson = `{
+  "explanation": "### Phase 1: Hierarchy & Structure Analysis Findings\\n\\n6. **CSE202 OOPS (C++):** \`<iomanip>\` manipulators, \`static\` variables with code snippet`;
+
+    const applied = parseAndApplyLlmResponse(doc, truncatedJson, doc.rootIds[0], [], {
+      truncated: true,
+      finishReason: "MAX_TOKENS",
+    });
+
+    expect(applied.doc).toBe(doc);
+    expect(applied.affectedNodes).toHaveLength(0);
+    expect(applied.firstAffectedNodeId).toBeNull();
+    expect(applied.explanation).toMatch(/token limit|MAX_TOKENS/i);
+    expect(applied.explanation).toMatch(/Menu → Import/i);
+
+    const malformedNoFlag = parseAndApplyLlmResponse(
+      doc,
+      '```json\n{\n  "operations": [\n    { "type": "create_root_node", "text": "Cut off',
+      doc.rootIds[0]
+    );
+    expect(malformedNoFlag.doc).toBe(doc);
+    expect(malformedNoFlag.affectedNodes).toHaveLength(0);
+    expect(malformedNoFlag.explanation).toMatch(/incomplete or malformed JSON/i);
+  });
 });

@@ -420,11 +420,18 @@ async function callUpstreamLlm({
       };
     }
     const data = JSON.parse(rawText);
-    const replyText = (data?.candidates?.[0]?.content?.parts || [])
+    const candidate = data?.candidates?.[0];
+    const replyText = (candidate?.content?.parts || [])
       .map((p) => p?.text || "")
       .join("")
       .trim();
-    return { ok: true, text: replyText };
+    const finishReason = String(candidate?.finishReason || "");
+    return {
+      ok: true,
+      text: replyText,
+      finishReason,
+      truncated: finishReason === "MAX_TOKENS",
+    };
   }
 
   if (provider === "anthropic") {
@@ -481,7 +488,7 @@ async function callUpstreamLlm({
       },
       body: JSON.stringify({
         model: targetModel,
-        max_tokens: maxOutputTokens || 4096,
+        max_tokens: maxOutputTokens || 8192,
         system: systemPrompt,
         messages,
       }),
@@ -502,7 +509,13 @@ async function callUpstreamLlm({
       .map((c) => c.text || "")
       .join("")
       .trim();
-    return { ok: true, text: replyText };
+    const finishReason = String(data?.stop_reason || "");
+    return {
+      ok: true,
+      text: replyText,
+      finishReason,
+      truncated: finishReason === "max_tokens",
+    };
   }
 
   // OpenAI or OpenAI-compatible custom endpoint (with SSRF check already enforced for custom)
@@ -564,8 +577,15 @@ async function callUpstreamLlm({
     };
   }
   const data = JSON.parse(rawText);
-  const replyText = String(data?.choices?.[0]?.message?.content || "").trim();
-  return { ok: true, text: replyText };
+  const choice = data?.choices?.[0];
+  const replyText = String(choice?.message?.content || "").trim();
+  const finishReason = String(choice?.finish_reason || "");
+  return {
+    ok: true,
+    text: replyText,
+    finishReason,
+    truncated: finishReason === "length",
+  };
 }
 
 /**
@@ -1514,7 +1534,7 @@ export function createApiMiddleware(
 
           provider = "gemini";
           model = aiConfig.trialModel || "gemini-3.1-flash-lite";
-          maxOutputTokens = 4096;
+          maxOutputTokens = 16384;
 
           const upstreamResult = await callUpstreamLlm({
             provider,
@@ -1569,6 +1589,8 @@ export function createApiMiddleware(
             {
               ok: true,
               text: upstreamResult.text,
+              truncated: Boolean(upstreamResult.truncated),
+              ...(upstreamResult.finishReason ? { finishReason: upstreamResult.finishReason } : {}),
               usage: {
                 mode: "trial",
                 model,
@@ -1628,7 +1650,7 @@ export function createApiMiddleware(
 
           provider = aiConfig.managedProvider || "gemini";
           model = aiConfig.managedModel || "gemini-3.1-flash-lite";
-          maxOutputTokens = 4096;
+          maxOutputTokens = 32768;
 
           const upstreamResult = await callUpstreamLlm({
             provider,
@@ -1675,6 +1697,8 @@ export function createApiMiddleware(
             {
               ok: true,
               text: upstreamResult.text,
+              truncated: Boolean(upstreamResult.truncated),
+              ...(upstreamResult.finishReason ? { finishReason: upstreamResult.finishReason } : {}),
               usage: {
                 mode: "managed",
                 model,
@@ -1712,6 +1736,8 @@ export function createApiMiddleware(
             {
               ok: true,
               text: upstreamResult.text,
+              truncated: Boolean(upstreamResult.truncated),
+              ...(upstreamResult.finishReason ? { finishReason: upstreamResult.finishReason } : {}),
               usage: { mode },
             },
             cookieHeaderObj

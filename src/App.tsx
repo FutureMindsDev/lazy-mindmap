@@ -2180,7 +2180,7 @@ export function App() {
       <input
         ref={importInputRef}
         type="file"
-        accept=".json,.mup,.mm,.md,.markdown,.txt"
+        accept=".json,.mup,.mm,.md,.markdown,.txt,.html,.htm"
         hidden
         onChange={async (e) => {
           const file = e.target.files?.[0];

@@ -718,18 +718,23 @@ export function LlmAssistantDrawer({
       const curSelected = selectedIdsRef.current;
       const curPrimary = primarySelectedIdRef.current;
       const systemPrompt = buildMindMapSystemPrompt(curDoc, curSelected, userFiles);
+      let replyMeta: { truncated?: boolean; finishReason?: string } = {};
       const rawReply = await callLlmProvider({
         config,
         mode: effectiveRunMode,
         systemPrompt,
         messages: historyUpToUserMsg,
+        onMeta: (meta) => {
+          replyMeta = meta;
+        },
       });
 
       const applied = parseAndApplyLlmResponse(
         docRef.current,
         rawReply,
         curPrimary,
-        userFiles
+        userFiles,
+        replyMeta
       );
 
       if (applied.doc !== docRef.current) {
