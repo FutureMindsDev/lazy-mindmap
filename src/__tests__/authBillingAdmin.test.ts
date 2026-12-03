@@ -12,8 +12,11 @@ import {
   normalizeEmailForAntiAbuse,
   validateExternalBaseUrl,
 } from "../../server/crypto.mjs";
-import { createApiMiddleware } from "../../server/api.mjs";
+import { createApiMiddleware, getDefaultDataDir } from "../../server/api.mjs";
 import { createMongoDatabase } from "../../server/mongoDb.mjs";
+import { createVercelHandler, restoreRequestUrl } from "../../server/vercelHandler.mjs";
+// @ts-expect-error api/index.mjs intentionally has no .d.mts inside api/ for Vercel function discovery
+import vercelEntrypoint from "../../api/index.mjs";
 import {
   LLM_CONFIG_STORAGE_KEY,
   loadLlmConfig,
@@ -815,5 +818,218 @@ describe("MongoDB Atlas Database Adapter", () => {
     expect(reviewRes.payment.status).toBe("approved");
     expect(reviewRes.user.subscription.status).toBe("active");
     expect(reviewRes.user.subscription.plan).toBe("monthly");
+  });
+});
+
+describe("Vercel Serverless Handler & MongoDB Upload Persistence", () => {
+  const tempDirs: string[] = [];
+  const servers: http.Server[] = [];
+
+  afterEach(async () => {
+    for (const s of servers.splice(0)) {
+      await new Promise<void>((resolve) => s.close(() => resolve()));
+    }
+    for (const dir of tempDirs.splice(0)) {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  async function startVercelServer(options: Record<string, unknown> = {}) {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "lazymindmap-vercel-"));
+    tempDirs.push(tempDir);
+    const handler = createVercelHandler({ dataDir: tempDir, ...options });
+    const server = http.createServer((req, res) => {
+      void handler(req, res);
+    });
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+    const addr = server.address();
+    const port = typeof addr === "object" && addr ? addr.port : 0;
+    return {
+      baseUrl: `http://127.0.0.1:${port}`,
+      tempDir,
+      handler,
+    };
+  }
+
+  it("routes /api/health, /api/auth/me, and /uploads/:filename directly and via Vercel rewrites", async () => {
+    expect(typeof vercelEntrypoint).toBe("function");
+    expect(restoreRequestUrl({ url: "/api/index?__lm_route=/api/admin/users&page=2&pageSize=10" })).toBe(
+      "/api/admin/users?page=2&pageSize=10"
+    );
+
+    const { baseUrl } = await startVercelServer({ forceLocal: true });
+
+    const healthDirect = await fetch(`${baseUrl}/api/health`);
+    expect(healthDirect.status).toBe(200);
+    const healthDirectJson = (await healthDirect.json()) as { status: string; dbBackend: string };
+    expect(healthDirectJson.status).toBe("ok");
+    expect(healthDirectJson.dbBackend).toBe("local");
+
+    const healthRewritten = await fetch(`${baseUrl}/api/index?__lm_route=/api/health`);
+    expect(healthRewritten.status).toBe(200);
+    expect(((await healthRewritten.json()) as { status: string }).status).toBe("ok");
+
+    const authMe = await fetch(`${baseUrl}/api/index?__lm_route=/api/auth/me`);
+    expect(authMe.status).toBe(200);
+    const authJson = (await authMe.json()) as { authenticated: boolean; billing: { maxTrialCount: number } };
+    expect(authJson.authenticated).toBe(false);
+    expect(authJson.billing.maxTrialCount).toBe(3);
+
+    // Local filesystem upload + retrieval via Vercel rewrite
+    const uploadRes = await fetch(`${baseUrl}/api/index?__lm_route=/api/uploads`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "node-badge.png",
+        mimeType: "image/png",
+        dataUrl: SAMPLE_PNG_DATA_URL,
+      }),
+    });
+    expect(uploadRes.status).toBe(200);
+    const uploaded = (await uploadRes.json()) as { url: string; name: string };
+    expect(uploaded.url.startsWith("/uploads/")).toBe(true);
+
+    const fetchedUpload = await fetch(
+      `${baseUrl}/api/index?__lm_route=${encodeURIComponent(uploaded.url)}`
+    );
+    expect(fetchedUpload.status).toBe(200);
+    expect(fetchedUpload.headers.get("content-type")).toBe("image/png");
+
+    // Unhandled non-API route ends cleanly with 404 JSON
+    const notFoundRes = await fetch(`${baseUrl}/not-an-api-route`);
+    expect(notFoundRes.status).toBe(404);
+  });
+
+  it("persists uploaded files in MongoDB and serves them via GET /uploads/:filename", async () => {
+    const mockClient = createInMemoryMongoClient();
+    const mongoDb = createMongoDatabase({
+      dbName: "lazymindmap_upload_test",
+      firebaseAuth: null,
+      client: mockClient,
+    });
+
+    const { baseUrl, tempDir, handler } = await startVercelServer({
+      db: mongoDb,
+      requireAuthForCloudMaps: true,
+    });
+
+    const uploadRes = await fetch(`${baseUrl}/api/uploads`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "diagram photo.png",
+        mimeType: "image/png",
+        dataUrl: SAMPLE_PNG_DATA_URL,
+      }),
+    });
+    expect(uploadRes.status).toBe(200);
+    const uploaded = (await uploadRes.json()) as {
+      url: string;
+      name: string;
+      size: number;
+      mimeType: string;
+    };
+    expect(uploaded.url).toMatch(/^\/uploads\/[a-f0-9-]+-diagram_photo\.png$/);
+    expect(uploaded.mimeType).toBe("image/png");
+
+    // Stored in MongoDB, NOT on the ephemeral local disk
+    const storedFilename = uploaded.url.slice("/uploads/".length);
+    expect(fs.existsSync(path.join(tempDir, "uploads", storedFilename))).toBe(false);
+
+    const expectedBytes = Buffer.from(SAMPLE_PNG_DATA_URL.split(",")[1], "base64");
+
+    const directGet = await fetch(`${baseUrl}${uploaded.url}`);
+    expect(directGet.status).toBe(200);
+    expect(directGet.headers.get("content-type")).toBe("image/png");
+    expect(Buffer.compare(Buffer.from(await directGet.arrayBuffer()), expectedBytes)).toBe(0);
+
+    const rewrittenGet = await fetch(
+      `${baseUrl}/api/index?__lm_route=${encodeURIComponent(uploaded.url)}`
+    );
+    expect(rewrittenGet.status).toBe(200);
+    expect(Buffer.compare(Buffer.from(await rewrittenGet.arrayBuffer()), expectedBytes)).toBe(0);
+
+    // Pre-parsed req.body simulation (Vercel @vercel/node runtime behavior)
+    let mockStatus = 0;
+    let mockBody = "";
+    const mockReq = {
+      method: "POST",
+      url: "/api/index?__lm_route=/api/uploads",
+      headers: { "content-type": "application/json" },
+      body: {
+        name: "preparsed.png",
+        mimeType: "image/png",
+        dataUrl: SAMPLE_PNG_DATA_URL,
+      },
+    } as unknown as http.IncomingMessage;
+    const mockResObj = {
+      writableEnded: false,
+      writeHead(code: number) {
+        mockStatus = code;
+      },
+      end(chunk?: string | Buffer) {
+        mockBody = chunk ? String(chunk) : "";
+        mockResObj.writableEnded = true;
+      },
+    };
+    const mockRes = mockResObj as unknown as http.ServerResponse;
+    await handler(mockReq, mockRes);
+    expect(mockStatus).toBe(200);
+    const preParsedJson = JSON.parse(mockBody) as { url: string };
+    expect(preParsedJson.url.startsWith("/uploads/")).toBe(true);
+
+    const missingRes = await fetch(`${baseUrl}/uploads/does-not-exist.png`);
+    expect(missingRes.status).toBe(404);
+  });
+
+  it("defaults dataDir to /tmp on Vercel and enforces the 4.5 MB payload / 3 MB upload limit", async () => {
+    const prevVercel = process.env.VERCEL;
+    const prevDataDir = process.env.DATA_DIR;
+    process.env.VERCEL = "1";
+    delete process.env.DATA_DIR;
+
+    try {
+      expect(getDefaultDataDir()).toBe("/tmp/lazymindmap-data");
+
+      const { baseUrl } = await startVercelServer({ forceLocal: true });
+      const overUploadBuf = Buffer.alloc(3 * 1024 * 1024 + 512, 65);
+      const overUploadDataUrl = `data:image/png;base64,${overUploadBuf.toString("base64")}`;
+
+      const uploadLimitRes = await fetch(`${baseUrl}/api/uploads`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: "too-big.png",
+          mimeType: "image/png",
+          dataUrl: overUploadDataUrl,
+        }),
+      });
+      expect(uploadLimitRes.status).toBe(413);
+      const uploadLimitBody = (await uploadLimitRes.json()) as { error: string; code: string };
+      expect(uploadLimitBody.code).toBe("UPLOAD_TOO_LARGE");
+      expect(uploadLimitBody.error).toContain("4.5 MB");
+
+      const overBodyBuf = Buffer.alloc(Math.floor(3.6 * 1024 * 1024), 66);
+      const overBodyDataUrl = `data:image/png;base64,${overBodyBuf.toString("base64")}`;
+      const bodyLimitRes = await fetch(`${baseUrl}/api/uploads`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: "way-too-big.png",
+          mimeType: "image/png",
+          dataUrl: overBodyDataUrl,
+        }),
+      });
+      expect(bodyLimitRes.status).toBe(413);
+      const bodyLimitJson = (await bodyLimitRes.json()) as { error: string; code: string };
+      expect(bodyLimitJson.code).toBe("PAYLOAD_TOO_LARGE");
+      expect(bodyLimitJson.error).toContain("4.5 MB");
+    } finally {
+      if (prevVercel === undefined) delete process.env.VERCEL;
+      else process.env.VERCEL = prevVercel;
+      if (prevDataDir === undefined) delete process.env.DATA_DIR;
+      else process.env.DATA_DIR = prevDataDir;
+    }
   });
 });

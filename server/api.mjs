@@ -12,15 +12,48 @@ import {
   normalizeEmailForAntiAbuse,
   validateExternalBaseUrl,
 } from "./crypto.mjs";
-import { createDatabase, CURATED_GEMINI_MODELS } from "./db.mjs";
+import { createDatabase, CURATED_GEMINI_MODELS, getDefaultDataDir } from "./db.mjs";
 import { extractRequestSignals, verifyAuthRequest } from "./auth.mjs";
 
+export { getDefaultDataDir };
+
 const MAX_BODY_BYTES = 35 * 1024 * 1024; // Allows ~25MB binary payload after base64 overhead
+const VERCEL_MAX_BODY_BYTES = Math.floor(4.5 * 1024 * 1024); // Vercel serverless 4.5 MB request limit
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+const VERCEL_MAX_UPLOAD_BYTES = 3 * 1024 * 1024; // ~3 MB binary fits within 4.5 MB base64 JSON payload
 const MAX_MANAGED_ATTACHMENT_BYTES = 5 * 1024 * 1024;
+const VERCEL_MAX_MANAGED_ATTACHMENT_BYTES = 3 * 1024 * 1024;
 const MAX_RECEIPT_BYTES = 5 * 1024 * 1024;
+const VERCEL_MAX_RECEIPT_BYTES = 3 * 1024 * 1024;
 const ALLOWED_PROVIDERS = new Set(["openai", "gemini", "anthropic", "custom"]);
 const ALLOWED_RECEIPT_MIMES = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp"]);
+
+function isVercelRuntime() {
+  return Boolean(process.env.VERCEL);
+}
+
+function getMaxBodyBytes() {
+  return isVercelRuntime() ? VERCEL_MAX_BODY_BYTES : MAX_BODY_BYTES;
+}
+
+function getMaxUploadBytes() {
+  return isVercelRuntime() ? VERCEL_MAX_UPLOAD_BYTES : MAX_UPLOAD_BYTES;
+}
+
+function getMaxReceiptBytes() {
+  return isVercelRuntime() ? VERCEL_MAX_RECEIPT_BYTES : MAX_RECEIPT_BYTES;
+}
+
+function getMaxManagedAttachmentBytes() {
+  return isVercelRuntime() ? VERCEL_MAX_MANAGED_ATTACHMENT_BYTES : MAX_MANAGED_ATTACHMENT_BYTES;
+}
+
+function makePayloadTooLargeError(message) {
+  const err = new Error(message);
+  err.statusCode = 413;
+  err.code = "PAYLOAD_TOO_LARGE";
+  return err;
+}
 
 const MIME_TYPES = {
   ".png": "image/png",
@@ -63,20 +96,87 @@ function sendJson(res, status, payload, extraHeaders = {}) {
 }
 
 async function readJsonBody(req) {
+  const maxBodyBytes = getMaxBodyBytes();
+  const payloadTooLargeMsg = isVercelRuntime()
+    ? "Request payload exceeds Vercel's 4.5 MB serverless limit (keep uploaded files under 3 MB due to base64 encoding)."
+    : "Payload too large";
+
+  const contentLengthHeader = req.headers?.["content-length"];
+  if (contentLengthHeader !== undefined) {
+    const contentLength = Number(contentLengthHeader);
+    if (Number.isFinite(contentLength) && contentLength > maxBodyBytes) {
+      throw makePayloadTooLargeError(payloadTooLargeMsg);
+    }
+  }
+
+  // Vercel's @vercel/node runtime may pre-consume the request stream and populate req.body
+  let preParsedBody;
+  try {
+    preParsedBody = req.body;
+  } catch (err) {
+    const parseErr = new Error(
+      err instanceof Error ? err.message : "Invalid JSON request body"
+    );
+    parseErr.statusCode = 400;
+    parseErr.code = "INVALID_JSON";
+    throw parseErr;
+  }
+
+  if (preParsedBody !== undefined) {
+    if (Buffer.isBuffer(preParsedBody)) {
+      if (preParsedBody.length > maxBodyBytes) {
+        throw makePayloadTooLargeError(payloadTooLargeMsg);
+      }
+      const raw = preParsedBody.toString("utf8").trim();
+      if (!raw) return {};
+      try {
+        return JSON.parse(raw);
+      } catch {
+        const parseErr = new Error("Invalid JSON request body");
+        parseErr.statusCode = 400;
+        parseErr.code = "INVALID_JSON";
+        throw parseErr;
+      }
+    }
+    if (typeof preParsedBody === "string") {
+      if (Buffer.byteLength(preParsedBody, "utf8") > maxBodyBytes) {
+        throw makePayloadTooLargeError(payloadTooLargeMsg);
+      }
+      const raw = preParsedBody.trim();
+      if (!raw) return {};
+      try {
+        return JSON.parse(raw);
+      } catch {
+        const parseErr = new Error("Invalid JSON request body");
+        parseErr.statusCode = 400;
+        parseErr.code = "INVALID_JSON";
+        throw parseErr;
+      }
+    }
+    if (typeof preParsedBody === "object" && preParsedBody !== null) {
+      return preParsedBody;
+    }
+  }
+
   const chunks = [];
   let total = 0;
   for await (const chunk of req) {
     total += chunk.length;
-    if (total > MAX_BODY_BYTES) {
-      const err = new Error("Payload too large");
-      err.statusCode = 413;
-      throw err;
+    if (total > maxBodyBytes) {
+      throw makePayloadTooLargeError(payloadTooLargeMsg);
     }
     chunks.push(chunk);
   }
   const raw = Buffer.concat(chunks).toString("utf8").trim();
   if (!raw) return {};
-  return JSON.parse(raw);
+  try {
+    return JSON.parse(raw);
+  } catch {
+    const parseErr = new Error("Invalid JSON request body");
+    parseErr.statusCode = 400;
+    parseErr.code = "INVALID_JSON";
+    throw parseErr;
+  }
 }
 
 function extractBase64FromDataUrl(dataUrl) {
@@ -598,14 +698,15 @@ async function callUpstreamLlm({
  * - Server-side paginated Admin Dashboard API
  */
 export function createApiMiddleware(
-  dataDir = process.env.DATA_DIR || path.resolve(process.cwd(), "data"),
+  dataDir = getDefaultDataDir(),
   options = {}
 ) {
   loadServerEnv();
   const resolvedDataDir = path.resolve(dataDir);
   const mapsDir = path.join(resolvedDataDir, "maps");
   const uploadsDir = path.join(resolvedDataDir, "uploads");
-  const db = createDatabase(resolvedDataDir, { forceLocal: Boolean(options.forceLocal) });
+  const db =
+    options.db || createDatabase(resolvedDataDir, { forceLocal: Boolean(options.forceLocal) });
   const cloudMapsRequireAuth = Boolean(
     db.isFirebaseEnabled || db.dbBackend === "mongodb" || options.requireAuthForCloudMaps
   );
@@ -617,7 +718,10 @@ export function createApiMiddleware(
       initPromise = Promise.all([
         fs.mkdir(mapsDir, { recursive: true }),
         fs.mkdir(uploadsDir, { recursive: true }),
-      ]);
+      ]).catch((err) => {
+        initPromise = null;
+        throw err;
+      });
     }
     return initPromise;
   }
@@ -640,6 +744,8 @@ export function createApiMiddleware(
           storageDir: resolvedDataDir,
           dbBackend: db.dbBackend || "local",
           firebaseConfigured: db.isFirebaseEnabled,
+          serverless: isVercelRuntime(),
+          maxUploadBytes: getMaxUploadBytes(),
           timestamp: new Date().toISOString(),
         });
       }
@@ -859,9 +965,12 @@ export function createApiMiddleware(
           });
         }
         const buffer = Buffer.from(parsedScreenshot.base64, "base64");
-        if (buffer.length === 0 || buffer.length > MAX_RECEIPT_BYTES) {
+        const maxReceiptBytes = getMaxReceiptBytes();
+        if (buffer.length === 0 || buffer.length > maxReceiptBytes) {
           return sendJson(res, 413, {
-            error: "Receipt screenshot must be under 5 MB.",
+            error: isVercelRuntime()
+              ? "Receipt screenshot must be under 3 MB on Vercel (4.5 MB serverless payload limit)."
+              : "Receipt screenshot must be under 5 MB.",
           });
         }
 
@@ -1330,14 +1439,39 @@ export function createApiMiddleware(
 
         const mimeType = body.mimeType || parsedDataUrl.mimeType || "application/octet-stream";
         const buffer = Buffer.from(parsedDataUrl.base64, "base64");
-        if (buffer.length > MAX_UPLOAD_BYTES) {
-          return sendJson(res, 413, { error: "Uploaded file exceeds 25MB limit" });
+        const maxUploadBytes = getMaxUploadBytes();
+        if (buffer.length > maxUploadBytes) {
+          return sendJson(res, 413, {
+            error: isVercelRuntime()
+              ? "Uploaded file exceeds Vercel's 4.5 MB serverless request payload limit (keep files under 3 MB due to base64 encoding)."
+              : "Uploaded file exceeds 25MB limit",
+            code: "UPLOAD_TOO_LARGE",
+            maxUploadBytes,
+          });
+        }
+
+        let uid = null;
+        if (req.headers?.authorization) {
+          try {
+            const auth = await verifyAuthRequest(req, db, signals);
+            if (auth.authenticated) uid = auth.uid;
+          } catch {
+            // Guests or expired tokens can still upload node assets
+          }
         }
 
         const safeId = crypto.randomUUID().slice(0, 8);
         const storedName = `${safeId}-${safeName}`;
-        const destPath = path.join(uploadsDir, storedName);
-        await fs.writeFile(destPath, buffer);
+        if (typeof db.saveUploadedFile === "function") {
+          await db.saveUploadedFile(storedName, buffer, {
+            mimeType,
+            originalName: safeName,
+            uid,
+          });
+        } else {
+          const destPath = path.join(uploadsDir, storedName);
+          await fs.writeFile(destPath, buffer);
+        }
 
         return sendJson(res, 200, {
           url: `/uploads/${storedName}`,
@@ -1446,9 +1580,11 @@ export function createApiMiddleware(
                 cookieHeaderObj
               );
             }
-            if (estimateAttachmentBytes(conversation) > MAX_MANAGED_ATTACHMENT_BYTES) {
+            if (estimateAttachmentBytes(conversation) > getMaxManagedAttachmentBytes()) {
               return sendJson(res, 413, {
-                error: "Attachments exceed the 5 MB limit for trial AI requests.",
+                error: isVercelRuntime()
+                  ? "Attachments exceed the 3 MB limit for trial AI requests on Vercel (4.5 MB payload limit)."
+                  : "Attachments exceed the 5 MB limit for trial AI requests.",
               });
             }
 
@@ -1633,9 +1769,11 @@ export function createApiMiddleware(
               });
             }
 
-            if (estimateAttachmentBytes(conversation) > MAX_MANAGED_ATTACHMENT_BYTES) {
+            if (estimateAttachmentBytes(conversation) > getMaxManagedAttachmentBytes()) {
               return sendJson(res, 413, {
-                error: "Attachments exceed the 5 MB limit for managed AI requests.",
+                error: isVercelRuntime()
+                  ? "Attachments exceed the 3 MB limit for managed AI requests on Vercel (4.5 MB payload limit)."
+                  : "Attachments exceed the 5 MB limit for managed AI requests.",
               });
             }
           }
@@ -1759,10 +1897,28 @@ export function createApiMiddleware(
         if (!safeFile || safeFile !== requested) {
           return sendJson(res, 400, { error: "Invalid filename" });
         }
+        const ext = path.extname(safeFile).toLowerCase();
+
+        if (typeof db.readUploadedFile === "function") {
+          const stored = await db.readUploadedFile(safeFile);
+          if (stored && stored.buffer) {
+            const contentType = stored.mimeType || MIME_TYPES[ext] || "application/octet-stream";
+            const headers = {
+              "Content-Type": contentType,
+              "Content-Length": stored.buffer.length,
+              "Cache-Control": "public, max-age=31536000, immutable",
+            };
+            if (ext === ".svg" || contentType.toLowerCase().includes("svg")) {
+              headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'";
+            }
+            res.writeHead(200, headers);
+            return res.end(stored.buffer);
+          }
+        }
+
         const filePath = path.join(uploadsDir, safeFile);
         try {
           const buf = await fs.readFile(filePath);
-          const ext = path.extname(safeFile).toLowerCase();
           const contentType = MIME_TYPES[ext] || "application/octet-stream";
           const headers = {
             "Content-Type": contentType,
