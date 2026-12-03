@@ -1,8 +1,28 @@
 import crypto from "node:crypto";
+import path from "node:path";
 import { Binary, MongoClient } from "mongodb";
 import { DEFAULT_AI_CONFIG, normalizeUserRecord, sanitizeId } from "./db.mjs";
 
 const clientCache = new Map();
+
+function binaryToBuffer(rawData) {
+  if (Buffer.isBuffer(rawData)) return rawData;
+  if (rawData instanceof Uint8Array) {
+    return Buffer.from(rawData.buffer, rawData.byteOffset, rawData.byteLength);
+  }
+  if (rawData && typeof rawData === "object" && rawData.buffer) {
+    if (Buffer.isBuffer(rawData.buffer) || ArrayBuffer.isView(rawData.buffer)) {
+      const view = Buffer.isBuffer(rawData.buffer)
+        ? rawData.buffer
+        : Buffer.from(rawData.buffer.buffer, rawData.buffer.byteOffset, rawData.buffer.byteLength);
+      const len = typeof rawData.position === "number" ? rawData.position : view.length;
+      return view.subarray(0, len);
+    }
+    const len = typeof rawData.position === "number" ? rawData.position : rawData.buffer.byteLength;
+    return Buffer.from(rawData.buffer, 0, len);
+  }
+  return Buffer.from(rawData);
+}
 
 function escapeRegex(str) {
   return String(str || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -100,6 +120,8 @@ export function createMongoDatabase({
       db
         .collection("payment_receipts")
         .createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+      db.collection("uploads").createIndex({ filename: 1 }, { unique: true }),
+      db.collection("uploads").createIndex({ createdAt: -1 }),
       db.collection("admin_config").createIndex({ key: 1 }, { unique: true }),
       db
         .collection("ai_usage_logs")
@@ -548,15 +570,56 @@ export function createMongoDatabase({
       const db = await getDb();
       const doc = await db.collection("payment_receipts").findOne({ paymentId });
       if (!doc || !doc.data) return null;
-      const rawData = doc.data;
-      const buffer = Buffer.isBuffer(rawData)
-        ? rawData
-        : rawData.buffer
-        ? Buffer.from(rawData.buffer)
-        : Buffer.from(rawData);
+      return {
+        buffer: binaryToBuffer(doc.data),
+        mimeType: doc.mimeType || "image/jpeg",
+      };
+    },
+
+    async saveUploadedFile(filename, buffer, { mimeType, originalName, uid = null } = {}) {
+      const safeFilename = path.basename(String(filename || ""));
+      if (!safeFilename || safeFilename !== filename) {
+        const err = new Error("Invalid upload filename");
+        err.statusCode = 400;
+        throw err;
+      }
+      const db = await getDb();
+      const cleanMime = mimeType || "application/octet-stream";
+      await db.collection("uploads").updateOne(
+        { filename: safeFilename },
+        {
+          $set: {
+            filename: safeFilename,
+            originalName: originalName || safeFilename,
+            mimeType: cleanMime,
+            size: buffer.length,
+            data: new Binary(buffer),
+            uid: uid ? sanitizeId(uid) : null,
+            createdAt: new Date().toISOString(),
+          },
+        },
+        { upsert: true }
+      );
+      return {
+        filename: safeFilename,
+        size: buffer.length,
+        mimeType: cleanMime,
+        storage: "mongodb",
+      };
+    },
+
+    async readUploadedFile(filename) {
+      const safeFilename = path.basename(String(filename || ""));
+      if (!safeFilename || safeFilename !== filename) return null;
+      const db = await getDb();
+      const doc = await db.collection("uploads").findOne({ filename: safeFilename });
+      if (!doc || !doc.data) return null;
+      const buffer = binaryToBuffer(doc.data);
       return {
         buffer,
-        mimeType: doc.mimeType || "image/jpeg",
+        mimeType: doc.mimeType || "application/octet-stream",
+        originalName: doc.originalName || safeFilename,
+        size: doc.size || buffer.length,
       };
     },
 

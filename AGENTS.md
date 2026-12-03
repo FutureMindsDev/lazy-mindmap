@@ -125,10 +125,13 @@ Defined in `src/types/mindmap.ts` (`"contrast" | "colorful" | "custom"`):
 | `src/utils/exporters.ts` | Export/import for JSON, Markdown, MindMup `.mup`, FreeMind `.mm`, SVG, PNG |
 | `server/api.mjs` | Backend REST middleware for maps, uploads, auth, BYOK vault, trials, KBZPay billing, LLM proxy, and admin APIs |
 | `server/db.mjs` | Unified DB router (`MONGODB_URI` → MongoDB Atlas, Firebase Admin → Firestore, else local `data/db/`) |
-| `server/mongoDb.mjs` | MongoDB Atlas adapter (users, maps, BYOK vault, trials, payments, `payment_receipts` TTL binary storage, pagination) |
+| `server/mongoDb.mjs` | MongoDB Atlas adapter (users, maps, BYOK vault, trials, payments, `payment_receipts` & `uploads` binary storage, pagination) |
 | `server/auth.mjs` | Firebase ID token verification, proxy IP/geo extraction, and signed `HttpOnly` device cookie checks |
 | `server/crypto.mjs` | AES-256-GCM encryption with AAD, key masking, HMAC hashing, email normalization, and SSRF validation |
 | `server/env.mjs` | Zero-dependency `.env` / `.env.local` loader |
+| `server/vercelHandler.mjs` | Vercel Node.js serverless wrapper and `__lm_route` URL restoration helper |
+| `api/index.mjs` | Vercel Serverless Function catch-all entry point for `/api/*` and `/uploads/*` |
+| `vercel.json` | Vercel build, `maxDuration: 60`, API/upload rewrites, and SPA routing configuration |
 | `src/__tests__/lazymindmap.test.ts` | Core Vitest unit test suite |
 | `src/__tests__/authBillingAdmin.test.ts` | Security, encryption, SSRF, anti-abuse, KBZPay, admin pagination & MongoDB adapter tests |
 

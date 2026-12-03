@@ -183,6 +183,16 @@ function getFirebaseAdminServices() {
   return cachedFirebase;
 }
 
+export function getDefaultDataDir() {
+  if (process.env.DATA_DIR && process.env.DATA_DIR.trim()) {
+    return process.env.DATA_DIR.trim();
+  }
+  if (process.env.VERCEL) {
+    return "/tmp/lazymindmap-data";
+  }
+  return path.resolve(process.cwd(), "data");
+}
+
 /**
  * Creates a unified async database & receipt storage adapter.
  * Priority:
@@ -191,7 +201,7 @@ function getFirebaseAdminServices() {
  * 3. Local filesystem JSON collections (`dataDir/db`) for dev & Vitest runs
  */
 export function createDatabase(
-  dataDir = process.env.DATA_DIR || path.resolve(process.cwd(), "data"),
+  dataDir = getDefaultDataDir(),
   options = {}
 ) {
   loadServerEnv();
@@ -213,6 +223,7 @@ export function createDatabase(
   const dbDir = path.join(resolvedDataDir, "db");
   const userMapsDir = path.join(dbDir, "user_maps");
   const receiptsDir = path.join(resolvedDataDir, "receipts");
+  const uploadsDir = path.join(resolvedDataDir, "uploads");
 
   let dirsPromise = null;
   function ensureLocalDirs() {
@@ -221,7 +232,11 @@ export function createDatabase(
         fs.mkdir(dbDir, { recursive: true }),
         fs.mkdir(userMapsDir, { recursive: true }),
         fs.mkdir(receiptsDir, { recursive: true }),
-      ]);
+        fs.mkdir(uploadsDir, { recursive: true }),
+      ]).catch((err) => {
+        dirsPromise = null;
+        throw err;
+      });
     }
     return dirsPromise;
   }
@@ -708,6 +723,73 @@ export function createDatabase(
         }
       },
 
+      async saveUploadedFile(filename, buffer, { mimeType, originalName } = {}) {
+        const safeFilename = path.basename(String(filename || ""));
+        if (!safeFilename || safeFilename !== filename) {
+          const err = new Error("Invalid upload filename");
+          err.statusCode = 400;
+          throw err;
+        }
+        const cleanMime = mimeType || "application/octet-stream";
+        if (fb.bucket) {
+          const objectPath = `uploads/${safeFilename}`;
+          await fb.bucket.file(objectPath).save(buffer, {
+            resumable: false,
+            metadata: {
+              contentType: cleanMime,
+              cacheControl: "public, max-age=31536000, immutable",
+            },
+          });
+          return {
+            filename: safeFilename,
+            originalName: originalName || safeFilename,
+            size: buffer.length,
+            mimeType: cleanMime,
+            storage: "gcs",
+          };
+        }
+        await ensureLocalDirs();
+        await fs.writeFile(path.join(uploadsDir, safeFilename), buffer);
+        return {
+          filename: safeFilename,
+          originalName: originalName || safeFilename,
+          size: buffer.length,
+          mimeType: cleanMime,
+          storage: "local",
+        };
+      },
+
+      async readUploadedFile(filename) {
+        const safeFilename = path.basename(String(filename || ""));
+        if (!safeFilename || safeFilename !== filename) return null;
+        if (fb.bucket) {
+          const file = fb.bucket.file(`uploads/${safeFilename}`);
+          const [exists] = await file.exists();
+          if (!exists) return null;
+          const [buffer] = await file.download();
+          const [meta] = await file.getMetadata();
+          return {
+            buffer,
+            mimeType: meta?.contentType || "application/octet-stream",
+            originalName: safeFilename,
+            size: buffer.length,
+          };
+        }
+        await ensureLocalDirs();
+        try {
+          const buffer = await fs.readFile(path.join(uploadsDir, safeFilename));
+          return {
+            buffer,
+            mimeType: undefined,
+            originalName: safeFilename,
+            size: buffer.length,
+          };
+        } catch (err) {
+          if (err && err.code === "ENOENT") return null;
+          throw err;
+        }
+      },
+
       async getAdminAiConfig() {
         const snap = await fsDb.collection("admin_config").doc("ai").get();
         return { ...DEFAULT_AI_CONFIG, ...(snap.exists ? snap.data() : {}) };
@@ -1141,6 +1223,42 @@ export function createDatabase(
         const mimeType =
           ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : "image/jpeg";
         return { buffer, mimeType };
+      } catch (err) {
+        if (err && err.code === "ENOENT") return null;
+        throw err;
+      }
+    },
+
+    async saveUploadedFile(filename, buffer, { mimeType, originalName } = {}) {
+      await ensureLocalDirs();
+      const safeFilename = path.basename(String(filename || ""));
+      if (!safeFilename || safeFilename !== filename) {
+        const err = new Error("Invalid upload filename");
+        err.statusCode = 400;
+        throw err;
+      }
+      await fs.writeFile(path.join(uploadsDir, safeFilename), buffer);
+      return {
+        filename: safeFilename,
+        originalName: originalName || safeFilename,
+        size: buffer.length,
+        mimeType: mimeType || "application/octet-stream",
+        storage: "local",
+      };
+    },
+
+    async readUploadedFile(filename) {
+      await ensureLocalDirs();
+      const safeFilename = path.basename(String(filename || ""));
+      if (!safeFilename || safeFilename !== filename) return null;
+      try {
+        const buffer = await fs.readFile(path.join(uploadsDir, safeFilename));
+        return {
+          buffer,
+          mimeType: undefined,
+          originalName: safeFilename,
+          size: buffer.length,
+        };
       } catch (err) {
         if (err && err.code === "ENOENT") return null;
         throw err;

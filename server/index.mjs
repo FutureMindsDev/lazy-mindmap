@@ -10,7 +10,9 @@ loadServerEnv();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
 const distDir = path.join(rootDir, "dist");
-const dataDir = process.env.DATA_DIR || path.join(rootDir, "data");
+const dataDir =
+  process.env.DATA_DIR ||
+  (process.env.VERCEL ? "/tmp/lazymindmap-data" : path.join(rootDir, "data"));
 const port = Number(process.env.PORT || 3000);
 
 const STATIC_MIME = {
