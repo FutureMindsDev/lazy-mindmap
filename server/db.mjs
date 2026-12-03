@@ -1,10 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import crypto from "node:crypto";
-import { initializeApp, cert, getApps, getApp } from "firebase-admin/app";
-import { getAuth } from "firebase-admin/auth";
-import { getFirestore } from "firebase-admin/firestore";
-import { getStorage } from "firebase-admin/storage";
+import { createFirebaseIdTokenVerifier } from "./auth.mjs";
 import { loadServerEnv } from "./env.mjs";
 import { createMongoDatabase } from "./mongoDb.mjs";
 
@@ -121,7 +118,7 @@ function parseFirebaseAdminConfig() {
       const parsed = JSON.parse(jsonStr);
       return {
         authOnly: false,
-        credential: cert(parsed),
+        serviceAccount: parsed,
         projectId: projectId || parsed.project_id,
         storageBucket:
           storageBucket ||
@@ -136,6 +133,7 @@ function parseFirebaseAdminConfig() {
   if (credsPath && projectId) {
     return {
       authOnly: false,
+      serviceAccount: null,
       projectId,
       storageBucket: storageBucket || `${projectId}.firebasestorage.app`,
     };
@@ -152,35 +150,45 @@ function parseFirebaseAdminConfig() {
   return null;
 }
 
-let cachedFirebase = null;
+let cachedFirestoreRuntime = null;
+let firestoreRuntimePromise = null;
 
-function getFirebaseAdminServices() {
-  if (cachedFirebase !== null) return cachedFirebase;
-  const cfg = parseFirebaseAdminConfig();
-  if (!cfg) {
-    cachedFirebase = { enabled: false, app: null, auth: null, firestore: null, bucket: null };
-    return cachedFirebase;
+async function getFirestoreRuntime(cfg) {
+  if (cachedFirestoreRuntime) return cachedFirestoreRuntime;
+  if (!firestoreRuntimePromise) {
+    firestoreRuntimePromise = (async () => {
+      const [
+        { initializeApp, cert, getApps, getApp },
+        { getAuth },
+        { getFirestore },
+        { getStorage },
+      ] = await Promise.all([
+        import("firebase-admin/app"),
+        import("firebase-admin/auth"),
+        import("firebase-admin/firestore"),
+        import("firebase-admin/storage"),
+      ]);
+      const appOpts = { projectId: cfg.projectId };
+      if (cfg.serviceAccount) appOpts.credential = cert(cfg.serviceAccount);
+      if (cfg.storageBucket) appOpts.storageBucket = cfg.storageBucket;
+      const app = getApps().length > 0 ? getApp() : initializeApp(appOpts);
+      const auth = getAuth(app);
+      const firestore = getFirestore(app);
+      let bucket = null;
+      try {
+        const storage = getStorage(app);
+        bucket = cfg.storageBucket ? storage.bucket(cfg.storageBucket) : storage.bucket();
+      } catch {
+        bucket = null;
+      }
+      cachedFirestoreRuntime = { app, auth, firestore, bucket };
+      return cachedFirestoreRuntime;
+    })().catch((err) => {
+      firestoreRuntimePromise = null;
+      throw err;
+    });
   }
-
-  const { authOnly, ...appOpts } = cfg;
-  const app = getApps().length > 0 ? getApp() : initializeApp(appOpts);
-  const auth = getAuth(app);
-  if (authOnly) {
-    cachedFirebase = { enabled: true, app, auth, firestore: null, bucket: null };
-    return cachedFirebase;
-  }
-
-  const firestore = getFirestore(app);
-  let bucket = null;
-  try {
-    const storage = getStorage(app);
-    bucket = cfg.storageBucket ? storage.bucket(cfg.storageBucket) : storage.bucket();
-  } catch {
-    bucket = null;
-  }
-
-  cachedFirebase = { enabled: true, app, auth, firestore, bucket };
-  return cachedFirebase;
+  return firestoreRuntimePromise;
 }
 
 export function getDefaultDataDir() {
@@ -206,16 +214,17 @@ export function createDatabase(
 ) {
   loadServerEnv();
   const forceLocal = Boolean(options.forceLocal);
-  const fb = forceLocal
-    ? { enabled: false, app: null, auth: null, firestore: null, bucket: null }
-    : getFirebaseAdminServices();
+  const cfg = forceLocal ? null : parseFirebaseAdminConfig();
 
   const mongoUri = !forceLocal ? String(process.env.MONGODB_URI || "").trim() : "";
   if (mongoUri) {
+    const firebaseAuth = cfg?.projectId
+      ? createFirebaseIdTokenVerifier(cfg.projectId)
+      : null;
     return createMongoDatabase({
       uri: mongoUri,
       dbName: String(process.env.MONGODB_DB_NAME || "lazymindmap").trim() || "lazymindmap",
-      firebaseAuth: fb.auth,
+      firebaseAuth,
     });
   }
 
@@ -305,25 +314,31 @@ export function createDatabase(
   }
 
   // ---------------------------------------------------------------------------
-  // Firestore implementation
+  // Firestore implementation (lazily loads firebase-admin only when enabled)
   // ---------------------------------------------------------------------------
-  if (fb.enabled && fb.firestore) {
-    const fsDb = fb.firestore;
+  if (cfg && !cfg.authOnly) {
+    const firebaseAuth = cfg.projectId
+      ? createFirebaseIdTokenVerifier(cfg.projectId)
+      : {
+          verifyIdToken: async (token) => (await getFirestoreRuntime(cfg)).auth.verifyIdToken(token),
+        };
 
     return {
       dbBackend: "firestore",
       isFirebaseEnabled: true,
-      getFirebaseAuth: () => fb.auth,
+      getFirebaseAuth: () => firebaseAuth,
 
       async getUser(uid) {
         const cleanUid = sanitizeId(uid);
         if (!cleanUid) return null;
+        const { firestore: fsDb } = await getFirestoreRuntime(cfg);
         const snap = await fsDb.collection("users").doc(cleanUid).get();
         return snap.exists ? normalizeUserRecord(cleanUid, snap.data()) : null;
       },
 
       async upsertUser(uid, patch = {}) {
         const cleanUid = sanitizeId(uid);
+        const { firestore: fsDb } = await getFirestoreRuntime(cfg);
         const ref = fsDb.collection("users").doc(cleanUid);
         const now = new Date().toISOString();
         return fsDb.runTransaction(async (tx) => {
@@ -352,6 +367,7 @@ export function createDatabase(
 
       async updateUserAdmin(uid, patch = {}) {
         const cleanUid = sanitizeId(uid);
+        const { firestore: fsDb } = await getFirestoreRuntime(cfg);
         const ref = fsDb.collection("users").doc(cleanUid);
         const now = new Date().toISOString();
         return fsDb.runTransaction(async (tx) => {
@@ -382,6 +398,7 @@ export function createDatabase(
         sortBy = "updatedAt",
         sortDir = "desc",
       } = {}) {
+        const { firestore: fsDb } = await getFirestoreRuntime(cfg);
         const cleanPageSize = Math.min(100, Math.max(1, Number(pageSize) || 20));
         const cleanPage = Math.max(1, Number(page) || 1);
         const q = String(search || "").trim().toLowerCase();
@@ -419,6 +436,7 @@ export function createDatabase(
 
       async listUserMaps(uid) {
         const cleanUid = sanitizeId(uid);
+        const { firestore: fsDb } = await getFirestoreRuntime(cfg);
         const snap = await fsDb.collection("users").doc(cleanUid).collection("maps").get();
         const summaries = snap.docs.map((d) => {
           const doc = d.data();
@@ -436,6 +454,7 @@ export function createDatabase(
       async getUserMap(uid, mapId) {
         const cleanUid = sanitizeId(uid);
         const cleanMapId = sanitizeId(mapId);
+        const { firestore: fsDb } = await getFirestoreRuntime(cfg);
         const snap = await fsDb
           .collection("users")
           .doc(cleanUid)
@@ -448,6 +467,7 @@ export function createDatabase(
       async saveUserMap(uid, mapId, doc) {
         const cleanUid = sanitizeId(uid);
         const cleanMapId = sanitizeId(mapId);
+        const { firestore: fsDb } = await getFirestoreRuntime(cfg);
         const now = new Date().toISOString();
         const savedDoc = { ...doc, id: cleanMapId, updatedAt: now };
         await fsDb
@@ -462,6 +482,7 @@ export function createDatabase(
       async deleteUserMap(uid, mapId) {
         const cleanUid = sanitizeId(uid);
         const cleanMapId = sanitizeId(mapId);
+        const { firestore: fsDb } = await getFirestoreRuntime(cfg);
         const ref = fsDb.collection("users").doc(cleanUid).collection("maps").doc(cleanMapId);
         const snap = await ref.get();
         if (!snap.exists) return false;
@@ -471,24 +492,28 @@ export function createDatabase(
 
       async getByokVault(uid) {
         const cleanUid = sanitizeId(uid);
+        const { firestore: fsDb } = await getFirestoreRuntime(cfg);
         const snap = await fsDb.collection("byok_vault").doc(cleanUid).get();
         return snap.exists ? snap.data() : null;
       },
 
       async saveByokVault(uid, record) {
         const cleanUid = sanitizeId(uid);
+        const { firestore: fsDb } = await getFirestoreRuntime(cfg);
         await fsDb.collection("byok_vault").doc(cleanUid).set(record);
         return record;
       },
 
       async deleteByokVault(uid) {
         const cleanUid = sanitizeId(uid);
+        const { firestore: fsDb } = await getFirestoreRuntime(cfg);
         await fsDb.collection("byok_vault").doc(cleanUid).delete();
       },
 
       async recordTrialUse(entry) {
         const id = entry.id || `trl_${crypto.randomUUID()}`;
         const full = { ...entry, id };
+        const { firestore: fsDb } = await getFirestoreRuntime(cfg);
         await fsDb.collection("trial_ledger").doc(id).set(full);
         return full;
       },
@@ -502,6 +527,7 @@ export function createDatabase(
         since24hIso,
         since30dIso,
       }) {
+        const { firestore: fsDb } = await getFirestoreRuntime(cfg);
         const col = fsDb.collection("trial_ledger");
         const countWhere = async (field, value) => {
           if (!value) return 0;
@@ -545,6 +571,7 @@ export function createDatabase(
       },
 
       async findPaymentByTransactionId(txIdNorm) {
+        const { firestore: fsDb } = await getFirestoreRuntime(cfg);
         const snap = await fsDb
           .collection("payment_submissions")
           .where("transactionIdNorm", "==", txIdNorm)
@@ -557,11 +584,13 @@ export function createDatabase(
       },
 
       async createPaymentSubmission(record) {
+        const { firestore: fsDb } = await getFirestoreRuntime(cfg);
         await fsDb.collection("payment_submissions").doc(record.id).set(record);
         return record;
       },
 
       async listUserPayments(uid) {
+        const { firestore: fsDb } = await getFirestoreRuntime(cfg);
         const snap = await fsDb
           .collection("payment_submissions")
           .where("uid", "==", uid)
@@ -572,11 +601,13 @@ export function createDatabase(
       },
 
       async getPaymentSubmission(id) {
+        const { firestore: fsDb } = await getFirestoreRuntime(cfg);
         const snap = await fsDb.collection("payment_submissions").doc(sanitizeId(id)).get();
         return snap.exists ? snap.data() : null;
       },
 
       async reviewPaymentSubmission(id, { action, reviewedBy, reviewNote = "" }) {
+        const { firestore: fsDb } = await getFirestoreRuntime(cfg);
         const payRef = fsDb.collection("payment_submissions").doc(sanitizeId(id));
         const now = new Date();
         const nowIso = now.toISOString();
@@ -646,6 +677,7 @@ export function createDatabase(
         statusFilter = "all",
         search = "",
       } = {}) {
+        const { firestore: fsDb } = await getFirestoreRuntime(cfg);
         const cleanPageSize = Math.min(100, Math.max(1, Number(pageSize) || 20));
         const cleanPage = Math.max(1, Number(page) || 1);
         const q = String(search || "").trim().toLowerCase();
@@ -686,9 +718,10 @@ export function createDatabase(
       async saveReceiptImage(paymentId, buffer, mimeType) {
         const ext = getExtFromMime(mimeType);
         const filename = `${sanitizeId(paymentId)}.${ext}`;
-        if (fb.bucket) {
+        const { bucket } = await getFirestoreRuntime(cfg);
+        if (bucket) {
           const objectPath = `receipts/${filename}`;
-          await fb.bucket.file(objectPath).save(buffer, {
+          await bucket.file(objectPath).save(buffer, {
             resumable: false,
             metadata: {
               contentType: mimeType || "image/jpeg",
@@ -704,9 +737,10 @@ export function createDatabase(
 
       async readReceiptImage(storagePath) {
         const raw = String(storagePath || "");
-        if (raw.startsWith("gs://") && fb.bucket) {
+        const { bucket } = await getFirestoreRuntime(cfg);
+        if (raw.startsWith("gs://") && bucket) {
           const objectPath = raw.slice("gs://".length);
-          const file = fb.bucket.file(objectPath);
+          const file = bucket.file(objectPath);
           const [exists] = await file.exists();
           if (!exists) return null;
           const [buffer] = await file.download();
@@ -731,9 +765,10 @@ export function createDatabase(
           throw err;
         }
         const cleanMime = mimeType || "application/octet-stream";
-        if (fb.bucket) {
+        const { bucket } = await getFirestoreRuntime(cfg);
+        if (bucket) {
           const objectPath = `uploads/${safeFilename}`;
-          await fb.bucket.file(objectPath).save(buffer, {
+          await bucket.file(objectPath).save(buffer, {
             resumable: false,
             metadata: {
               contentType: cleanMime,
@@ -762,8 +797,9 @@ export function createDatabase(
       async readUploadedFile(filename) {
         const safeFilename = path.basename(String(filename || ""));
         if (!safeFilename || safeFilename !== filename) return null;
-        if (fb.bucket) {
-          const file = fb.bucket.file(`uploads/${safeFilename}`);
+        const { bucket } = await getFirestoreRuntime(cfg);
+        if (bucket) {
+          const file = bucket.file(`uploads/${safeFilename}`);
           const [exists] = await file.exists();
           if (!exists) return null;
           const [buffer] = await file.download();
@@ -791,11 +827,13 @@ export function createDatabase(
       },
 
       async getAdminAiConfig() {
+        const { firestore: fsDb } = await getFirestoreRuntime(cfg);
         const snap = await fsDb.collection("admin_config").doc("ai").get();
         return { ...DEFAULT_AI_CONFIG, ...(snap.exists ? snap.data() : {}) };
       },
 
       async saveAdminAiConfig(patch) {
+        const { firestore: fsDb } = await getFirestoreRuntime(cfg);
         const ref = fsDb.collection("admin_config").doc("ai");
         const current = await this.getAdminAiConfig();
         const next = {
@@ -809,10 +847,12 @@ export function createDatabase(
 
       async recordAiUsageLog(entry) {
         const id = entry.id || `use_${crypto.randomUUID()}`;
+        const { firestore: fsDb } = await getFirestoreRuntime(cfg);
         await fsDb.collection("ai_usage_logs").doc(id).set({ ...entry, id });
       },
 
       async getAdminOverview() {
+        const { firestore: fsDb } = await getFirestoreRuntime(cfg);
         const nowIso = new Date().toISOString();
         const monthKey = nowIso.slice(0, 7);
         const dayKey = nowIso.slice(0, 10);

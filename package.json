@@ -16,6 +16,7 @@
     "firebase": "^13.4.0",
     "firebase-admin": "^14.5.1",
     "highlight.js": "^11.11.1",
+    "jose": "^6.2.18",
     "katex": "^0.16.22",
     "lucide-react": "^0.511.0",
     "marked": "^15.0.12",
