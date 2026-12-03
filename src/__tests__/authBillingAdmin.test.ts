@@ -13,6 +13,7 @@ import {
   validateExternalBaseUrl,
 } from "../../server/crypto.mjs";
 import { createApiMiddleware, getDefaultDataDir } from "../../server/api.mjs";
+import { createFirebaseIdTokenVerifier } from "../../server/auth.mjs";
 import { createMongoDatabase } from "../../server/mongoDb.mjs";
 import { createVercelHandler, restoreRequestUrl } from "../../server/vercelHandler.mjs";
 // @ts-expect-error api/index.mjs intentionally has no .d.mts inside api/ for Vercel function discovery
@@ -1031,5 +1032,62 @@ describe("Vercel Serverless Handler & MongoDB Upload Persistence", () => {
       if (prevDataDir === undefined) delete process.env.DATA_DIR;
       else process.env.DATA_DIR = prevDataDir;
     }
+  });
+
+  it("verifies Firebase RS256 ID tokens via pure-ESM jose without loading firebase-admin", async () => {
+    const { generateKeyPair, exportJWK, createLocalJWKSet, SignJWT } = await import("jose");
+    const { publicKey, privateKey } = await generateKeyPair("RS256");
+    const jwk = await exportJWK(publicKey);
+    jwk.kid = "firebase-test-kid-1";
+    jwk.alg = "RS256";
+    jwk.use = "sig";
+
+    const verifier = createFirebaseIdTokenVerifier("lazy-mindmap", {
+      jwks: createLocalJWKSet({ keys: [jwk] }),
+    });
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    const validToken = await new SignJWT({
+      email: "user@example.com",
+      email_verified: true,
+      name: "Test User",
+      auth_time: nowSec - 10,
+      firebase: { sign_in_provider: "google.com" },
+    })
+      .setProtectedHeader({ alg: "RS256", kid: "firebase-test-kid-1" })
+      .setIssuer("https://securetoken.google.com/lazy-mindmap")
+      .setAudience("lazy-mindmap")
+      .setSubject("uid_firebase_123")
+      .setIssuedAt(nowSec)
+      .setExpirationTime(nowSec + 3600)
+      .sign(privateKey);
+
+    const decoded = await verifier.verifyIdToken(validToken);
+    expect(decoded.uid).toBe("uid_firebase_123");
+    expect(decoded.email).toBe("user@example.com");
+    expect(decoded.email_verified).toBe(true);
+    expect(decoded.firebase?.sign_in_provider).toBe("google.com");
+
+    const wrongAudienceToken = await new SignJWT({ email: "user@example.com" })
+      .setProtectedHeader({ alg: "RS256", kid: "firebase-test-kid-1" })
+      .setIssuer("https://securetoken.google.com/lazy-mindmap")
+      .setAudience("other-project")
+      .setSubject("uid_firebase_123")
+      .setIssuedAt(nowSec)
+      .setExpirationTime(nowSec + 3600)
+      .sign(privateKey);
+
+    await expect(verifier.verifyIdToken(wrongAudienceToken)).rejects.toThrow();
+
+    const wrongIssuerToken = await new SignJWT({ email: "user@example.com" })
+      .setProtectedHeader({ alg: "RS256", kid: "firebase-test-kid-1" })
+      .setIssuer("https://securetoken.google.com/other-project")
+      .setAudience("lazy-mindmap")
+      .setSubject("uid_firebase_123")
+      .setIssuedAt(nowSec)
+      .setExpirationTime(nowSec + 3600)
+      .sign(privateKey);
+
+    await expect(verifier.verifyIdToken(wrongIssuerToken)).rejects.toThrow();
   });
 });

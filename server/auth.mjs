@@ -1,10 +1,87 @@
 import crypto from "node:crypto";
+import { createRemoteJWKSet, jwtVerify } from "jose";
 import {
   DEVICE_COOKIE_NAME,
   hmacHash,
   signDeviceCookie,
   verifyDeviceCookie,
 } from "./crypto.mjs";
+
+const FIREBASE_JWKS_URL = new URL(
+  "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"
+);
+let cachedFirebaseJwks = null;
+
+function getDefaultFirebaseJwks() {
+  if (!cachedFirebaseJwks) {
+    cachedFirebaseJwks = createRemoteJWKSet(FIREBASE_JWKS_URL);
+  }
+  return cachedFirebaseJwks;
+}
+
+/**
+ * Pure-ESM Firebase Auth ID token verifier using `jose` and Google's public JWKS,
+ * avoiding `firebase-admin`'s CommonJS `jwks-rsa` dependency on serverless runtimes.
+ */
+export function createFirebaseIdTokenVerifier(projectId, options = {}) {
+  const cleanProjectId = String(projectId || "").trim();
+  if (!cleanProjectId) {
+    throw new Error("Firebase projectId is required to verify ID tokens.");
+  }
+  const issuer = `https://securetoken.google.com/${cleanProjectId}`;
+  const jwks = options.jwks || getDefaultFirebaseJwks();
+
+  return {
+    async verifyIdToken(idToken) {
+      const token = String(idToken || "").trim();
+      if (!token) {
+        const err = new Error("Missing Firebase ID token.");
+        err.statusCode = 401;
+        throw err;
+      }
+
+      let payload;
+      try {
+        ({ payload } = await jwtVerify(token, jwks, {
+          algorithms: ["RS256"],
+          issuer,
+          audience: cleanProjectId,
+        }));
+      } catch (err) {
+        const authErr = new Error(
+          err instanceof Error ? err.message : "Invalid Firebase ID token."
+        );
+        authErr.statusCode = 401;
+        throw authErr;
+      }
+
+      if (
+        typeof payload.sub !== "string" ||
+        payload.sub.trim().length === 0 ||
+        payload.sub.length > 128
+      ) {
+        const err = new Error("Firebase ID token has invalid subject claim.");
+        err.statusCode = 401;
+        throw err;
+      }
+
+      if (
+        payload.auth_time !== undefined &&
+        (typeof payload.auth_time !== "number" ||
+          payload.auth_time > Math.floor(Date.now() / 1000) + 300)
+      ) {
+        const err = new Error("Firebase ID token has invalid auth_time claim.");
+        authErr.statusCode = 401;
+        throw err;
+      }
+
+      return {
+        ...payload,
+        uid: payload.sub,
+      };
+    },
+  };
+}
 
 function parseCookies(cookieHeader) {
   const result = {};
