@@ -8,6 +8,7 @@ import {
 } from "react";
 import { BringToFront, Pencil, SendToBack, Trash2, X } from "lucide-react";
 import { useToolbarFocusGroup } from "../hooks/useToolbarFocusGroup";
+import { MOBILE_SHEET_BREAKPOINT_PX } from "../utils/pointerGestures";
 import type {
   CrossLink,
   CrossLinkHeadType,
@@ -146,8 +147,10 @@ export function FloatingCrossLinkToolbar({
     };
   }, [activePopover, crossLink.label]);
 
+  const isMobileSheet = containerRect.width > 0 && containerRect.width < MOBILE_SHEET_BREAKPOINT_PX;
+
   useLayoutEffect(() => {
-    if (!activePopover) {
+    if (!activePopover || isMobileSheet) {
       onActivePopoverLockChange?.(null);
       return;
     }
@@ -182,9 +185,9 @@ export function FloatingCrossLinkToolbar({
       ro?.disconnect();
       onActivePopoverLockChange?.(null);
     };
-  }, [activePopover, anchorPoint.x, anchorPoint.y, onActivePopoverLockChange]);
+  }, [activePopover, isMobileSheet, anchorPoint.x, anchorPoint.y, onActivePopoverLockChange]);
 
-  const hasLockedSubPanel = activePopover !== null;
+  const hasLockedSubPanel = activePopover !== null && !isMobileSheet;
   const screenX = viewport.x + anchorPoint.x * viewport.scale;
   const screenY = viewport.y + anchorPoint.y * viewport.scale;
   const leftPx = hasLockedSubPanel
@@ -275,16 +278,22 @@ export function FloatingCrossLinkToolbar({
   return (
     <div
       ref={barRef}
-      className={`mf-context-toolbar-wrap mf-popover-${popoverPlacement}`}
-      style={
-        {
-          left: `${leftPx}px`,
-          top: `${topPx}px`,
-          transform: "translateX(-50%)",
-          "--popover-max-h": `${popoverMaxHeight}px`,
-        } as CSSProperties
+      className={
+        isMobileSheet
+          ? "mf-context-toolbar-wrap is-mobile-sheet"
+          : `mf-context-toolbar-wrap mf-popover-${popoverPlacement}`
       }
-      onMouseDown={(e) => e.stopPropagation()}
+      style={
+        isMobileSheet
+          ? undefined
+          : ({
+              left: `${leftPx}px`,
+              top: `${topPx}px`,
+              transform: "translateX(-50%)",
+              "--popover-max-h": `${popoverMaxHeight}px`,
+            } as CSSProperties)
+      }
+      onPointerDown={(e) => e.stopPropagation()}
     >
       <div
         ref={toolbarRef}

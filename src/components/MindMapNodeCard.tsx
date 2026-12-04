@@ -9,6 +9,7 @@ import {
   type FocusEvent,
   type KeyboardEvent,
   type MouseEvent,
+  type PointerEvent as ReactPointerEvent,
 } from "react";
 import { Eye, Paperclip, Plus, StickyNote, Trash2 } from "lucide-react";
 import type { ColorMode, LayoutNodeInfo, MindMapNode, NodeImage } from "../types/mindmap";
@@ -18,6 +19,12 @@ import {
   hasRichSyntax,
   renderRichNodeContent,
 } from "../utils/llmMathNormalizer";
+import {
+  hasExceededSlop,
+  isTouchOrPenPointer,
+  LONG_PRESS_DURATION_MS,
+  LONG_PRESS_MOVE_SLOP_PX,
+} from "../utils/pointerGestures";
 import { getContrastTextColor } from "../utils/themes";
 import { toggleCheckboxLine } from "../utils/treeOps";
 import { LoadingSpinner } from "./LoadingSpinner";
@@ -53,7 +60,8 @@ interface MindMapNodeCardProps {
   onOpenDrawer: (nodeId: string) => void;
   onSizeChange: (nodeId: string, width: number, height: number) => void;
   onAnnounce: (msg: string) => void;
-  onDragNodeStart?: (nodeId: string, e: MouseEvent) => void;
+  onDragNodeStart?: (nodeId: string, e: ReactPointerEvent<HTMLElement>) => void;
+  onCancelDrag?: () => void;
 }
 
 function isInsideUnclosedBlock(text: string, cursorPos: number): boolean {
@@ -76,7 +84,7 @@ interface NodeImageTileProps {
   onResizeImage: (nodeId: string, imgId: string, width: number) => void;
   onUpdateImageProps: (nodeId: string, imgId: string, patch: Partial<NodeImage>) => void;
   onRemoveImage: (nodeId: string, imgId: string) => void;
-  onStartImageResize: (e: MouseEvent, img: NodeImage) => void;
+  onStartImageResize: (e: ReactPointerEvent<HTMLElement>, img: NodeImage) => void;
 }
 
 function NodeImageTile({
@@ -140,7 +148,7 @@ function NodeImageTile({
         </div>
       )}
       {isSelected && !isEditing && (
-        <div className="mf-img-actions" onMouseDown={(e) => e.stopPropagation()}>
+        <div className="mf-img-actions" onPointerDown={(e) => e.stopPropagation()}>
           <button
             type="button"
             title="View full photo"
@@ -210,7 +218,7 @@ function NodeImageTile({
       <span
         className="mf-img-resize-handle"
         title="Drag to resize photo"
-        onMouseDown={(e) => onStartImageResize(e, img)}
+        onPointerDown={(e) => onStartImageResize(e, img)}
       >
         ↔
       </span>
@@ -251,20 +259,30 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
   onSizeChange,
   onAnnounce,
   onDragNodeStart,
+  onCancelDrag,
 }: MindMapNodeCardProps) {
   const cardRef = useRef<HTMLDivElement>(null);
   const editorWrapRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const lastTouchTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
+  const cancelLongPressRef = useRef<(() => void) | null>(null);
   const [draft, setDraft] = useState(node.text);
   const [isDropTarget, setIsDropTarget] = useState(false);
 
   useEffect(() => {
+    return () => {
+      cancelLongPressRef.current?.();
+    };
+  }, []);
+
+  useEffect(() => {
     if (isEditing) {
+      cancelLongPressRef.current?.();
       setDraft(node.text);
       requestAnimationFrame(() => {
         const ta = textareaRef.current;
         if (ta) {
-          ta.focus();
+          ta.focus({ preventScroll: true });
           if (DEFAULT_PLACEHOLDER_TEXTS.has(node.text.trim())) {
             ta.select();
           } else {
@@ -501,35 +519,66 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
     }
   };
 
-  const startImageResize = (e: MouseEvent, img: NodeImage) => {
+  const startImageResize = (e: ReactPointerEvent<HTMLElement>, img: NodeImage) => {
+    if (e.button !== 0 || !e.isPrimary) return;
     e.stopPropagation();
     e.preventDefault();
+    const handleEl = e.currentTarget;
+    const pointerId = e.pointerId;
     const startX = e.clientX;
     const startW = img.width || 180;
-    const onMove = (moveEv: globalThis.MouseEvent) => {
+    try {
+      handleEl.setPointerCapture(pointerId);
+    } catch {
+      // Ignore synthetic/unsupported capture errors
+    }
+
+    const onMove = (moveEv: PointerEvent) => {
+      if (moveEv.pointerId !== pointerId) return;
       const scale = Math.max(0.2, getZoomScale());
       const delta = (moveEv.clientX - startX) / scale;
       const nextW = Math.max(64, Math.min(700, Math.round(startW + delta)));
       onResizeImage(node.id, img.id, nextW);
     };
-    const onUp = () => {
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
+    const cleanup = (ev?: Event) => {
+      if (ev && "pointerId" in ev && (ev as PointerEvent).pointerId !== pointerId) return;
+      try {
+        if (handleEl.hasPointerCapture(pointerId)) {
+          handleEl.releasePointerCapture(pointerId);
+        }
+      } catch {
+        // Ignore release errors
+      }
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", cleanup);
+      window.removeEventListener("pointercancel", cleanup);
+      handleEl.removeEventListener("lostpointercapture", cleanup);
     };
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", cleanup);
+    window.addEventListener("pointercancel", cleanup);
+    handleEl.addEventListener("lostpointercapture", cleanup);
   };
 
-  const startNodeResize = (e: MouseEvent, axes: "e" | "s" | "se") => {
+  const startNodeResize = (e: ReactPointerEvent<HTMLElement>, axes: "e" | "s" | "se") => {
+    if (e.button !== 0 || !e.isPrimary) return;
     e.stopPropagation();
     e.preventDefault();
+    const handleEl = e.currentTarget;
+    const pointerId = e.pointerId;
     const el = cardRef.current;
     const startX = e.clientX;
     const startY = e.clientY;
     const startW = el ? el.offsetWidth : layout.width;
     const startH = el ? el.offsetHeight : layout.height;
+    try {
+      handleEl.setPointerCapture(pointerId);
+    } catch {
+      // Ignore synthetic/unsupported capture errors
+    }
 
-    const onMove = (moveEv: globalThis.MouseEvent) => {
+    const onMove = (moveEv: PointerEvent) => {
+      if (moveEv.pointerId !== pointerId) return;
       const scale = Math.max(0.2, getZoomScale());
       const dx = (moveEv.clientX - startX) / scale;
       const dy = (moveEv.clientY - startY) / scale;
@@ -542,12 +591,24 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
       }
       onResizeNode(node.id, patch);
     };
-    const onUp = () => {
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
+    const cleanup = (ev?: Event) => {
+      if (ev && "pointerId" in ev && (ev as PointerEvent).pointerId !== pointerId) return;
+      try {
+        if (handleEl.hasPointerCapture(pointerId)) {
+          handleEl.releasePointerCapture(pointerId);
+        }
+      } catch {
+        // Ignore release errors
+      }
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", cleanup);
+      window.removeEventListener("pointercancel", cleanup);
+      handleEl.removeEventListener("lostpointercapture", cleanup);
     };
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", cleanup);
+    window.addEventListener("pointercancel", cleanup);
+    handleEl.addEventListener("lostpointercapture", cleanup);
   };
 
   const handleDrop = (e: DragEvent<HTMLDivElement>) => {
@@ -614,22 +675,111 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
         .filter(Boolean)
         .join(" ")}
       style={customStyle}
-      onMouseDown={(e) => {
+      onContextMenu={(e) => {
+        if (!isEditing) {
+          e.preventDefault();
+        }
+      }}
+      onPointerDown={(e) => {
         if (isEditing) {
           e.stopPropagation();
           return;
         }
+        if (!e.isPrimary) return;
         e.stopPropagation();
+        if (e.button !== 0) return;
+
         onSelect(node.id, e.shiftKey || e.metaKey || e.ctrlKey);
         const targetEl = e.target as HTMLElement | null;
-        if (
-          e.button === 0 &&
-          !e.shiftKey &&
-          !e.metaKey &&
-          !e.ctrlKey &&
-          onDragNodeStart &&
-          !targetEl?.closest("button, input, a, .mf-img-resize-handle")
-        ) {
+        const hitControl = Boolean(
+          targetEl?.closest(
+            "button, input, a, .mf-img-resize-handle, .mf-node-resize-e, .mf-node-resize-s, .mf-node-resize-se"
+          )
+        );
+        if (hitControl) return;
+
+        if (isTouchOrPenPointer(e.pointerType)) {
+          cancelLongPressRef.current?.();
+          const pointerId = e.pointerId;
+          const startPos = { x: e.clientX, y: e.clientY };
+          let moved = false;
+          let longPressTriggered = false;
+
+          const cleanupTouch = () => {
+            if (cancelLongPressRef.current === cancelTouch) {
+              cancelLongPressRef.current = null;
+            }
+            window.clearTimeout(timerId);
+            window.removeEventListener("pointerdown", onSecondPointer, true);
+            window.removeEventListener("pointermove", onMove);
+            window.removeEventListener("pointerup", onUp);
+            window.removeEventListener("pointercancel", onCancel);
+          };
+
+          const cancelTouch = () => {
+            cleanupTouch();
+          };
+          cancelLongPressRef.current = cancelTouch;
+
+          const timerId = window.setTimeout(() => {
+            if (moved) return;
+            longPressTriggered = true;
+            cleanupTouch();
+            onCancelDrag?.();
+            onSelect(node.id, false);
+            navigator.vibrate?.(12);
+            onAnnounce("Node selected");
+          }, LONG_PRESS_DURATION_MS);
+
+          const onSecondPointer = (ev: PointerEvent) => {
+            if (ev.pointerId !== pointerId) {
+              moved = true;
+              cleanupTouch();
+            }
+          };
+
+          const onMove = (ev: PointerEvent) => {
+            if (ev.pointerId !== pointerId) return;
+            if (hasExceededSlop(startPos, { x: ev.clientX, y: ev.clientY }, LONG_PRESS_MOVE_SLOP_PX)) {
+              moved = true;
+              cleanupTouch();
+            }
+          };
+
+          const onUp = (ev: PointerEvent) => {
+            if (ev.pointerId !== pointerId) return;
+            cleanupTouch();
+            if (!moved && !longPressTriggered) {
+              const now = Date.now();
+              const prevTap = lastTouchTapRef.current;
+              if (
+                prevTap &&
+                now - prevTap.time < 320 &&
+                !hasExceededSlop(prevTap, startPos, 18)
+              ) {
+                lastTouchTapRef.current = null;
+                onStartEdit(node.id);
+              } else {
+                lastTouchTapRef.current = { time: now, x: startPos.x, y: startPos.y };
+              }
+            } else {
+              lastTouchTapRef.current = null;
+            }
+          };
+
+          const onCancel = (ev: PointerEvent) => {
+            if (ev.pointerId !== pointerId) return;
+            lastTouchTapRef.current = null;
+            cleanupTouch();
+          };
+
+          window.addEventListener("pointerdown", onSecondPointer, true);
+          window.addEventListener("pointermove", onMove);
+          window.addEventListener("pointerup", onUp);
+          window.addEventListener("pointercancel", onCancel);
+        }
+
+        if (!e.shiftKey && !e.metaKey && !e.ctrlKey && onDragNodeStart) {
           onDragNodeStart(node.id, e);
         }
       }}
@@ -666,6 +816,10 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
               type="button"
               className="mf-chip-btn"
               title="Insert or wrap inline LaTeX math ($...$)"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+              }}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => insertSnippet("math")}
             >
@@ -675,6 +829,10 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
               type="button"
               className="mf-chip-btn"
               title="Insert or wrap display LaTeX equation block ($$...$$)"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+              }}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => insertSnippet("block")}
             >
@@ -684,6 +842,10 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
               type="button"
               className="mf-chip-btn"
               title="Insert or wrap syntax-highlighted code block"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+              }}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => insertSnippet("code")}
             >
@@ -693,6 +855,10 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
               type="button"
               className="mf-chip-btn"
               title="Insert interactive task checkbox (- [ ])"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+              }}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => insertSnippet("task")}
             >
@@ -702,6 +868,10 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
               type="button"
               className="mf-chip-btn"
               title="Insert 2x2 Markdown table"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+              }}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => insertSnippet("table")}
             >
@@ -711,6 +881,10 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
               type="button"
               className="mf-chip-btn"
               title="Insert callout note block"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+              }}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => insertSnippet("callout")}
             >
@@ -799,6 +973,7 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
               ? `Expand ${node.childrenIds.length} hidden child nodes`
               : "Collapse subtree"
           }
+          onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation();
             onToggleCollapse(node.id);
@@ -816,7 +991,7 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
             className={`mf-quick-add-btn ${layout.side === "left" ? "side-left" : "side-right"}`}
             title="Add child node (Tab)"
             aria-label="Add child node"
-            onMouseDown={(e) => e.stopPropagation()}
+            onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation();
               onAddChildQuick(node.id);
@@ -828,7 +1003,7 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
           <span
             className="mf-node-resize-e"
             title="Drag to resize node width (double-click to reset)"
-            onMouseDown={(e) => startNodeResize(e, "e")}
+            onPointerDown={(e) => startNodeResize(e, "e")}
             onDoubleClick={(e) => {
               e.stopPropagation();
               onResizeNode(node.id, "auto");
@@ -837,7 +1012,7 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
           <span
             className="mf-node-resize-s"
             title="Drag to resize node height (double-click to reset)"
-            onMouseDown={(e) => startNodeResize(e, "s")}
+            onPointerDown={(e) => startNodeResize(e, "s")}
             onDoubleClick={(e) => {
               e.stopPropagation();
               onResizeNode(node.id, "auto");
@@ -846,7 +1021,7 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
           <span
             className="mf-node-resize-se"
             title="Drag to resize node width & height (double-click to reset)"
-            onMouseDown={(e) => startNodeResize(e, "se")}
+            onPointerDown={(e) => startNodeResize(e, "se")}
             onDoubleClick={(e) => {
               e.stopPropagation();
               onResizeNode(node.id, "auto");

@@ -50,7 +50,7 @@ export function SearchResultsPanel({
     <aside
       className="mf-search-panel"
       aria-label="Search results"
-      onMouseDown={(e) => e.stopPropagation()}
+      onPointerDown={(e) => e.stopPropagation()}
     >
       <div className="mf-search-panel-header">
         <div className="mf-search-panel-title-wrap">
