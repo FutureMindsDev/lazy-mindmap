@@ -96,7 +96,7 @@ Defined in `src/types/mindmap.ts` (`"contrast" | "colorful" | "custom"`):
 - **Frosted Glass & Motion Rules:** Translucent `backdrop-filter` glass (`--hud-bg` / `--ctx-bg`) is strictly limited to floating HUD chrome (`.mf-topbar`, `.mf-bottom-hud`, `.mf-context-toolbar`, `.mf-crosslink-mode-banner`). Drawers, popovers, and dialogs use solid surfaces (`--bg-surface` / `--bg-raised`), `--ease-spring: cubic-bezier(0.22, 1, 0.36, 1)`, and explicit property transitions (**never** `transition: all`).
 
 ### 2.8 Brand & Style Convention
-- Target brand direction (scheduled for **Sprint 8**) uses a **Deep Teal / Sea-Green** accent system (`#0F766E` light / `#2DD4BF` dark; orange and violet banned from brand/accent use), fully specified in [`docs/design/brand-style-guide.md`](docs/design/brand-style-guide.md) and [ADR-0005](docs/adr/0005-brand-deep-teal-color-system.md).
+- Target brand direction (scheduled for **Sprint 8**) pairs the **Lazy Bear** mascot (embodying effortless AI mind mapping via audio or text) with a **Deep Teal / Sea-Green** accent system (`#0F766E` light / `#2DD4BF` dark; orange and violet banned from brand/accent use), fully specified in [`docs/design/brand-style-guide.md`](docs/design/brand-style-guide.md) and [ADR-0005](docs/adr/0005-brand-deep-teal-color-system.md).
 - Until Sprint 8 code lands, keep the current §2.7 tokens active in `src/index.css` and update §2.7 together with the CSS/theme changes in Sprint 8.
 
 ---

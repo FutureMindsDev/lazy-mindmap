@@ -1,13 +1,47 @@
-# LazyMindmap Brand & Style Guide (Deep Teal)
+# LazyMindmap Brand & Style Guide ("Lazy Bear · Deep Teal")
 
 > **Status:** Target specification for **Sprint 8** ([ADR-0005](../adr/0005-brand-deep-teal-color-system.md)). Until Sprint 8 code lands, `src/index.css` and `AGENTS.md §2.7` continue using the legacy vermilion tokens.
 
 ---
 
-## 1. Brand Positioning
+## 1. Brand Positioning & Mascot ("Lazy Bear")
 
 - **Product Name:** **LazyMindmap**
+- **Core Idea:** **A lazy mindmap maker powered by AI so you can lazily ask it with just audio or text.**
 - **Audience:** Universal, calm productivity — students, researchers, software engineers, writers, and visual thinkers.
+- **Mascot Concept ("Lazy Bear"):** A cozy, relaxed, sleepy bear lounging effortlessly on a curved mind-map branch, gently conjuring clean connected nodes via subtle AI audio-wave and text-sparkle cues.
+- **Visual Style:**
+  - Rounded, friendly, flat vector shapes with clean geometric silhouettes.
+  - Minimal internal line detail so the mark remains legible down to **`16×16` px** favicon size.
+  - **Mascot Palette:**
+    - Cocoa-brown fur: `#8B6B4F` (subtle shadow `#72563E`)
+    - Cream muzzle & belly accent: `#F3E9DC`
+    - Deep Teal beanie/scarf, branch nodes & AI audio/text cues: `#0F766E` (light) / `#2DD4BF` (dark)
+    - **No orange or violet** anywhere in the mascot, props, or backgrounds.
+
+### 1.1 Google Flow Generation Prompts (Ready to Paste)
+Use these prompts in **Google Flow** to generate or refine concepts before exporting/vectorizing into the SVG/PNG deliverables below:
+
+1. **Primary Logo Mark & Favicon (`lazy-bear-mark.svg`, `favicon.svg`):**
+   > *"Minimalist flat vector mascot icon of a cute relaxed sleepy brown bear lounging lazily on a curved mind-map branch with two simple connected node dots, wearing a cozy deep teal beanie (#0F766E), cocoa-brown fur (#8B6B4F), cream muzzle (#F3E9DC), tiny deep teal soundwave and text-sparkle cue floating gently above, rounded friendly geometric shapes, bold clean silhouette, legible at 16px favicon size, centered on solid warm off-white background (#FBFAF6), no text, no gradients, no orange or purple."*
+
+2. **Empty State Illustration (`lazy-bear-empty.svg` — "Ask lazily with audio or text"):**
+   > *"Clean flat vector spot illustration on warm off-white (#FBFAF6) of a cozy sleepy brown bear (#8B6B4F, cream muzzle #F3E9DC) lounging back in a deep teal scarf (#0F766E) beside a minimal mind-map tree, gently speaking into a soft teal microphone wave and a simple chat bubble to sprout tidy connected nodes, calm editorial drafting-studio aesthetic, minimal geometric shapes, no text, no gradients, no orange or purple."*
+
+3. **AI Thinking / Loading State (`lazy-bear-loading.svg`):**
+   > *"Minimalist flat vector illustration of a relaxed sleepy brown bear (#8B6B4F, #F3E9DC) resting peacefully on a branch while three clean deep teal (#0F766E / #2DD4BF) mind-map nodes float softly above like a calm daydream, flat geometric vector, solid #FBFAF6 background, no text, no orange or purple."*
+
+4. **404 / Missing Branch Illustration (`lazy-bear-404.svg`):**
+   > *"Minimalist flat vector spot illustration of a sleepy brown bear (#8B6B4F, #F3E9DC) wearing a deep teal beanie (#0F766E) peeking curiously at a single detached mind-map branch with one floating node, clean geometric shapes, solid #FBFAF6 background, no text, no orange or purple."*
+
+### 1.2 Required Asset Deliverables (Sprint 8)
+- `src/assets/lazy-bear-mark.svg` — Clean bear-on-branch mark for the top navbar (`24×24` / `28×28` px, light & dark mode crisp)
+- `src/assets/lazy-bear-lockup.svg` — Lazy Bear mark paired with `LazyMindmap` (`Instrument Serif`)
+- `src/assets/lazy-bear-empty.svg` — Empty canvas / AI welcome visual (*"Just speak or type — let AI map it"*)
+- `src/assets/lazy-bear-loading.svg` — AI generation / map loading indicator state
+- `src/assets/lazy-bear-404.svg` — Missing map / not-found illustration
+- `public/favicon.svg` & `public/favicon.ico` (`16×16` & `32×32`)
+- `public/apple-touch-icon.png` (`180×180`), `public/icon-192.png` (`192×192`), `public/icon-512.png` (`512×512`), and `public/site.webmanifest`
 
 ---
 
@@ -42,9 +76,9 @@
 
 | Token | Light Mode | Dark Mode | Role |
 | :--- | :--- | :--- | :--- |
-| `--success` | `#15803D` | `#4ADE80` | Saved state, approved payments, valid keys |
+| `--success` | `#15803D` | `#4ADE80` | Saved state, approved requests, valid keys |
 | `--warn` | `#A16207` | `#FACC15` | Quota warnings, unsaved notices, pending verification |
-| `--danger` | `#B91C1C` | `#F87171` | Destructive actions, save errors, rejected receipts |
+| `--danger` | `#B91C1C` | `#F87171` | Destructive actions, save errors, limit-exceeded alerts |
 | `--info` | `#1D4ED8` | `#60A5FA` | Informational callouts, trial hints |
 
 ---
@@ -70,7 +104,7 @@
 
 - **Typography Roles (`index.html`, `src/index.css`):**
   - `--font-ui`: `"Instrument Sans"` — UI controls, menus, drawers, modals (with `Noto Sans Myanmar / Thai / JP / SC` `unicode-range` fallbacks added in Sprint 6).
-  - `--font-display`: `"Instrument Serif"` — Brand wordmark, modal headers, drawer titles, pricing figures.
+  - `--font-display`: `"Instrument Serif"` — Brand wordmark, modal headers, drawer titles, support headings.
   - `--font-mono`: `"JetBrains Mono"` — Keycaps, zoom/quota metrics, search index (`3 / 12`), status pills, table headers.
   - `--font-node`: `Inter` system stack — Preserved for canvas node parity with standalone exports (`src/utils/exporters.ts`).
 - **Spacing & Tap Targets:** 4 px base grid (`4, 8, 12, 16, 24, 32`); interactive buttons/controls on touch viewports must be **`>= 44×44` px**; selects/chevron buttons retain `>= 30px` right padding (`AGENTS.md §2.5`).
@@ -85,5 +119,7 @@
 | Do | Don't |
 | :--- | :--- |
 | Use `--accent-color` (`#0F766E` / `#2DD4BF`) for primary buttons, focus rings, and active tabs. | Introduce orange (`#b03a0a`, `#ff9a5c`) or violet (`#7c3aed`) anywhere in new brand chrome or default themes. |
+| Keep the Lazy Bear mascot flat, rounded, and crisp down to `16px` favicon size. | Add photorealistic fur textures, drop-shadow clutter, or tiny facial details that blur at `16px`. |
+| Highlight LazyMindmap's core promise (*ask AI lazily with audio or text*) in empty/AI intro states. | Crowd the top navbar with extra buttons or text taglines (`AGENTS.md §2.1`). |
 | Keep drawers and modals solid `--bg-surface` for readable Markdown/tables. | Apply `backdrop-filter: blur()` to full-height drawers, modals, or node cards. |
 | Use `light-dark()` / CSS custom properties for theme parity. | Hardcode hex colors in components or re-introduce `:root:has(> head > meta[name="color-scheme"])` hacks. |
