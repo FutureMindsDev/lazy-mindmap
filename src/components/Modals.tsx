@@ -24,7 +24,7 @@ export function ShortcutsModal({ open, onClose }: { open: boolean; onClose: () =
     {
       title: "Editing, Media & Styling",
       items: [
-        ["Space / F2 / DblClick", "Edit node (Markdown + Live Preview)"],
+        ["Click Selected / DblClick / Space / F2", "Edit node (Markdown + Live Preview)"],
         ["Shift + Enter (editing)", "Insert line break"],
         ["I", "Add / upload photo to node"],
         ["A", "Open Notes & Attachments drawer"],
