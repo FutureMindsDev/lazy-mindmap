@@ -1401,18 +1401,130 @@ export function resizeNodesBatch(
   });
 }
 
+export interface NodeFormattingState {
+  bold: boolean;
+  italic: boolean;
+  strike: boolean;
+  code: boolean;
+}
+
+function parseNodeFormatting(text: string): { core: string; formats: NodeFormattingState } {
+  const formats: NodeFormattingState = {
+    bold: false,
+    italic: false,
+    strike: false,
+    code: false,
+  };
+  let s = text.trim();
+  if (!s) return { core: s, formats };
+
+  let changed = true;
+  while (changed) {
+    changed = false;
+    if (!formats.strike && s.length > 4 && s.startsWith("~~") && s.endsWith("~~")) {
+      const inner = s.slice(2, -2);
+      if (!inner.includes("~~")) {
+        formats.strike = true;
+        s = inner;
+        changed = true;
+        continue;
+      }
+    }
+    if (
+      !formats.code &&
+      s.length > 2 &&
+      s.startsWith("`") &&
+      s.endsWith("`") &&
+      !s.startsWith("```")
+    ) {
+      const inner = s.slice(1, -1);
+      if (!inner.includes("`")) {
+        formats.code = true;
+        s = inner;
+        changed = true;
+        continue;
+      }
+    }
+
+    const leadMatch = s.match(/^\*+/);
+    const trailMatch = s.match(/\*+$/);
+    const lead = leadMatch ? leadMatch[0].length : 0;
+    const trail = trailMatch ? trailMatch[0].length : 0;
+
+    if (lead >= 3 && trail >= 3 && !formats.bold && !formats.italic && s.length > 6) {
+      const inner = s.slice(3, -3);
+      if (!inner.includes("***")) {
+        formats.bold = true;
+        formats.italic = true;
+        s = inner;
+        changed = true;
+        continue;
+      }
+    }
+    if (lead >= 2 && trail >= 2 && !formats.bold && s.length > 4) {
+      const inner = s.slice(2, -2);
+      if (!inner.includes("**")) {
+        formats.bold = true;
+        s = inner;
+        changed = true;
+        continue;
+      }
+    }
+    if (
+      lead >= 1 &&
+      trail >= 1 &&
+      !formats.italic &&
+      !(lead === 2 && trail === 2) &&
+      s.length > 2
+    ) {
+      const inner = s.slice(1, -1);
+      if (!/(?<!\*)\*(?!\*)/.test(inner)) {
+        formats.italic = true;
+        s = inner;
+        changed = true;
+        continue;
+      }
+    }
+  }
+
+  return { core: s, formats };
+}
+
+export function getNodeFormattingState(text: string): NodeFormattingState {
+  return parseNodeFormatting(text).formats;
+}
+
 export function toggleBatchFormatting(
   doc: MindMapDocument,
   ids: string[],
   wrapper: "**" | "*" | "~~" | "`"
 ): MindMapDocument {
-  const esc = wrapper.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const re = new RegExp(`^${esc}([\\s\\S]+)${esc}$`);
+  const formatKey: keyof NodeFormattingState =
+    wrapper === "**"
+      ? "bold"
+      : wrapper === "*"
+      ? "italic"
+      : wrapper === "~~"
+      ? "strike"
+      : "code";
+
   return updateNodesStyle(doc, ids, (node) => {
     const trimmed = node.text.trim();
     if (!trimmed) return;
-    const match = trimmed.match(re);
-    node.text = match ? match[1] : `${wrapper}${trimmed}${wrapper}`;
+    const { core, formats } = parseNodeFormatting(trimmed);
+    const nextFormats: NodeFormattingState = {
+      ...formats,
+      [formatKey]: !formats[formatKey],
+    };
+
+    let result = core;
+    if (nextFormats.code) result = `\`${result}\``;
+    if (nextFormats.strike) result = `~~${result}~~`;
+    if (nextFormats.bold && nextFormats.italic) result = `***${result}***`;
+    else if (nextFormats.bold) result = `**${result}**`;
+    else if (nextFormats.italic) result = `*${result}*`;
+
+    node.text = result;
   });
 }
 

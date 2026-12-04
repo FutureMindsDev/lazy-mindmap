@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 import { BringToFront, Pencil, SendToBack, Trash2, X } from "lucide-react";
 import { useToolbarFocusGroup } from "../hooks/useToolbarFocusGroup";
 import type {
@@ -140,6 +146,11 @@ export function FloatingCrossLinkToolbar({
   const screenY = viewport.y + anchorPoint.y * viewport.scale;
   const leftPx = Math.min(Math.max(210, screenX), Math.max(210, containerRect.width - 210));
   const topPx = Math.max(60, Math.min(containerRect.height - 96, screenY - 56));
+  const popoverPlacement = topPx < 110 ? "below" : "above";
+  const popoverMaxHeight = Math.max(
+    120,
+    Math.floor(popoverPlacement === "above" ? topPx - 14 : containerRect.height - topPx - 68)
+  );
 
   const sentenceCount = countSentences(labelDraft);
 
@@ -215,12 +226,15 @@ export function FloatingCrossLinkToolbar({
   return (
     <div
       ref={barRef}
-      className="mf-context-toolbar-wrap"
-      style={{
-        left: `${leftPx}px`,
-        top: `${topPx}px`,
-        transform: "translateX(-50%)",
-      }}
+      className={`mf-context-toolbar-wrap mf-popover-${popoverPlacement}`}
+      style={
+        {
+          left: `${leftPx}px`,
+          top: `${topPx}px`,
+          transform: "translateX(-50%)",
+          "--popover-max-h": `${popoverMaxHeight}px`,
+        } as CSSProperties
+      }
       onMouseDown={(e) => e.stopPropagation()}
     >
       <div

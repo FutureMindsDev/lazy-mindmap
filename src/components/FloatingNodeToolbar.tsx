@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 import { useToolbarFocusGroup } from "../hooks/useToolbarFocusGroup";
 import {
   AlignCenter,
@@ -44,7 +50,8 @@ import type {
   NodeImage,
   NodeShape,
 } from "../types/mindmap";
-import { FONT_SIZE_PRESETS, getContrastTextColor, NODE_PALETTE_SWATCHES } from "../utils/themes";
+import { getContrastTextColor, NODE_PALETTE_SWATCHES } from "../utils/themes";
+import { getNodeFormattingState } from "../utils/treeOps";
 
 type ActivePanel = "color" | "edge-color" | "shape" | "text" | "photo" | "tasks" | "more" | null;
 
@@ -74,7 +81,6 @@ interface FloatingNodeToolbarProps {
   }) => void;
   onResetColors: () => void;
   onSetFontSize: (size: number | "reset") => void;
-  onAdjustFontSize: (mode: "inc" | "dec") => void;
   onSetShape: (shape: NodeShape) => void;
   onResizeNodes: (dims: { width?: number; minHeight?: number } | "auto") => void;
   onSetAlign: (align: NodeAlign) => void;
@@ -112,7 +118,6 @@ export function FloatingNodeToolbar({
   onSetColors,
   onResetColors,
   onSetFontSize,
-  onAdjustFontSize,
   onSetShape,
   onResizeNodes,
   onSetAlign,
@@ -161,7 +166,13 @@ export function FloatingNodeToolbar({
   const pickerEdgeValue = /^#[0-9a-f]{6}$/i.test(currentEdge) ? currentEdge : "#2563eb";
   const currentFont = primary?.style?.fontSize ?? (primary?.parentId === null ? 16 : 14);
   const currentShape = primary?.style?.shape || "rounded";
+  const currentWidth = primary?.style?.width;
   const currentAlign: NodeAlign = primary?.style?.align || "left";
+  const formattingStates = selectedNodes.map((n) => getNodeFormattingState(n.text));
+  const isBold = formattingStates.length > 0 && formattingStates.every((f) => f.bold);
+  const isItalic = formattingStates.length > 0 && formattingStates.every((f) => f.italic);
+  const isStrike = formattingStates.length > 0 && formattingStates.every((f) => f.strike);
+  const isCode = formattingStates.length > 0 && formattingStates.every((f) => f.code);
 
   const nodesWithImages = selectedNodes.filter((n) => n.images && n.images.length > 0);
   const totalPhotos = nodesWithImages.reduce((acc, n) => acc + (n.images?.length || 0), 0);
@@ -205,18 +216,25 @@ export function FloatingNodeToolbar({
   // Position toolbar cleanly above the selected node, or top-center when multiple nodes selected
   let leftPx = Math.max(16, containerRect.width / 2);
   let topPx = 64;
+  let toolbarBelowNode = false;
   if (!isMulti && anchorLayout) {
     const screenCenterX = viewport.x + (anchorLayout.x + anchorLayout.width / 2) * viewport.scale;
     const screenTopY = viewport.y + anchorLayout.y * viewport.scale;
     leftPx = Math.min(Math.max(220, screenCenterX), Math.max(220, containerRect.width - 220));
     topPx = Math.max(60, Math.min(containerRect.height - 96, screenTopY - 56));
     if (screenTopY < 110) {
+      toolbarBelowNode = true;
       topPx = Math.min(
         containerRect.height - 80,
         viewport.y + (anchorLayout.y + anchorLayout.height) * viewport.scale + 16
       );
     }
   }
+  const popoverPlacement = isMulti || toolbarBelowNode || topPx < 110 ? "below" : "above";
+  const popoverMaxHeight = Math.max(
+    120,
+    Math.floor(popoverPlacement === "above" ? topPx - 14 : containerRect.height - topPx - 68)
+  );
 
   const togglePanel = (target: ActivePanel) => setPanel((p) => (p === target ? null : target));
 
@@ -267,12 +285,15 @@ export function FloatingNodeToolbar({
   return (
     <div
       ref={barRef}
-      className="mf-context-toolbar-wrap"
-      style={{
-        left: `${leftPx}px`,
-        top: `${topPx}px`,
-        transform: "translateX(-50%)",
-      }}
+      className={`mf-context-toolbar-wrap mf-popover-${popoverPlacement}`}
+      style={
+        {
+          left: `${leftPx}px`,
+          top: `${topPx}px`,
+          transform: "translateX(-50%)",
+          "--popover-max-h": `${popoverMaxHeight}px`,
+        } as CSSProperties
+      }
       onMouseDown={(e) => e.stopPropagation()}
     >
       {isMulti && (
@@ -587,7 +608,8 @@ export function FloatingNodeToolbar({
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
             <button
               type="button"
-              className="mf-chip-btn"
+              className={`mf-chip-btn ${isBold ? "is-active" : ""}`}
+              aria-pressed={isBold}
               title="Toggle Bold (**text**)"
               onClick={() => onToggleFormatting("**")}
             >
@@ -595,7 +617,8 @@ export function FloatingNodeToolbar({
             </button>
             <button
               type="button"
-              className="mf-chip-btn"
+              className={`mf-chip-btn ${isItalic ? "is-active" : ""}`}
+              aria-pressed={isItalic}
               title="Toggle Italic (*text*)"
               onClick={() => onToggleFormatting("*")}
             >
@@ -603,7 +626,8 @@ export function FloatingNodeToolbar({
             </button>
             <button
               type="button"
-              className="mf-chip-btn"
+              className={`mf-chip-btn ${isStrike ? "is-active" : ""}`}
+              aria-pressed={isStrike}
               title="Toggle Strikethrough (~~text~~)"
               onClick={() => onToggleFormatting("~~")}
             >
@@ -611,7 +635,8 @@ export function FloatingNodeToolbar({
             </button>
             <button
               type="button"
-              className="mf-chip-btn"
+              className={`mf-chip-btn ${isCode ? "is-active" : ""}`}
+              aria-pressed={isCode}
               title="Toggle Inline Code (`text`)"
               onClick={() => onToggleFormatting("`")}
             >
@@ -645,27 +670,39 @@ export function FloatingNodeToolbar({
             ))}
           </div>
 
-          <div className="mf-ctx-popover-sub">Font Size ({currentFont}px)</div>
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-            {FONT_SIZE_PRESETS.map((preset) => (
-              <button
-                key={preset.label}
-                type="button"
-                className={`mf-chip-btn ${currentFont === preset.size ? "is-active" : ""}`}
-                onClick={() => onSetFontSize(preset.size)}
-              >
-                {preset.label} ({preset.size}px)
-              </button>
-            ))}
-            <button type="button" className="mf-chip-btn" onClick={() => onAdjustFontSize("dec")}>
-              A-
+          <div className="mf-font-slider-header">
+            <label htmlFor="mf-font-size-slider" className="mf-ctx-popover-sub" style={{ marginBottom: 0 }}>
+              Font Size
+            </label>
+            <button
+              type="button"
+              className="mf-chip-btn"
+              title="Reset font size to default"
+              onClick={() => onSetFontSize("reset")}
+            >
+              <RotateCcw size={11} aria-hidden="true" /> Reset
             </button>
-            <button type="button" className="mf-chip-btn" onClick={() => onAdjustFontSize("inc")}>
-              A+
-            </button>
-            <button type="button" className="mf-chip-btn" onClick={() => onSetFontSize("reset")}>
-              Reset
-            </button>
+          </div>
+          <div className="mf-font-slider-row">
+            <input
+              id="mf-font-size-slider"
+              type="range"
+              className="mf-range-input mf-font-range"
+              min={10}
+              max={34}
+              step={1}
+              value={currentFont}
+              aria-valuetext={`${currentFont} pixels`}
+              style={
+                {
+                  "--attr-min": 10,
+                  "--attr-max": 34,
+                  "--control-value": currentFont,
+                } as CSSProperties
+              }
+              onChange={(e) => onSetFontSize(Number(e.target.value))}
+            />
+            <span className="mf-menu-value-badge mf-font-size-value">{currentFont}px</span>
           </div>
         </div>
       )}
@@ -874,17 +911,56 @@ export function FloatingNodeToolbar({
       )}
 
       {panel === "shape" && (
-        <div className="mf-ctx-popover">
+        <div className="mf-ctx-popover" style={{ minWidth: 336 }}>
           <div className="mf-ctx-popover-title">Shape &amp; Node Dimensions</div>
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
-            {(["rounded", "card", "underline", "cloud"] as NodeShape[]).map((sh) => (
+          <div className="mf-preview-chip-grid mf-preview-chip-grid-4" style={{ marginBottom: 12 }}>
+            {(
+              [
+                { id: "rounded", label: "Rounded" },
+                { id: "card", label: "Card" },
+                { id: "underline", label: "Underline" },
+                { id: "cloud", label: "Cloud" },
+              ] as const
+            ).map((sh) => (
               <button
-                key={sh}
+                key={sh.id}
                 type="button"
-                className={`mf-chip-btn ${currentShape === sh ? "is-active" : ""}`}
-                onClick={() => onSetShape(sh)}
+                className={`mf-chip-btn mf-preview-chip-btn ${currentShape === sh.id ? "is-active" : ""}`}
+                aria-pressed={currentShape === sh.id}
+                onClick={() => onSetShape(sh.id)}
               >
-                {sh}
+                <svg className="mf-option-preview-svg" viewBox="0 0 60 32" aria-hidden="true">
+                  {sh.id === "rounded" && (
+                    <>
+                      <rect x="6" y="4" width="48" height="24" rx="7" className="mf-svg-node" />
+                      <line x1="15" y1="13" x2="42" y2="13" className="mf-svg-edge" />
+                      <line x1="15" y1="19" x2="33" y2="19" className="mf-svg-edge" />
+                    </>
+                  )}
+                  {sh.id === "card" && (
+                    <>
+                      <rect x="6" y="4" width="48" height="24" rx="2" className="mf-svg-node" />
+                      <rect x="6" y="4" width="48" height="4" rx="1" className="mf-svg-root" />
+                      <line x1="15" y1="15" x2="42" y2="15" className="mf-svg-edge" />
+                      <line x1="15" y1="21" x2="34" y2="21" className="mf-svg-edge" />
+                    </>
+                  )}
+                  {sh.id === "underline" && (
+                    <>
+                      <line x1="12" y1="12" x2="46" y2="12" className="mf-svg-edge" />
+                      <line x1="12" y1="18" x2="36" y2="18" className="mf-svg-edge" />
+                      <line x1="6" y1="25" x2="54" y2="25" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+                    </>
+                  )}
+                  {sh.id === "cloud" && (
+                    <>
+                      <rect x="5" y="4" width="50" height="24" rx="12" className="mf-svg-node" />
+                      <line x1="16" y1="13" x2="43" y2="13" className="mf-svg-edge" />
+                      <line x1="16" y1="19" x2="34" y2="19" className="mf-svg-edge" />
+                    </>
+                  )}
+                </svg>
+                <span className="mf-preview-chip-label">{sh.label}</span>
               </button>
             ))}
           </div>
@@ -893,31 +969,71 @@ export function FloatingNodeToolbar({
             <Maximize2 size={11} style={{ marginRight: 4 }} aria-hidden="true" />
             Node Width (or drag corner handle)
           </div>
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-            <button type="button" className="mf-chip-btn" onClick={() => onResizeNodes("auto")}>
-              Auto Fit
-            </button>
-            <button
-              type="button"
-              className="mf-chip-btn"
-              onClick={() => onResizeNodes({ width: 180 })}
-            >
-              Compact (180px)
-            </button>
-            <button
-              type="button"
-              className="mf-chip-btn"
-              onClick={() => onResizeNodes({ width: 280 })}
-            >
-              Medium (280px)
-            </button>
-            <button
-              type="button"
-              className="mf-chip-btn"
-              onClick={() => onResizeNodes({ width: 400 })}
-            >
-              Wide (400px)
-            </button>
+          <div className="mf-preview-chip-grid mf-preview-chip-grid-4">
+            {(
+              [
+                { id: "auto", label: "Auto Fit", sub: "Hug", active: !currentWidth },
+                { id: 180, label: "Compact", sub: "180px", active: currentWidth === 180 },
+                { id: 280, label: "Medium", sub: "280px", active: currentWidth === 280 },
+                { id: 400, label: "Wide", sub: "400px", active: currentWidth === 400 },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={String(opt.id)}
+                type="button"
+                className={`mf-chip-btn mf-preview-chip-btn ${opt.active ? "is-active" : ""}`}
+                aria-pressed={opt.active}
+                onClick={() =>
+                  onResizeNodes(opt.id === "auto" ? "auto" : { width: opt.id })
+                }
+              >
+                <svg className="mf-option-preview-svg" viewBox="0 0 60 30" aria-hidden="true">
+                  {opt.id === "auto" && (
+                    <>
+                      <rect
+                        x="6"
+                        y="4"
+                        width="48"
+                        height="22"
+                        rx="5"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1"
+                        strokeDasharray="2.5 2.5"
+                        opacity="0.4"
+                      />
+                      <rect x="14" y="7" width="32" height="16" rx="4" className="mf-svg-node" />
+                      <line x1="20" y1="15" x2="40" y2="15" className="mf-svg-edge" />
+                      <polyline points="11,12 8,15 11,18" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" opacity="0.7" />
+                      <polyline points="49,12 52,15 49,18" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" opacity="0.7" />
+                    </>
+                  )}
+                  {opt.id === 180 && (
+                    <>
+                      <line x1="4" y1="26" x2="56" y2="26" stroke="currentColor" strokeWidth="1" opacity="0.28" />
+                      <rect x="20" y="6" width="20" height="16" rx="4" className="mf-svg-node" />
+                      <line x1="24" y1="14" x2="36" y2="14" className="mf-svg-edge" />
+                    </>
+                  )}
+                  {opt.id === 280 && (
+                    <>
+                      <line x1="4" y1="26" x2="56" y2="26" stroke="currentColor" strokeWidth="1" opacity="0.28" />
+                      <rect x="12" y="6" width="36" height="16" rx="4" className="mf-svg-node" />
+                      <line x1="17" y1="14" x2="43" y2="14" className="mf-svg-edge" />
+                    </>
+                  )}
+                  {opt.id === 400 && (
+                    <>
+                      <line x1="4" y1="26" x2="56" y2="26" stroke="currentColor" strokeWidth="1" opacity="0.28" />
+                      <rect x="4" y="6" width="52" height="16" rx="4" className="mf-svg-node" />
+                      <line x1="10" y1="14" x2="50" y2="14" className="mf-svg-edge" />
+                    </>
+                  )}
+                </svg>
+                <span className="mf-preview-chip-label">{opt.label}</span>
+                <span className="mf-preview-chip-sub">{opt.sub}</span>
+              </button>
+            ))}
           </div>
         </div>
       )}

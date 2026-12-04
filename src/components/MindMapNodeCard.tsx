@@ -20,6 +20,7 @@ import {
 } from "../utils/llmMathNormalizer";
 import { getContrastTextColor } from "../utils/themes";
 import { toggleCheckboxLine } from "../utils/treeOps";
+import { LoadingSpinner } from "./LoadingSpinner";
 
 interface MindMapNodeCardProps {
   node: MindMapNode;
@@ -33,6 +34,7 @@ interface MindMapNodeCardProps {
   isDragging?: boolean;
   isSearchMatch?: boolean;
   isActiveSearchMatch?: boolean;
+  uploadingImageCount?: number;
   dragOffset?: { dx: number; dy: number } | null;
   onSelect: (id: string, additive: boolean) => void;
   onStartEdit: (id: string) => void;
@@ -65,6 +67,158 @@ function isInsideUnclosedBlock(text: string, cursorPos: number): boolean {
 
 const DEFAULT_PLACEHOLDER_TEXTS = new Set(["New Idea", "New Sibling", "Floating Topic"]);
 
+interface NodeImageTileProps {
+  img: NodeImage;
+  nodeId: string;
+  isSelected: boolean;
+  isEditing: boolean;
+  onOpenImageLightbox: (img: NodeImage) => void;
+  onResizeImage: (nodeId: string, imgId: string, width: number) => void;
+  onUpdateImageProps: (nodeId: string, imgId: string, patch: Partial<NodeImage>) => void;
+  onRemoveImage: (nodeId: string, imgId: string) => void;
+  onStartImageResize: (e: MouseEvent, img: NodeImage) => void;
+}
+
+function NodeImageTile({
+  img,
+  nodeId,
+  isSelected,
+  isEditing,
+  onOpenImageLightbox,
+  onResizeImage,
+  onUpdateImageProps,
+  onRemoveImage,
+  onStartImageResize,
+}: NodeImageTileProps) {
+  const imgRef = useRef<HTMLImageElement>(null);
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    if (imgRef.current?.complete && imgRef.current.naturalWidth > 0) {
+      setLoaded(true);
+    } else {
+      setLoaded(false);
+    }
+  }, [img.url]);
+
+  const alignStyle =
+    img.align === "center"
+      ? { alignSelf: "center" as const }
+      : img.align === "right"
+      ? { alignSelf: "flex-end" as const }
+      : { alignSelf: "flex-start" as const };
+
+  return (
+    <figure
+      className={`mf-node-img-wrap ${loaded ? "" : "is-loading"}`.trim()}
+      style={{
+        width: `${img.width || 180}px`,
+        margin: 0,
+        ...alignStyle,
+      }}
+    >
+      <img
+        ref={imgRef}
+        src={img.url}
+        alt={img.caption || img.name}
+        draggable={false}
+        style={{
+          objectFit: img.fit || "contain",
+          height: img.height ? `${img.height}px` : "auto",
+          width: "100%",
+        }}
+        onLoad={() => setLoaded(true)}
+        onError={() => setLoaded(true)}
+        onClick={(e) => {
+          e.stopPropagation();
+          onOpenImageLightbox(img);
+        }}
+      />
+      {!loaded && (
+        <div className="mf-node-img-loading" role="status" aria-label="Loading image">
+          <LoadingSpinner size={20} />
+        </div>
+      )}
+      {isSelected && !isEditing && (
+        <div className="mf-img-actions" onMouseDown={(e) => e.stopPropagation()}>
+          <button
+            type="button"
+            title="View full photo"
+            aria-label="Preview photo"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenImageLightbox(img);
+            }}
+          >
+            <Eye size={11} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            title="Small photo (120px)"
+            onClick={(e) => {
+              e.stopPropagation();
+              onResizeImage(nodeId, img.id, 120);
+            }}
+          >
+            S
+          </button>
+          <button
+            type="button"
+            title="Medium photo (210px)"
+            onClick={(e) => {
+              e.stopPropagation();
+              onResizeImage(nodeId, img.id, 210);
+            }}
+          >
+            M
+          </button>
+          <button
+            type="button"
+            title="Large photo (320px)"
+            onClick={(e) => {
+              e.stopPropagation();
+              onResizeImage(nodeId, img.id, 320);
+            }}
+          >
+            L
+          </button>
+          <button
+            type="button"
+            title="Flip Top / Bottom"
+            onClick={(e) => {
+              e.stopPropagation();
+              onUpdateImageProps(nodeId, img.id, {
+                position: img.position === "bottom" ? "top" : "bottom",
+              });
+            }}
+          >
+            {img.position === "bottom" ? "↑" : "↓"}
+          </button>
+          <button
+            type="button"
+            title="Remove photo"
+            aria-label="Remove photo"
+            onClick={(e) => {
+              e.stopPropagation();
+              onRemoveImage(nodeId, img.id);
+            }}
+          >
+            <Trash2 size={11} aria-hidden="true" />
+          </button>
+        </div>
+      )}
+      <span
+        className="mf-img-resize-handle"
+        title="Drag to resize photo"
+        onMouseDown={(e) => onStartImageResize(e, img)}
+      >
+        ↔
+      </span>
+      {img.caption && <figcaption className="mf-img-caption">{img.caption}</figcaption>}
+    </figure>
+  );
+}
+
 export const MindMapNodeCard = memo(function MindMapNodeCard({
   node,
   layout,
@@ -77,6 +231,7 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
   isDragging = false,
   isSearchMatch = false,
   isActiveSearchMatch = false,
+  uploadingImageCount = 0,
   dragOffset = null,
   onSelect,
   onStartEdit,
@@ -410,120 +565,31 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
   const topImages = (node.images || []).filter((img) => img.position !== "bottom");
   const bottomImages = (node.images || []).filter((img) => img.position === "bottom");
 
-  const renderImageGallery = (list: NodeImage[]) => {
-    if (list.length === 0) return null;
+  const renderImageGallery = (list: NodeImage[], showUploading = false) => {
+    const pending = showUploading ? uploadingImageCount : 0;
+    if (list.length === 0 && pending === 0) return null;
     return (
       <div className="mf-node-images">
-        {list.map((img) => {
-          const alignStyle =
-            img.align === "center"
-              ? { alignSelf: "center" as const }
-              : img.align === "right"
-              ? { alignSelf: "flex-end" as const }
-              : { alignSelf: "flex-start" as const };
-          return (
-            <figure
-              key={img.id}
-              className="mf-node-img-wrap"
-              style={{
-                width: `${img.width || 180}px`,
-                margin: 0,
-                ...alignStyle,
-              }}
-            >
-              <img
-                src={img.url}
-                alt={img.caption || img.name}
-                draggable={false}
-                style={{
-                  objectFit: img.fit || "contain",
-                  height: img.height ? `${img.height}px` : "auto",
-                  width: "100%",
-                }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onOpenImageLightbox(img);
-                }}
-              />
-              {isSelected && !isEditing && (
-                <div className="mf-img-actions" onMouseDown={(e) => e.stopPropagation()}>
-                  <button
-                    type="button"
-                    title="View full photo"
-                    aria-label="Preview photo"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onOpenImageLightbox(img);
-                    }}
-                  >
-                    <Eye size={11} aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    title="Small photo (120px)"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onResizeImage(node.id, img.id, 120);
-                    }}
-                  >
-                    S
-                  </button>
-                  <button
-                    type="button"
-                    title="Medium photo (210px)"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onResizeImage(node.id, img.id, 210);
-                    }}
-                  >
-                    M
-                  </button>
-                  <button
-                    type="button"
-                    title="Large photo (320px)"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onResizeImage(node.id, img.id, 320);
-                    }}
-                  >
-                    L
-                  </button>
-                  <button
-                    type="button"
-                    title="Flip Top / Bottom"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onUpdateImageProps(node.id, img.id, {
-                        position: img.position === "bottom" ? "top" : "bottom",
-                      });
-                    }}
-                  >
-                    {img.position === "bottom" ? "↑" : "↓"}
-                  </button>
-                  <button
-                    type="button"
-                    title="Remove photo"
-                    aria-label="Remove photo"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onRemoveImage(node.id, img.id);
-                    }}
-                  >
-                    <Trash2 size={11} aria-hidden="true" />
-                  </button>
-                </div>
-              )}
-              <span
-                className="mf-img-resize-handle"
-                title="Drag to resize photo"
-                onMouseDown={(e) => startImageResize(e, img)}
-              >
-                ↔
-              </span>
-              {img.caption && <figcaption className="mf-img-caption">{img.caption}</figcaption>}
-            </figure>
-          );
-        })}
+        {list.map((img) => (
+          <NodeImageTile
+            key={img.id}
+            img={img}
+            nodeId={node.id}
+            isSelected={isSelected}
+            isEditing={isEditing}
+            onOpenImageLightbox={onOpenImageLightbox}
+            onResizeImage={onResizeImage}
+            onUpdateImageProps={onUpdateImageProps}
+            onRemoveImage={onRemoveImage}
+            onStartImageResize={startImageResize}
+          />
+        ))}
+        {pending > 0 && (
+          <div className="mf-node-img-uploading" role="status" aria-live="polite">
+            <LoadingSpinner size={18} />
+            <span>{pending > 1 ? `Uploading ${pending} images…` : "Uploading image…"}</span>
+          </div>
+        )}
       </div>
     );
   };
@@ -587,7 +653,7 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
         </div>
       )}
 
-      {renderImageGallery(topImages)}
+      {renderImageGallery(topImages, true)}
 
       {isEditing ? (
         <div
