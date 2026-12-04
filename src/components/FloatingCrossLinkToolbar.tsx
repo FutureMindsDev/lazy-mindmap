@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { BringToFront, Pencil, SendToBack, Trash2, X } from "lucide-react";
 import { useToolbarFocusGroup } from "../hooks/useToolbarFocusGroup";
+import { MOBILE_SHEET_BREAKPOINT_PX } from "../utils/pointerGestures";
 import type {
   CrossLink,
   CrossLinkHeadType,
@@ -212,16 +213,22 @@ export function FloatingCrossLinkToolbar({
     </svg>
   );
 
+  const isMobileSheet = containerRect.width > 0 && containerRect.width < MOBILE_SHEET_BREAKPOINT_PX;
+
   return (
     <div
       ref={barRef}
-      className="mf-context-toolbar-wrap"
-      style={{
-        left: `${leftPx}px`,
-        top: `${topPx}px`,
-        transform: "translateX(-50%)",
-      }}
-      onMouseDown={(e) => e.stopPropagation()}
+      className={`mf-context-toolbar-wrap${isMobileSheet ? " is-mobile-sheet" : ""}`}
+      style={
+        isMobileSheet
+          ? undefined
+          : {
+              left: `${leftPx}px`,
+              top: `${topPx}px`,
+              transform: "translateX(-50%)",
+            }
+      }
+      onPointerDown={(e) => e.stopPropagation()}
     >
       <div
         ref={toolbarRef}

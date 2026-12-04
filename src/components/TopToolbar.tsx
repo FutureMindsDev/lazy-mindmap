@@ -327,7 +327,7 @@ export function TopToolbar({
             onClick={onAddDetachedRootNode}
           >
             <PlusSquare size={18} aria-hidden="true" />
-            <span>Floating</span>
+            <span className="mf-floating-label">Floating</span>
           </button>
         </div>
 
@@ -407,7 +407,7 @@ export function TopToolbar({
           onClick={onSaveNow}
         >
           {renderSaveIcon()}
-          <span>{syncStatus}</span>
+          <span className="mf-sync-label">{syncStatus}</span>
           {saveState === "saved" && lastSavedTime && (
             <span className="mf-sync-time">· {lastSavedTime}</span>
           )}
@@ -439,7 +439,7 @@ export function TopToolbar({
           ) : (
             <UserCircle2 size={15} aria-hidden="true" />
           )}
-          <span className="mf-account-pill-label">
+          <span className="mf-account-pill-label mf-account-label">
             {account.authenticated
               ? account.user?.displayName ||
                 account.user?.email?.split("@")[0] ||
@@ -472,7 +472,7 @@ export function TopToolbar({
           }}
         >
           {menuOpen ? <X size={17} aria-hidden="true" /> : <Menu size={17} aria-hidden="true" />}
-          <span>Menu</span>
+          <span className="mf-menu-label">Menu</span>
         </button>
 
         {menuOpen && (
@@ -481,7 +481,7 @@ export function TopToolbar({
             className="mf-hamburger-panel"
             role="region"
             aria-label="Categorized workspace settings"
-            onMouseDown={(e) => e.stopPropagation()}
+            onPointerDown={(e) => e.stopPropagation()}
           >
             <div className="mf-menu-header">
               <div className="mf-menu-title">

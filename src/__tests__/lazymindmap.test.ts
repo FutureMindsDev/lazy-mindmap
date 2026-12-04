@@ -26,6 +26,18 @@ import {
 } from "../utils/llmMindMapAgent";
 import { parseMarkdownToSubtree } from "../utils/markdownToSubtree";
 import {
+  applyPinchAndPanTransform,
+  computeDampedZoomFactor,
+  computeKeyboardInset,
+  computeNodeKeyboardPanOffset,
+  getTwoPointerMetrics,
+  hasExceededSlop,
+  isTouchOrPenPointer,
+  MAX_ZOOM_SCALE,
+  MIN_ZOOM_SCALE,
+  ZOOM_SENSITIVITY,
+} from "../utils/pointerGestures";
+import {
   buildCrossLinkPath,
   clampCrossLinkLabel,
   computeFitViewport,
@@ -1532,5 +1544,101 @@ describe("Node Detaching (Floating Toolbar Batch & Drag Far Away)", () => {
     expect(malformedNoFlag.doc).toBe(doc);
     expect(malformedNoFlag.affectedNodes).toHaveLength(0);
     expect(malformedNoFlag.explanation).toMatch(/incomplete or malformed JSON/i);
+  });
+});
+
+describe("pointer & pinch gesture geometry helpers", () => {
+  it("computes two-pointer midpoint and Euclidean distance", () => {
+    const frame = getTwoPointerMetrics({ x: 100, y: 120 }, { x: 260, y: 240 });
+    expect(frame.midpoint).toEqual({ x: 180, y: 180 });
+    expect(frame.distance).toBeCloseTo(200, 6);
+  });
+
+  it("uses the damped Math.exp sensitivity curve and clamps delta at ±60", () => {
+    expect(computeDampedZoomFactor(0)).toBe(1);
+    expect(computeDampedZoomFactor(20)).toBeCloseTo(Math.exp(20 * ZOOM_SENSITIVITY), 8);
+    expect(computeDampedZoomFactor(20) * computeDampedZoomFactor(-20)).toBeCloseTo(1, 8);
+    expect(computeDampedZoomFactor(180)).toBeCloseTo(Math.exp(60 * ZOOM_SENSITIVITY), 8);
+    expect(computeDampedZoomFactor(-180)).toBeCloseTo(Math.exp(-60 * ZOOM_SENSITIVITY), 8);
+  });
+
+  it("applies pure two-finger pan without changing zoom scale", () => {
+    const startVp = { x: 200, y: 150, scale: 1.25 };
+    const prev = getTwoPointerMetrics({ x: 100, y: 100 }, { x: 200, y: 100 });
+    const next = getTwoPointerMetrics({ x: 135, y: 120 }, { x: 235, y: 120 });
+    const updated = applyPinchAndPanTransform(startVp, prev, next);
+    expect(updated.scale).toBeCloseTo(1.25, 8);
+    expect(updated.x).toBeCloseTo(235, 6);
+    expect(updated.y).toBeCloseTo(170, 6);
+  });
+
+  it("keeps the world point at the gesture midpoint anchored during pinch-zoom and pan", () => {
+    const startVp = { x: 300, y: 220, scale: 1.0 };
+    const origin = { x: 20, y: 52 };
+    const prev = getTwoPointerMetrics({ x: 140, y: 200 }, { x: 240, y: 200 });
+    const next = getTwoPointerMetrics({ x: 120, y: 210 }, { x: 280, y: 210 });
+
+    const prevLocalX = prev.midpoint.x - origin.x;
+    const prevLocalY = prev.midpoint.y - origin.y;
+    const worldX = (prevLocalX - startVp.x) / startVp.scale;
+    const worldY = (prevLocalY - startVp.y) / startVp.scale;
+
+    const updated = applyPinchAndPanTransform(startVp, prev, next, origin);
+    const nextLocalX = next.midpoint.x - origin.x;
+    const nextLocalY = next.midpoint.y - origin.y;
+    expect(updated.scale).toBeCloseTo(Math.exp(60 * ZOOM_SENSITIVITY), 8);
+    expect(updated.x + worldX * updated.scale).toBeCloseTo(nextLocalX, 6);
+    expect(updated.y + worldY * updated.scale).toBeCloseTo(nextLocalY, 6);
+  });
+
+  it("clamps pinch scale to MIN_ZOOM_SCALE..MAX_ZOOM_SCALE and guards zero-distance frames", () => {
+    const zoomedOut = applyPinchAndPanTransform(
+      { x: 0, y: 0, scale: MIN_ZOOM_SCALE },
+      { midpoint: { x: 100, y: 100 }, distance: 120 },
+      { midpoint: { x: 100, y: 100 }, distance: 40 }
+    );
+    expect(zoomedOut.scale).toBe(MIN_ZOOM_SCALE);
+
+    const zoomedIn = applyPinchAndPanTransform(
+      { x: 0, y: 0, scale: MAX_ZOOM_SCALE },
+      { midpoint: { x: 100, y: 100 }, distance: 40 },
+      { midpoint: { x: 100, y: 100 }, distance: 120 }
+    );
+    expect(zoomedIn.scale).toBe(MAX_ZOOM_SCALE);
+
+    const degenerate = applyPinchAndPanTransform(
+      { x: 40, y: 60, scale: 1.5 },
+      { midpoint: { x: 100, y: 100 }, distance: 0 },
+      { midpoint: { x: 112, y: 115 }, distance: 30 }
+    );
+    expect(degenerate.scale).toBe(1.5);
+    expect(degenerate.x).toBeCloseTo(52, 6);
+    expect(degenerate.y).toBeCloseTo(75, 6);
+  });
+
+  it("evaluates touch/pen pointer types and movement slop thresholds", () => {
+    expect(isTouchOrPenPointer("touch")).toBe(true);
+    expect(isTouchOrPenPointer("pen")).toBe(true);
+    expect(isTouchOrPenPointer("mouse")).toBe(false);
+    expect(isTouchOrPenPointer(undefined)).toBe(false);
+
+    expect(hasExceededSlop({ x: 10, y: 10 }, { x: 13, y: 15 })).toBe(false);
+    expect(hasExceededSlop({ x: 10, y: 10 }, { x: 16, y: 10 })).toBe(false);
+    expect(hasExceededSlop({ x: 10, y: 10 }, { x: 15, y: 15 })).toBe(true);
+  });
+
+  it("computes visualViewport keyboard insets and node editor pan offsets", () => {
+    expect(computeKeyboardInset(844, null)).toBe(0);
+    expect(computeKeyboardInset(844, { height: 820, offsetTop: 0 })).toBe(0);
+    expect(computeKeyboardInset(844, { height: 520, offsetTop: 12 })).toBe(312);
+
+    // Node already visible above keyboard -> no pan needed
+    expect(computeNodeKeyboardPanOffset(140, 260, 56, 532, 16)).toBe(0);
+    // Node covered by soft keyboard -> pan upward cleanly
+    expect(computeNodeKeyboardPanOffset(440, 580, 56, 532, 16)).toBe(-64);
+    // Tall node clamped so its top edge stays visible below topbar
+    expect(computeNodeKeyboardPanOffset(90, 620, 56, 532, 16)).toBe(-18);
+    // Node clipped above visible top -> pan downward into view
+    expect(computeNodeKeyboardPanOffset(40, 120, 56, 532, 16)).toBe(32);
   });
 });

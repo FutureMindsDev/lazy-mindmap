@@ -9,7 +9,7 @@
 | Sprint | Duration | Theme | Status | Linked ADRs |
 | :--- | :--- | :--- | :--- | :--- |
 | **Sprint 0** | Completed | Documentation, Architecture, ADRs & Capacity Audit | **Done** | [ADR-0001](../adr/0001-record-architecture-decisions.md), [ADR-0002](../adr/0002-mongodb-atlas-primary-store.md) |
-| **Sprint 1** | 2 weeks | Tablet & Mobile UX (Pointer Events, Pinch & Sheet) | Planned | [ADR-0003](../adr/0003-pointer-events-touch-input.md) |
+| **Sprint 1** | 2 weeks | Tablet & Mobile UX (Pointer Events, Pinch & Sheet) | **Done** | [ADR-0003](../adr/0003-pointer-events-touch-input.md) |
 | **Sprint 2** | 2 weeks | Search Panel (Pagination + Index) & Mac-Style Tidy Arrange | Planned | — |
 | **Sprint 3** | 2 weeks | AI Overhaul (Bloat Removal, 9 Providers, Live Models) | Planned | [ADR-0004](../adr/0004-multi-provider-llm-registry-live-models.md), [ADR-0010](../adr/0010-per-user-image-quota.md) |
 | **Sprint 4** | 2 weeks | Hybrid Storage (Atlas + Turso), Quotas, 90d Cleanup & 10m Auto-Save | Planned | [ADR-0010](../adr/0010-per-user-image-quota.md), [ADR-0011](../adr/0011-hybrid-atlas-turso-storage-and-autosave.md), [ADR-0012](../adr/0012-inactivity-retention-and-cleanup.md) |
@@ -27,7 +27,7 @@
 
 ---
 
-## Sprint 1 — Tablet & Mobile UX (Pointer Events & Responsive HUD)
+## Sprint 1 — Tablet & Mobile UX (Pointer Events & Responsive HUD) *(Done)*
 
 - **Duration:** 2 weeks
 - **Goal:** Make LazyMindmap genuinely usable on iPad, Android tablets, and mobile phones — enabling node moving, subtree dragging, canvas panning, pinch zooming, and context editing on touchscreens.

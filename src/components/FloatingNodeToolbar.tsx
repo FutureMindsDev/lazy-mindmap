@@ -40,6 +40,7 @@ import type {
   NodeShape,
 } from "../types/mindmap";
 import { FONT_SIZE_PRESETS, getContrastTextColor, NODE_PALETTE_SWATCHES } from "../utils/themes";
+import { MOBILE_SHEET_BREAKPOINT_PX } from "../utils/pointerGestures";
 
 type ActivePanel = "color" | "edge-color" | "font" | "shape" | "photo" | "tasks" | null;
 
@@ -199,18 +200,23 @@ export function FloatingNodeToolbar({
     }
   }
 
+  const isMobileSheet = containerRect.width > 0 && containerRect.width < MOBILE_SHEET_BREAKPOINT_PX;
   const togglePanel = (target: ActivePanel) => setPanel((p) => (p === target ? null : target));
 
   return (
     <div
       ref={barRef}
-      className="mf-context-toolbar-wrap"
-      style={{
-        left: `${leftPx}px`,
-        top: `${topPx}px`,
-        transform: "translateX(-50%)",
-      }}
-      onMouseDown={(e) => e.stopPropagation()}
+      className={`mf-context-toolbar-wrap${isMobileSheet ? " is-mobile-sheet" : ""}`}
+      style={
+        isMobileSheet
+          ? undefined
+          : {
+              left: `${leftPx}px`,
+              top: `${topPx}px`,
+              transform: "translateX(-50%)",
+            }
+      }
+      onPointerDown={(e) => e.stopPropagation()}
     >
       {isMulti && (
         <div className="mf-selection-pill">

@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
 } from "react";
 import { AlertTriangle, Crosshair, Maximize2, Minimize2, ZoomIn, ZoomOut } from "lucide-react";
 import { AdminDashboardModal } from "./components/AdminDashboardModal";
@@ -21,6 +22,7 @@ import { TopToolbar } from "./components/TopToolbar";
 import { useAccount } from "./hooks/useAccount";
 import { useColorScheme } from "./hooks/useColorScheme";
 import { useMindMupShortcuts } from "./hooks/useMindMupShortcuts";
+import { useVisualViewport } from "./hooks/useVisualViewport";
 import type {
   CanvasTool,
   CrossLink,
@@ -57,6 +59,21 @@ import {
 import { getNodeShortLabel } from "./utils/llmMindMapAgent";
 import { extractMarkdownFromClipboard } from "./utils/llmMathNormalizer";
 import { parseMarkdownToSubtree } from "./utils/markdownToSubtree";
+import {
+  applyPinchAndPanTransform,
+  computeDampedZoomFactor,
+  computeNodeKeyboardPanOffset,
+  getTwoPointerMetrics,
+  hasExceededSlop,
+  isTouchOrPenPointer,
+  LONG_PRESS_DURATION_MS,
+  LONG_PRESS_MOVE_SLOP_PX,
+  MAX_ZOOM_SCALE,
+  MIN_ZOOM_SCALE,
+  MOBILE_SHEET_BREAKPOINT_PX,
+  type PinchFrame,
+  type Point2D,
+} from "./utils/pointerGestures";
 import {
   deleteMapDual,
   getLastOpenedMapId,
@@ -184,6 +201,7 @@ export function App() {
   const saveSeqRef = useRef(0);
 
   const { isDark, toggleDarkLight } = useColorScheme();
+  const visualViewport = useVisualViewport();
   const {
     account,
     loading: accountLoading,
@@ -531,8 +549,8 @@ export function App() {
         let nextY = v.y - panY;
         let nextScale = v.scale;
         if (zoomDelta !== 0) {
-          const factor = Math.exp(-zoomDelta * 0.00495);
-          nextScale = Math.min(2.6, Math.max(0.2, v.scale * factor));
+          const factor = computeDampedZoomFactor(-zoomDelta);
+          nextScale = Math.min(MAX_ZOOM_SCALE, Math.max(MIN_ZOOM_SCALE, v.scale * factor));
           const ratio = nextScale / v.scale;
           nextX = cx - (cx - nextX) * ratio;
           nextY = cy - (cy - nextY) * ratio;
@@ -567,6 +585,24 @@ export function App() {
       if (rafId !== null) window.cancelAnimationFrame(rafId);
     };
   }, []);
+
+  // Pan active inline node editor into view when mobile soft keyboard shrinks visualViewport
+  useEffect(() => {
+    if (!editingId || visualViewport.keyboardInset <= 0) return;
+    const el = viewportRef.current;
+    const info = layoutsRef.current[editingId];
+    if (!el || !info) return;
+    const rect = el.getBoundingClientRect();
+    const vp = viewportStateRef.current;
+    const screenTop = rect.top + vp.y + info.y * vp.scale;
+    const screenBottom = rect.top + vp.y + (info.y + info.height) * vp.scale;
+    const visibleTop = Math.max(rect.top, visualViewport.offsetTop);
+    const visibleBottom = visualViewport.offsetTop + visualViewport.height;
+    const deltaY = computeNodeKeyboardPanOffset(screenTop, screenBottom, visibleTop, visibleBottom, 16);
+    if (deltaY !== 0) {
+      setViewport((v) => ({ ...v, y: v.y + deltaY }));
+    }
+  }, [editingId, visualViewport.keyboardInset, visualViewport.height, visualViewport.offsetTop]);
 
   const attachFilesToNode = useCallback(
     async (nodeId: string, files: FileList | File[]) => {
@@ -1082,8 +1118,125 @@ export function App() {
     },
   });
 
+  type CanvasGestureState =
+    | { mode: "idle" }
+    | {
+        mode: "pan";
+        pointerId: number;
+        pointerType: string;
+        startX: number;
+        startY: number;
+        latestX: number;
+        latestY: number;
+        origX: number;
+        origY: number;
+        moved: boolean;
+        rafId: number | null;
+      }
+    | {
+        mode: "marquee";
+        pointerId: number;
+        rectLeft: number;
+        rectTop: number;
+        startX: number;
+        startY: number;
+        moved: boolean;
+      }
+    | {
+        mode: "pinch";
+        prevFrame: PinchFrame;
+        latestFrame: PinchFrame;
+        rafId: number | null;
+      };
+
+  const activeCanvasPointersRef = useRef<Map<number, Point2D>>(new Map());
+  const canvasGestureRef = useRef<CanvasGestureState>({ mode: "idle" });
+  const cancelActiveNodeDragRef = useRef<(() => void) | null>(null);
+  const cancelCrossLinkLongPressRef = useRef<(() => void) | null>(null);
+
+  const tryCapturePointer = (el: Element | null, pointerId: number) => {
+    if (!el) return;
+    try {
+      el.setPointerCapture(pointerId);
+    } catch {
+      // Ignore synthetic/unsupported capture errors
+    }
+  };
+
+  const tryReleasePointer = (el: Element | null, pointerId: number) => {
+    if (!el) return;
+    try {
+      if (el.hasPointerCapture(pointerId)) {
+        el.releasePointerCapture(pointerId);
+      }
+    } catch {
+      // Ignore synthetic/unsupported release errors
+    }
+  };
+
+  const cancelCanvasGestureRaf = (gesture: CanvasGestureState) => {
+    if ((gesture.mode === "pan" || gesture.mode === "pinch") && gesture.rafId !== null) {
+      window.cancelAnimationFrame(gesture.rafId);
+      gesture.rafId = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      cancelActiveNodeDragRef.current?.();
+      cancelCrossLinkLongPressRef.current?.();
+      cancelCanvasGestureRaf(canvasGestureRef.current);
+      canvasGestureRef.current = { mode: "idle" };
+      activeCanvasPointersRef.current.clear();
+    };
+  }, []);
+
+  const handleCanvasPointerDownCapture = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const targetEl = e.target as HTMLElement | null;
+    if (
+      targetEl?.closest(
+        ".mf-context-toolbar-wrap, .mf-side-drawer, .mf-llm-drawer, .mf-crosslink-mode-banner, .mf-search-bar"
+      )
+    ) {
+      return;
+    }
+    if (editingId && targetEl?.closest(".mf-inline-editor-wrap")) {
+      return;
+    }
+
+    activeCanvasPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (activeCanvasPointersRef.current.size === 2) {
+      cancelActiveNodeDragRef.current?.();
+      cancelCrossLinkLongPressRef.current?.();
+      cancelCanvasGestureRaf(canvasGestureRef.current);
+      setMarquee(null);
+      setStylePopoverOpen(false);
+      setStickerPopoverOpen(false);
+      initialFitPendingRef.current = false;
+
+      const entries = Array.from(activeCanvasPointersRef.current.entries());
+      const [id1, p1] = entries[0];
+      const [id2, p2] = entries[1];
+      const frame = getTwoPointerMetrics(p1, p2);
+      const el = viewportRef.current;
+      tryCapturePointer(el, id1);
+      tryCapturePointer(el, id2);
+      canvasGestureRef.current = {
+        mode: "pinch",
+        prevFrame: frame,
+        latestFrame: frame,
+        rafId: null,
+      };
+      setIsPanning(true);
+    }
+  };
+
   // Canvas pointer pan / marquee select
-  const handleCanvasMouseDown = (e: ReactMouseEvent<HTMLDivElement>) => {
+  const handleCanvasPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (canvasGestureRef.current.mode === "pinch" || activeCanvasPointersRef.current.size >= 2) {
+      return;
+    }
     initialFitPendingRef.current = false;
     setStylePopoverOpen(false);
     setStickerPopoverOpen(false);
@@ -1093,86 +1246,208 @@ export function App() {
       return;
     }
 
-    const usePan = tool === "hand" || e.button === 1;
+    if (e.button !== 0 && e.button !== 1) return;
+
+    const el = viewportRef.current;
+    if (!el) return;
+    tryCapturePointer(el, e.pointerId);
+
+    const usePan = tool === "hand" || e.button === 1 || e.pointerType === "touch";
     if (usePan) {
-      setIsPanning(true);
-      const startX = e.clientX;
-      const startY = e.clientY;
-      const origX = viewport.x;
-      const origY = viewport.y;
-      let rafId: number | null = null;
-      let latestClientX = startX;
-      let latestClientY = startY;
-
-      const flushPan = () => {
-        rafId = null;
-        const dx = latestClientX - startX;
-        const dy = latestClientY - startY;
-        setViewport((v) => ({
-          ...v,
-          x: origX + dx,
-          y: origY + dy,
-        }));
+      const immediatePan = tool === "hand" || e.button === 1;
+      if (immediatePan) {
+        setIsPanning(true);
+      }
+      const vp = viewportStateRef.current;
+      canvasGestureRef.current = {
+        mode: "pan",
+        pointerId: e.pointerId,
+        pointerType: e.pointerType,
+        startX: e.clientX,
+        startY: e.clientY,
+        latestX: e.clientX,
+        latestY: e.clientY,
+        origX: vp.x,
+        origY: vp.y,
+        moved: immediatePan,
+        rafId: null,
       };
-
-      const onMove = (ev: MouseEvent) => {
-        latestClientX = ev.clientX;
-        latestClientY = ev.clientY;
-        if (rafId === null) {
-          rafId = window.requestAnimationFrame(flushPan);
-        }
-      };
-      const onUp = () => {
-        if (rafId !== null) {
-          window.cancelAnimationFrame(rafId);
-          flushPan();
-        }
-        setIsPanning(false);
-        window.removeEventListener("mousemove", onMove);
-        window.removeEventListener("mouseup", onUp);
-      };
-      window.addEventListener("mousemove", onMove);
-      window.addEventListener("mouseup", onUp);
       return;
     }
 
-    // Marquee selection in Select tool
-    const rect = viewportRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const startX = e.clientX - rect.left;
-    const startY = e.clientY - rect.top;
-    let moved = false;
+    // Marquee selection in Select tool (mouse / stylus)
+    const rect = el.getBoundingClientRect();
+    canvasGestureRef.current = {
+      mode: "marquee",
+      pointerId: e.pointerId,
+      rectLeft: rect.left,
+      rectTop: rect.top,
+      startX: e.clientX - rect.left,
+      startY: e.clientY - rect.top,
+      moved: false,
+    };
+  };
 
-    const onMove = (ev: MouseEvent) => {
-      const curX = ev.clientX - rect.left;
-      const curY = ev.clientY - rect.top;
-      if (Math.abs(curX - startX) > 4 || Math.abs(curY - startY) > 4) {
-        moved = true;
+  const handleCanvasPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (crossLinkSourceId) {
+      const rect = viewportRef.current?.getBoundingClientRect();
+      if (rect) {
+        const vp = viewportStateRef.current;
+        setCrossLinkPointer({
+          x: (e.clientX - rect.left - vp.x) / vp.scale,
+          y: (e.clientY - rect.top - vp.y) / vp.scale,
+        });
+      }
+    }
+
+    if (activeCanvasPointersRef.current.has(e.pointerId)) {
+      activeCanvasPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+
+    const gesture = canvasGestureRef.current;
+    if (gesture.mode === "pinch") {
+      if (activeCanvasPointersRef.current.size < 2) return;
+      const pts = Array.from(activeCanvasPointersRef.current.values());
+      gesture.latestFrame = getTwoPointerMetrics(pts[0], pts[1]);
+      if (gesture.rafId === null) {
+        gesture.rafId = window.requestAnimationFrame(() => {
+          gesture.rafId = null;
+          if (canvasGestureRef.current !== gesture) return;
+          const rect = viewportRef.current?.getBoundingClientRect();
+          const origin = rect ? { x: rect.left, y: rect.top } : { x: 0, y: 0 };
+          const prevFrame = gesture.prevFrame;
+          const nextFrame = gesture.latestFrame;
+          gesture.prevFrame = nextFrame;
+          setViewport((v) =>
+            applyPinchAndPanTransform(v, prevFrame, nextFrame, origin, {
+              minScale: MIN_ZOOM_SCALE,
+              maxScale: MAX_ZOOM_SCALE,
+            })
+          );
+        });
+      }
+      return;
+    }
+
+    if (gesture.mode === "pan" && e.pointerId === gesture.pointerId) {
+      gesture.latestX = e.clientX;
+      gesture.latestY = e.clientY;
+      if (
+        !gesture.moved &&
+        hasExceededSlop({ x: gesture.startX, y: gesture.startY }, { x: e.clientX, y: e.clientY }, 4)
+      ) {
+        gesture.moved = true;
+        setIsPanning(true);
+      }
+      if (!gesture.moved) return;
+      if (gesture.rafId === null) {
+        gesture.rafId = window.requestAnimationFrame(() => {
+          gesture.rafId = null;
+          if (canvasGestureRef.current !== gesture) return;
+          const dx = gesture.latestX - gesture.startX;
+          const dy = gesture.latestY - gesture.startY;
+          setViewport((v) => ({
+            ...v,
+            x: gesture.origX + dx,
+            y: gesture.origY + dy,
+          }));
+        });
+      }
+      return;
+    }
+
+    if (gesture.mode === "marquee" && e.pointerId === gesture.pointerId) {
+      const curX = e.clientX - gesture.rectLeft;
+      const curY = e.clientY - gesture.rectTop;
+      if (
+        !gesture.moved &&
+        (Math.abs(curX - gesture.startX) > 4 || Math.abs(curY - gesture.startY) > 4)
+      ) {
+        gesture.moved = true;
         setSelectedCrossLinkId(null);
         setAutoEditCrossLinkId(null);
       }
-      if (!moved) return;
+      if (!gesture.moved) return;
       const box = {
-        x: Math.min(startX, curX),
-        y: Math.min(startY, curY),
-        w: Math.abs(curX - startX),
-        h: Math.abs(curY - startY),
+        x: Math.min(gesture.startX, curX),
+        y: Math.min(gesture.startY, curY),
+        w: Math.abs(curX - gesture.startX),
+        h: Math.abs(curY - gesture.startY),
       };
       setMarquee(box);
 
-      const wx1 = (box.x - viewport.x) / viewport.scale;
-      const wy1 = (box.y - viewport.y) / viewport.scale;
-      const wx2 = (box.x + box.w - viewport.x) / viewport.scale;
-      const wy2 = (box.y + box.h - viewport.y) / viewport.scale;
+      const vp = viewportStateRef.current;
+      const wx1 = (box.x - vp.x) / vp.scale;
+      const wy1 = (box.y - vp.y) / vp.scale;
+      const wx2 = (box.x + box.w - vp.x) / vp.scale;
+      const wy2 = (box.y + box.h - vp.y) / vp.scale;
 
-      const hits = Object.values(layouts)
+      const hits = Object.values(layoutsRef.current)
         .filter((n) => n.x < wx2 && n.x + n.width > wx1 && n.y < wy2 && n.y + n.height > wy1)
         .map((n) => n.id);
       setSelectedIds(hits);
-    };
+    }
+  };
 
-    const onUp = () => {
-      if (!moved) {
+  const finishCanvasPointer = (pointerId: number, pointerType: string, isCancel: boolean) => {
+    activeCanvasPointersRef.current.delete(pointerId);
+    tryReleasePointer(viewportRef.current, pointerId);
+
+    const gesture = canvasGestureRef.current;
+    if (gesture.mode === "pinch") {
+      cancelCanvasGestureRaf(gesture);
+      if (activeCanvasPointersRef.current.size === 1) {
+        const [remId, remPos] = Array.from(activeCanvasPointersRef.current.entries())[0];
+        const vp = viewportStateRef.current;
+        canvasGestureRef.current = {
+          mode: "pan",
+          pointerId: remId,
+          pointerType,
+          startX: remPos.x,
+          startY: remPos.y,
+          latestX: remPos.x,
+          latestY: remPos.y,
+          origX: vp.x,
+          origY: vp.y,
+          moved: true,
+          rafId: null,
+        };
+        setIsPanning(true);
+      } else if (activeCanvasPointersRef.current.size === 0) {
+        canvasGestureRef.current = { mode: "idle" };
+        setIsPanning(false);
+      }
+      return;
+    }
+
+    if (gesture.mode === "pan" && gesture.pointerId === pointerId) {
+      if (gesture.rafId !== null) {
+        window.cancelAnimationFrame(gesture.rafId);
+        gesture.rafId = null;
+        if (gesture.moved) {
+          const dx = gesture.latestX - gesture.startX;
+          const dy = gesture.latestY - gesture.startY;
+          setViewport((v) => ({
+            ...v,
+            x: gesture.origX + dx,
+            y: gesture.origY + dy,
+          }));
+        }
+      }
+      setIsPanning(false);
+      canvasGestureRef.current = { mode: "idle" };
+      if (!isCancel && !gesture.moved && gesture.pointerType === "touch" && tool !== "hand") {
+        setSelectedIds([]);
+        setCrossLinkSourceId(null);
+        setSelectedCrossLinkId(null);
+        setAutoEditCrossLinkId(null);
+        setDrawerOpen(false);
+      }
+      return;
+    }
+
+    if (gesture.mode === "marquee" && gesture.pointerId === pointerId) {
+      if (!isCancel && !gesture.moved) {
         setSelectedIds([]);
         setCrossLinkSourceId(null);
         setSelectedCrossLinkId(null);
@@ -1180,24 +1455,39 @@ export function App() {
         setDrawerOpen(false);
       }
       setMarquee(null);
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
-    };
+      canvasGestureRef.current = { mode: "idle" };
+    }
+  };
 
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
+  const handleCanvasPointerEndCapture = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const isCancel = e.type === "pointercancel";
+    if (canvasGestureRef.current.mode === "pinch" || activeCanvasPointersRef.current.has(e.pointerId)) {
+      finishCanvasPointer(e.pointerId, e.pointerType, isCancel);
+    }
   };
 
   // Drag root nodes freely in 2D, or drag non-root nodes to reorder/flip sides/reparent
   const handleDragNodeStart = useCallback(
-    (nodeId: string, e: ReactMouseEvent) => {
-      if (e.button !== 0 || crossLinkSourceId) return;
+    (nodeId: string, e: ReactPointerEvent<HTMLElement>) => {
+      if (
+        e.button !== 0 ||
+        !e.isPrimary ||
+        crossLinkSourceId ||
+        activeCanvasPointersRef.current.size >= 2
+      ) {
+        return;
+      }
       const node = docRef.current.nodes[nodeId];
       const layoutInfo = layoutsRef.current[nodeId];
       if (!node || !layoutInfo) return;
 
+      cancelActiveNodeDragRef.current?.();
+
+      const pointerId = e.pointerId;
       const startClientX = e.clientX;
       const startClientY = e.clientY;
+      const viewportEl = viewportRef.current;
+      tryCapturePointer(viewportEl, pointerId);
       setIsMovingNode(true);
 
       if (node.parentId === null) {
@@ -1230,6 +1520,9 @@ export function App() {
         };
 
         const cleanupRootDrag = () => {
+          if (cancelActiveNodeDragRef.current === cancelDrag) {
+            cancelActiveNodeDragRef.current = null;
+          }
           setIsMovingNode(false);
           setDraggingRootId(null);
           setDragDropHint(null);
@@ -1237,31 +1530,40 @@ export function App() {
             window.cancelAnimationFrame(rafId);
             rafId = null;
           }
-          window.removeEventListener("mousemove", onMove);
-          window.removeEventListener("mouseup", onUp);
-          window.removeEventListener("blur", onUp);
+          tryReleasePointer(viewportEl, pointerId);
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onUp);
+          window.removeEventListener("pointercancel", onCancel);
+          window.removeEventListener("blur", onCancel);
           window.removeEventListener("keydown", onKeyDown, true);
         };
+
+        const cancelDrag = () => {
+          if (cancelled) return;
+          cancelled = true;
+          cleanupRootDrag();
+          if (moved) {
+            setDoc(preDragDoc);
+          }
+        };
+        cancelActiveNodeDragRef.current = cancelDrag;
 
         const onKeyDown = (kev: KeyboardEvent) => {
           if (kev.key === "Escape") {
             kev.preventDefault();
             kev.stopPropagation();
-            cancelled = true;
-            cleanupRootDrag();
-            if (moved) {
-              setDoc(preDragDoc);
-            }
+            cancelDrag();
             announce("Node move cancelled");
           }
         };
 
-        const onMove = (ev: MouseEvent) => {
-          if (cancelled) return;
+        const onMove = (ev: PointerEvent) => {
+          if (cancelled || ev.pointerId !== pointerId) return;
           const vp = viewportStateRef.current;
-          const dx = (ev.clientX - startClientX) / vp.scale;
-          const dy = (ev.clientY - startClientY) / vp.scale;
-          if (!moved && (Math.abs(dx) > 4 || Math.abs(dy) > 4)) {
+          if (
+            !moved &&
+            hasExceededSlop({ x: startClientX, y: startClientY }, { x: ev.clientX, y: ev.clientY }, 4)
+          ) {
             moved = true;
             setDraggingRootId(nodeId);
           }
@@ -1288,7 +1590,8 @@ export function App() {
           }
         };
 
-        const onUp = () => {
+        const onUp = (ev: PointerEvent) => {
+          if (ev.pointerId !== pointerId) return;
           const hintToApply = moved && !cancelled ? latestHint : null;
           cleanupRootDrag();
           if (cancelled) return;
@@ -1340,9 +1643,16 @@ export function App() {
             setDoc(next);
           }
         };
-        window.addEventListener("mousemove", onMove);
-        window.addEventListener("mouseup", onUp);
-        window.addEventListener("blur", onUp);
+
+        const onCancel = (ev?: Event) => {
+          if (ev && "pointerId" in ev && (ev as PointerEvent).pointerId !== pointerId) return;
+          cancelDrag();
+        };
+
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+        window.addEventListener("pointercancel", onCancel);
+        window.addEventListener("blur", onCancel);
         window.addEventListener("keydown", onKeyDown, true);
         return;
       }
@@ -1352,35 +1662,53 @@ export function App() {
       let latestHint: DragDropHint | null = null;
 
       const cleanup = () => {
+        if (cancelActiveNodeDragRef.current === cancelSubtreeDrag) {
+          cancelActiveNodeDragRef.current = null;
+        }
         setIsMovingNode(false);
         setDragState(null);
         setDragDropHint(null);
-        window.removeEventListener("mousemove", onMove);
-        window.removeEventListener("mouseup", onUp);
-        window.removeEventListener("blur", onUp);
+        tryReleasePointer(viewportEl, pointerId);
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onCancel);
+        window.removeEventListener("blur", onCancel);
         window.removeEventListener("keydown", onKeyDown, true);
       };
+
+      const cancelSubtreeDrag = () => {
+        if (cancelled) return;
+        cancelled = true;
+        cleanup();
+      };
+      cancelActiveNodeDragRef.current = cancelSubtreeDrag;
 
       const onKeyDown = (kev: KeyboardEvent) => {
         if (kev.key === "Escape") {
           kev.preventDefault();
           kev.stopPropagation();
-          cancelled = true;
-          cleanup();
+          cancelSubtreeDrag();
           announce("Node move cancelled");
         }
       };
 
-      const onMove = (ev: MouseEvent) => {
-        if (cancelled) return;
+      const onMove = (ev: PointerEvent) => {
+        if (cancelled || ev.pointerId !== pointerId) return;
         const vp = viewportStateRef.current;
-        const dx = (ev.clientX - startClientX) / vp.scale;
-        const dy = (ev.clientY - startClientY) / vp.scale;
-        if (!moved && Math.hypot(dx, dy) > 6) {
+        if (
+          !moved &&
+          hasExceededSlop(
+            { x: startClientX, y: startClientY },
+            { x: ev.clientX, y: ev.clientY },
+            LONG_PRESS_MOVE_SLOP_PX
+          )
+        ) {
           moved = true;
         }
         if (!moved) return;
 
+        const dx = (ev.clientX - startClientX) / vp.scale;
+        const dy = (ev.clientY - startClientY) / vp.scale;
         setDragState({ nodeId, dx, dy });
 
         const rect = viewportRef.current?.getBoundingClientRect();
@@ -1399,7 +1727,8 @@ export function App() {
         setDragDropHint(hint);
       };
 
-      const onUp = () => {
+      const onUp = (ev: PointerEvent) => {
+        if (ev.pointerId !== pointerId) return;
         const hintToApply = moved && !cancelled ? latestHint : null;
         cleanup();
         if (hintToApply) {
@@ -1431,9 +1760,15 @@ export function App() {
         }
       };
 
-      window.addEventListener("mousemove", onMove);
-      window.addEventListener("mouseup", onUp);
-      window.addEventListener("blur", onUp);
+      const onCancel = (ev?: Event) => {
+        if (ev && "pointerId" in ev && (ev as PointerEvent).pointerId !== pointerId) return;
+        cancelSubtreeDrag();
+      };
+
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onCancel);
+      window.addEventListener("blur", onCancel);
       window.addEventListener("keydown", onKeyDown, true);
     },
     [crossLinkSourceId, commitDoc, announce]
@@ -1525,6 +1860,9 @@ export function App() {
   }, [selectedCrossLinkId, selectedIds.length, doc.crossLinks, crossLinkPathMap]);
 
   const getZoomScale = useCallback(() => viewportStateRef.current.scale, []);
+  const cancelActiveNodeDrag = useCallback(() => {
+    cancelActiveNodeDragRef.current?.();
+  }, []);
 
   const handleCommitEdit = useCallback(
     (id: string, nextText: string) => {
@@ -1641,15 +1979,86 @@ export function App() {
           : [];
 
       const makeSelectHandlers = (xlId: string) => ({
-        onMouseDown: (e: ReactMouseEvent) => {
-          if (e.button !== 0 || editingId || crossLinkSourceId) return;
+        onPointerDown: (e: ReactPointerEvent<SVGElement>) => {
+          if (
+            e.button !== 0 ||
+            !e.isPrimary ||
+            editingId ||
+            crossLinkSourceId ||
+            activeCanvasPointersRef.current.size >= 2
+          ) {
+            return;
+          }
           e.stopPropagation();
-          setStylePopoverOpen(false);
-          setStickerPopoverOpen(false);
-          setSelectedIds([]);
-          setSelectedCrossLinkId(xlId);
+
+          const selectThisCrossLink = () => {
+            setStylePopoverOpen(false);
+            setStickerPopoverOpen(false);
+            setSelectedIds([]);
+            setSelectedCrossLinkId(xlId);
+          };
+
+          if (!isTouchOrPenPointer(e.pointerType)) {
+            selectThisCrossLink();
+            return;
+          }
+
+          cancelCrossLinkLongPressRef.current?.();
+          const pointerId = e.pointerId;
+          const startPos: Point2D = { x: e.clientX, y: e.clientY };
+          let moved = false;
+          let longPressFired = false;
+
+          const cleanupCrossLinkTouch = () => {
+            if (cancelCrossLinkLongPressRef.current === cancelTouch) {
+              cancelCrossLinkLongPressRef.current = null;
+            }
+            window.clearTimeout(timerId);
+            window.removeEventListener("pointermove", onMove);
+            window.removeEventListener("pointerup", onUp);
+            window.removeEventListener("pointercancel", onCancel);
+          };
+
+          const cancelTouch = () => {
+            cleanupCrossLinkTouch();
+          };
+          cancelCrossLinkLongPressRef.current = cancelTouch;
+
+          const timerId = window.setTimeout(() => {
+            if (moved) return;
+            longPressFired = true;
+            cleanupCrossLinkTouch();
+            selectThisCrossLink();
+            navigator.vibrate?.(12);
+            announce("Cross-link selected");
+          }, LONG_PRESS_DURATION_MS);
+
+          const onMove = (ev: PointerEvent) => {
+            if (ev.pointerId !== pointerId) return;
+            if (hasExceededSlop(startPos, { x: ev.clientX, y: ev.clientY }, LONG_PRESS_MOVE_SLOP_PX)) {
+              moved = true;
+              cleanupCrossLinkTouch();
+            }
+          };
+
+          const onUp = (ev: PointerEvent) => {
+            if (ev.pointerId !== pointerId) return;
+            cleanupCrossLinkTouch();
+            if (!moved && !longPressFired) {
+              selectThisCrossLink();
+            }
+          };
+
+          const onCancel = (ev: PointerEvent) => {
+            if (ev.pointerId !== pointerId) return;
+            cleanupCrossLinkTouch();
+          };
+
+          window.addEventListener("pointermove", onMove);
+          window.addEventListener("pointerup", onUp);
+          window.addEventListener("pointercancel", onCancel);
         },
-        onDoubleClick: (e: ReactMouseEvent) => {
+        onDoubleClick: (e: ReactMouseEvent<SVGElement>) => {
           if (editingId || crossLinkSourceId) return;
           e.stopPropagation();
           setStylePopoverOpen(false);
@@ -1657,6 +2066,10 @@ export function App() {
           setSelectedIds([]);
           setSelectedCrossLinkId(xlId);
           setAutoEditCrossLinkId(xlId);
+        },
+        onContextMenu: (e: ReactMouseEvent<SVGElement>) => {
+          e.preventDefault();
+          e.stopPropagation();
         },
       });
 
@@ -1680,8 +2093,9 @@ export function App() {
             fontSize="12"
             fontWeight="700"
             className="mf-crosslink-label mf-crosslink-label-hit"
-            onMouseDown={handlers.onMouseDown}
+            onPointerDown={handlers.onPointerDown}
             onDoubleClick={handlers.onDoubleClick}
+            onContextMenu={handlers.onContextMenu}
           >
             {lines.map((line, idx) => (
               <tspan key={idx} x={labelX} dy={idx === 0 ? 0 : lineHeight}>
@@ -1807,10 +2221,11 @@ export function App() {
                   d={path}
                   fill="none"
                   stroke="transparent"
-                  strokeWidth={16}
+                  strokeWidth={22}
                   className="mf-crosslink-hit"
-                  onMouseDown={handlers.onMouseDown}
+                  onPointerDown={handlers.onPointerDown}
                   onDoubleClick={handlers.onDoubleClick}
+                  onContextMenu={handlers.onContextMenu}
                 />
                 <path
                   d={path}
@@ -1876,6 +2291,7 @@ export function App() {
       crossLinkPointer,
       selectedCrossLinkId,
       selectedIds.length,
+      announce,
     ]
   );
 
@@ -1973,6 +2389,7 @@ export function App() {
               onSizeChange={handleSizeChange}
               onAnnounce={announce}
               onDragNodeStart={handleDragNodeStart}
+              onCancelDrag={cancelActiveNodeDrag}
             />
           );
         })}
@@ -2237,7 +2654,20 @@ export function App() {
         }}
       />
 
-      <div className="mf-workspace">
+      <div
+        className={`mf-workspace${
+          containerRect.width > 0 &&
+          containerRect.width < MOBILE_SHEET_BREAKPOINT_PX &&
+          !editingId &&
+          !anyDialogOpen &&
+          !dragState &&
+          !isMovingNode &&
+          !marquee &&
+          (selectedIds.length > 0 || Boolean(activeCrossLinkData))
+            ? " has-mobile-sheet"
+            : ""
+        }`}
+      >
         <div
           ref={viewportRef}
           className={[
@@ -2249,16 +2679,11 @@ export function App() {
           ]
             .filter(Boolean)
             .join(" ")}
-          onMouseDown={handleCanvasMouseDown}
-          onMouseMove={(e) => {
-            if (!crossLinkSourceId) return;
-            const rect = viewportRef.current?.getBoundingClientRect();
-            if (!rect) return;
-            setCrossLinkPointer({
-              x: (e.clientX - rect.left - viewport.x) / viewport.scale,
-              y: (e.clientY - rect.top - viewport.y) / viewport.scale,
-            });
-          }}
+          onPointerDownCapture={handleCanvasPointerDownCapture}
+          onPointerDown={handleCanvasPointerDown}
+          onPointerMove={handleCanvasPointerMove}
+          onPointerUpCapture={handleCanvasPointerEndCapture}
+          onPointerCancelCapture={handleCanvasPointerEndCapture}
         >
           <div
             ref={canvasWorldRef}
@@ -2274,7 +2699,7 @@ export function App() {
             <div
               className="mf-crosslink-mode-banner"
               role="status"
-              onMouseDown={(e) => e.stopPropagation()}
+              onPointerDown={(e) => e.stopPropagation()}
             >
               <span>
                 Click any target node to connect from{" "}
