@@ -151,6 +151,7 @@ export function App() {
   const [privacyModalOpen, setPrivacyModalOpen] = useState(false);
   const [adminModalOpen, setAdminModalOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerFocusSection, setDrawerFocusSection] = useState<"notes" | "attachments" | null>(null);
   const [llmChatOpen, setLlmChatOpen] = useState(false);
   const [stylePopoverOpen, setStylePopoverOpen] = useState(false);
   const [stickerPopoverOpen, setStickerPopoverOpen] = useState(false);
@@ -2374,7 +2375,11 @@ export function App() {
                 commitDoc(removeAllPhotosFromNodes(doc, selectedIds));
                 announce("Removed photo(s) from selected node(s)");
               }}
-              onOpenDrawer={() => setDrawerOpen(true)}
+              onOpenLlmChat={() => setLlmChatOpen(true)}
+              onOpenDrawer={(section?: "notes" | "attachments") => {
+                setDrawerFocusSection(section ?? null);
+                setDrawerOpen(true);
+              }}
               onToggleStickers={() => {
                 setStylePopoverOpen(false);
                 setStickerPopoverOpen((o) => !o);
@@ -2417,7 +2422,11 @@ export function App() {
         {drawerOpen && primaryNode && (
           <NodeSideDrawer
             node={primaryNode}
-            onClose={() => setDrawerOpen(false)}
+            focusSection={drawerFocusSection}
+            onClose={() => {
+              setDrawerOpen(false);
+              setDrawerFocusSection(null);
+            }}
             onUpdateText={(id, text) =>
               commitDoc(
                 updateNodesStyle(doc, [id], (n) => {
