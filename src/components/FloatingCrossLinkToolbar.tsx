@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -18,6 +19,7 @@ import {
   countSentences,
   MAX_CROSSLINK_LABEL_CHARS,
   MAX_CROSSLINK_LABEL_SENTENCES,
+  type ViewportOverlayLock,
 } from "../utils/layoutEngine";
 import { NODE_COLOR_SWATCHES } from "../utils/themes";
 
@@ -31,6 +33,7 @@ interface FloatingCrossLinkToolbarProps {
   onUpdateCrossLink: (patch: Partial<CrossLink>) => void;
   onDeleteCrossLink: () => void;
   onDeselect: () => void;
+  onActivePopoverLockChange?: (lock: ViewportOverlayLock | null) => void;
 }
 
 export function FloatingCrossLinkToolbar({
@@ -43,6 +46,7 @@ export function FloatingCrossLinkToolbar({
   onUpdateCrossLink,
   onDeleteCrossLink,
   onDeselect,
+  onActivePopoverLockChange,
 }: FloatingCrossLinkToolbarProps) {
   const [activePopover, setActivePopover] = useState<"color" | "edit" | "heads" | null>(
     initialEditOpen ? "edit" : null
@@ -142,15 +146,60 @@ export function FloatingCrossLinkToolbar({
     };
   }, [activePopover, crossLink.label]);
 
+  useLayoutEffect(() => {
+    if (!activePopover) {
+      onActivePopoverLockChange?.(null);
+      return;
+    }
+    const popoverEl = barRef.current?.querySelector<HTMLElement>(".mf-ctx-popover");
+    const measureAndReport = () => {
+      const toolbarEl = toolbarRef.current;
+      const currentPopoverEl = barRef.current?.querySelector<HTMLElement>(".mf-ctx-popover");
+      const toolbarH = toolbarEl ? Math.ceil(toolbarEl.getBoundingClientRect().height) : 44;
+      const toolbarW = toolbarEl ? Math.ceil(toolbarEl.getBoundingClientRect().width) : 340;
+      const popoverH = currentPopoverEl ? Math.ceil(currentPopoverEl.scrollHeight) : 0;
+      const popoverW = currentPopoverEl ? Math.ceil(currentPopoverEl.offsetWidth) : 0;
+      const topClearance = toolbarH + 12 + (popoverH > 0 ? popoverH + 8 : 0);
+      const halfWidth = Math.ceil(Math.max(toolbarW, popoverW) / 2);
+      onActivePopoverLockChange?.({
+        targetX: anchorPoint.x,
+        targetY: anchorPoint.y,
+        targetWidth: 0,
+        targetHeight: 0,
+        topClearance,
+        bottomClearance: 16,
+        halfWidth,
+      });
+    };
+
+    measureAndReport();
+    let ro: ResizeObserver | null = null;
+    if (popoverEl && typeof ResizeObserver !== "undefined") {
+      ro = new ResizeObserver(measureAndReport);
+      ro.observe(popoverEl);
+    }
+    return () => {
+      ro?.disconnect();
+      onActivePopoverLockChange?.(null);
+    };
+  }, [activePopover, anchorPoint.x, anchorPoint.y, onActivePopoverLockChange]);
+
+  const hasLockedSubPanel = activePopover !== null;
   const screenX = viewport.x + anchorPoint.x * viewport.scale;
   const screenY = viewport.y + anchorPoint.y * viewport.scale;
-  const leftPx = Math.min(Math.max(210, screenX), Math.max(210, containerRect.width - 210));
-  const topPx = Math.max(60, Math.min(containerRect.height - 96, screenY - 56));
-  const popoverPlacement = topPx < 110 ? "below" : "above";
-  const popoverMaxHeight = Math.max(
-    120,
-    Math.floor(popoverPlacement === "above" ? topPx - 14 : containerRect.height - topPx - 68)
-  );
+  const leftPx = hasLockedSubPanel
+    ? Math.min(Math.max(16, screenX), Math.max(16, containerRect.width - 16))
+    : Math.min(Math.max(210, screenX), Math.max(210, containerRect.width - 210));
+  const topPx = hasLockedSubPanel
+    ? Math.max(12, screenY - 56)
+    : Math.max(60, Math.min(containerRect.height - 96, screenY - 56));
+  const popoverPlacement = hasLockedSubPanel ? "above" : topPx < 110 ? "below" : "above";
+  const popoverMaxHeight = hasLockedSubPanel
+    ? Math.max(180, Math.floor(containerRect.height - 120))
+    : Math.max(
+        120,
+        Math.floor(popoverPlacement === "above" ? topPx - 14 : containerRect.height - topPx - 68)
+      );
 
   const sentenceCount = countSentences(labelDraft);
 

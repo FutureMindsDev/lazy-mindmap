@@ -28,6 +28,7 @@ import { parseMarkdownToSubtree } from "../utils/markdownToSubtree";
 import {
   buildCrossLinkPath,
   clampCrossLinkLabel,
+  clampViewport,
   computeFitViewport,
   computeMindMapLayout,
   countSentences,
@@ -1836,5 +1837,86 @@ describe("Node Formatting State & Nested Toggling", () => {
 
     // Partial inline formatting does not report whole-node bold as active
     expect(getNodeFormattingState("**foo** and **bar**").bold).toBe(false);
+  });
+});
+
+describe("Viewport Pan Clamping & Sub-Floating Overlay Lock", () => {
+  it("clamps map panning so the map cannot drift completely off-screen in any direction", () => {
+    const doc = createInitialMap();
+    const layouts = computeMindMapLayout(doc);
+    const items = Object.values(layouts);
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const item of items) {
+      minX = Math.min(minX, item.x);
+      minY = Math.min(minY, item.y);
+      maxX = Math.max(maxX, item.x + item.width);
+      maxY = Math.max(maxY, item.y + item.height);
+    }
+
+    const cw = 1200;
+    const ch = 800;
+
+    // Far pan to left / right / top / bottom is clamped back into safe viewport bounds
+    const farLeft = clampViewport({ x: -10000, y: 300, scale: 1 }, layouts, cw, ch);
+    expect(farLeft.x + maxX).toBeGreaterThanOrEqual(260 - 0.01);
+
+    const farRight = clampViewport({ x: 10000, y: 300, scale: 1 }, layouts, cw, ch);
+    expect(farRight.x + minX).toBeLessThanOrEqual(cw - 260 + 0.01);
+
+    const farUp = clampViewport({ x: 400, y: -10000, scale: 1 }, layouts, cw, ch);
+    expect(farUp.y + maxY).toBeGreaterThanOrEqual(180 - 0.01);
+
+    const farDown = clampViewport({ x: 400, y: 10000, scale: 1 }, layouts, cw, ch);
+    expect(farDown.y + minY).toBeLessThanOrEqual(ch - 160 + 0.01);
+
+    // Every edge node can still be centered in view
+    const centerLeftmost = clampViewport({ x: cw / 2 - minX, y: ch / 2 - minY, scale: 1 }, layouts, cw, ch);
+    expect(centerLeftmost.x).toBe(cw / 2 - minX);
+  });
+
+  it("locks node + floating bar + unshrunk sub-floating panel inside the viewport", () => {
+    let doc = createBlankMap("Locked Node");
+    doc = addDetachedRootNode(doc, { x: -400, y: -400 }, "Top Left Anchor").doc;
+    doc = addDetachedRootNode(doc, { x: 400, y: 400 }, "Bottom Right Anchor").doc;
+    const layouts = computeMindMapLayout(doc);
+    const node = layouts[doc.rootIds[0]];
+    const cw = 1000;
+    const ch = 720;
+
+    const lock = {
+      targetX: node.x,
+      targetY: node.y,
+      targetWidth: node.width,
+      targetHeight: node.height,
+      topClearance: 280,
+      bottomClearance: 0,
+      halfWidth: 195,
+    };
+
+    // Panning up too far stops before sub-floating panel top goes above PAD_TOP (12px)
+    const pushedTooHigh = clampViewport({ x: 400, y: -500, scale: 1 }, layouts, cw, ch, lock);
+    const topOfSubPanel = pushedTooHigh.y + node.y - lock.topClearance;
+    expect(topOfSubPanel).toBeCloseTo(12, 2);
+
+    // Panning down too far stops before node bottom goes below ch - PAD_BOTTOM (16px)
+    const pushedTooLow = clampViewport({ x: 400, y: 1500, scale: 1 }, layouts, cw, ch, lock);
+    const bottomOfNode = pushedTooLow.y + node.y + node.height;
+    expect(bottomOfNode).toBeCloseTo(ch - 16, 2);
+
+    // Panning left/right stops before halfWidth (195px) clips past PAD_X (16px)
+    const pushedTooLeft = clampViewport({ x: -1000, y: 400, scale: 1 }, layouts, cw, ch, lock);
+    const leftEdgeOfUnit = pushedTooLeft.x + node.x + node.width / 2 - lock.halfWidth;
+    expect(leftEdgeOfUnit).toBeCloseTo(16, 2);
+
+    const pushedTooRight = clampViewport({ x: 2000, y: 400, scale: 1 }, layouts, cw, ch, lock);
+    const rightEdgeOfUnit = pushedTooRight.x + node.x + node.width / 2 + lock.halfWidth;
+    expect(rightEdgeOfUnit).toBeCloseTo(cw - 16, 2);
+
+    // Already within bounds returns exact same reference
+    const valid = { x: pushedTooHigh.x, y: pushedTooHigh.y, scale: 1 };
+    expect(clampViewport(valid, layouts, cw, ch, lock)).toBe(valid);
   });
 });
