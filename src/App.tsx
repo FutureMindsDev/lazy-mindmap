@@ -182,6 +182,7 @@ export function App() {
   const [searchPage, setSearchPage] = useState(1);
   const [isSmoothPanning, setIsSmoothPanning] = useState(false);
   const [isTidying, setIsTidying] = useState(false);
+  const [uploadingImageCounts, setUploadingImageCounts] = useState<Record<string, number>>({});
   const [crossLinkSourceId, setCrossLinkSourceId] = useState<string | null>(null);
   const [crossLinkPointer, setCrossLinkPointer] = useState<{ x: number; y: number } | null>(null);
   const [selectedCrossLinkId, setSelectedCrossLinkId] = useState<string | null>(null);
@@ -634,40 +635,62 @@ export function App() {
       const list = Array.from(files);
       if (list.length === 0) return;
 
+      const imageCount = list.filter((f) => f.type.startsWith("image/")).length;
+      if (imageCount > 0) {
+        setUploadingImageCounts((prev) => ({
+          ...prev,
+          [nodeId]: (prev[nodeId] || 0) + imageCount,
+        }));
+      }
+
       const addedImages: NodeImage[] = [];
       const addedAttachments: NodeAttachment[] = [];
 
-      for (const file of list) {
-        const uploaded = await uploadFileDual(file);
-        if (uploaded.mimeType.startsWith("image/")) {
-          addedImages.push({
-            id: makeId("img"),
-            url: uploaded.url,
-            name: uploaded.name,
-            width: 210,
-          });
-        } else {
-          addedAttachments.push({
-            id: makeId("att"),
-            url: uploaded.url,
-            name: uploaded.name,
-            mimeType: uploaded.mimeType,
-            size: uploaded.size,
+      try {
+        for (const file of list) {
+          const uploaded = await uploadFileDual(file);
+          if (uploaded.mimeType.startsWith("image/")) {
+            addedImages.push({
+              id: makeId("img"),
+              url: uploaded.url,
+              name: uploaded.name,
+              width: 210,
+            });
+          } else {
+            addedAttachments.push({
+              id: makeId("att"),
+              url: uploaded.url,
+              name: uploaded.name,
+              mimeType: uploaded.mimeType,
+              size: uploaded.size,
+            });
+          }
+        }
+
+        commitDoc(
+          updateNodesStyle(docRef.current, [nodeId], (n) => {
+            if (addedImages.length > 0) {
+              n.images = [...(n.images || []), ...addedImages];
+            }
+            if (addedAttachments.length > 0) {
+              n.attachments = [...(n.attachments || []), ...addedAttachments];
+            }
+          })
+        );
+        announce(`Attached ${list.length} file(s) to node`);
+      } finally {
+        if (imageCount > 0) {
+          setUploadingImageCounts((prev) => {
+            const nextCount = (prev[nodeId] || 0) - imageCount;
+            if (nextCount <= 0) {
+              const rest = { ...prev };
+              delete rest[nodeId];
+              return rest;
+            }
+            return { ...prev, [nodeId]: nextCount };
           });
         }
       }
-
-      commitDoc(
-        updateNodesStyle(docRef.current, [nodeId], (n) => {
-          if (addedImages.length > 0) {
-            n.images = [...(n.images || []), ...addedImages];
-          }
-          if (addedAttachments.length > 0) {
-            n.attachments = [...(n.attachments || []), ...addedAttachments];
-          }
-        })
-      );
-      announce(`Attached ${list.length} file(s) to node`);
     },
     [commitDoc, announce]
   );
@@ -2140,6 +2163,7 @@ export function App() {
               isDragging={inPreview}
               isSearchMatch={searchOpen && searchMatchIdSet.has(node.id)}
               isActiveSearchMatch={searchOpen && activeSearchNodeId === node.id}
+              uploadingImageCount={uploadingImageCounts[node.id] || 0}
               dragOffset={inPreview && sharedDragOffset ? sharedDragOffset : null}
               onSelect={handleSelectNode}
               onStartEdit={setEditingId}
@@ -2540,7 +2564,6 @@ export function App() {
                   );
                 }
               }}
-              onAdjustFontSize={(mode) => commitDoc(adjustFontSize(doc, selectedIds, mode))}
               onSetShape={(sh) => commitDoc(setNodesShape(doc, selectedIds, sh))}
               onResizeNodes={(dims) => {
                 commitDoc(resizeNodesBatch(doc, selectedIds, dims));

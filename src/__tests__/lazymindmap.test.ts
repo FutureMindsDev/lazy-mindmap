@@ -64,6 +64,7 @@ import {
   expandAllNodes,
   expandAncestors,
   getMaxDepth,
+  getNodeFormattingState,
   getNodeMoveCapabilities,
   getVisibleDragPreviewIds,
   insertParentNode,
@@ -1772,5 +1773,68 @@ describe("Mac-Style Tidy Up Arrange & Overlap Resolution", () => {
     // Single Redo restores the tidied layout
     current = future.shift()!;
     expect(current.nodes[rootId].position).toEqual({ x: 48, y: -24 });
+  });
+});
+
+describe("Node Formatting State & Nested Toggling", () => {
+  it("reports plain text as having no active formats", () => {
+    expect(getNodeFormattingState("Study scholarships")).toEqual({
+      bold: false,
+      italic: false,
+      strike: false,
+      code: false,
+    });
+  });
+
+  it("detects and toggles bold, italic, strike, and code cleanly including combinations", () => {
+    let doc = createBlankMap("Formatting Test");
+    const rootId = doc.rootIds[0];
+
+    doc = toggleBatchFormatting(doc, [rootId], "**");
+    expect(doc.nodes[rootId].text.startsWith("**")).toBe(true);
+    expect(getNodeFormattingState(doc.nodes[rootId].text)).toEqual({
+      bold: true,
+      italic: false,
+      strike: false,
+      code: false,
+    });
+
+    // Adding italic on top of bold produces ***...*** and keeps both active
+    doc = toggleBatchFormatting(doc, [rootId], "*");
+    expect(doc.nodes[rootId].text.startsWith("***")).toBe(true);
+    expect(doc.nodes[rootId].text.endsWith("***")).toBe(true);
+    expect(getNodeFormattingState(doc.nodes[rootId].text)).toEqual({
+      bold: true,
+      italic: true,
+      strike: false,
+      code: false,
+    });
+
+    // Toggling bold off leaves *...* with italic still active
+    doc = toggleBatchFormatting(doc, [rootId], "**");
+    expect(doc.nodes[rootId].text).toMatch(/^\*[^*].*[^*]\*$/);
+    expect(getNodeFormattingState(doc.nodes[rootId].text)).toEqual({
+      bold: false,
+      italic: true,
+      strike: false,
+      code: false,
+    });
+
+    // Strike + Code + Bold combination
+    doc = toggleBatchFormatting(doc, [rootId], "*");
+    expect(getNodeFormattingState(doc.nodes[rootId].text).italic).toBe(false);
+
+    doc = toggleBatchFormatting(doc, [rootId], "`");
+    doc = toggleBatchFormatting(doc, [rootId], "~~");
+    doc = toggleBatchFormatting(doc, [rootId], "**");
+    expect(getNodeFormattingState(doc.nodes[rootId].text)).toEqual({
+      bold: true,
+      italic: false,
+      strike: true,
+      code: true,
+    });
+
+    // Partial inline formatting does not report whole-node bold as active
+    expect(getNodeFormattingState("**foo** and **bar**").bold).toBe(false);
   });
 });
