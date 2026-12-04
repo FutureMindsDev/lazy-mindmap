@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 import { BringToFront, Pencil, SendToBack, Trash2, X } from "lucide-react";
 import { useToolbarFocusGroup } from "../hooks/useToolbarFocusGroup";
 import { MOBILE_SHEET_BREAKPOINT_PX } from "../utils/pointerGestures";
@@ -13,6 +20,7 @@ import {
   countSentences,
   MAX_CROSSLINK_LABEL_CHARS,
   MAX_CROSSLINK_LABEL_SENTENCES,
+  type ViewportOverlayLock,
 } from "../utils/layoutEngine";
 import { NODE_COLOR_SWATCHES } from "../utils/themes";
 
@@ -26,6 +34,7 @@ interface FloatingCrossLinkToolbarProps {
   onUpdateCrossLink: (patch: Partial<CrossLink>) => void;
   onDeleteCrossLink: () => void;
   onDeselect: () => void;
+  onActivePopoverLockChange?: (lock: ViewportOverlayLock | null) => void;
 }
 
 export function FloatingCrossLinkToolbar({
@@ -38,6 +47,7 @@ export function FloatingCrossLinkToolbar({
   onUpdateCrossLink,
   onDeleteCrossLink,
   onDeselect,
+  onActivePopoverLockChange,
 }: FloatingCrossLinkToolbarProps) {
   const [activePopover, setActivePopover] = useState<"color" | "edit" | "heads" | null>(
     initialEditOpen ? "edit" : null
@@ -137,10 +147,62 @@ export function FloatingCrossLinkToolbar({
     };
   }, [activePopover, crossLink.label]);
 
+  const isMobileSheet = containerRect.width > 0 && containerRect.width < MOBILE_SHEET_BREAKPOINT_PX;
+
+  useLayoutEffect(() => {
+    if (!activePopover || isMobileSheet) {
+      onActivePopoverLockChange?.(null);
+      return;
+    }
+    const popoverEl = barRef.current?.querySelector<HTMLElement>(".mf-ctx-popover");
+    const measureAndReport = () => {
+      const toolbarEl = toolbarRef.current;
+      const currentPopoverEl = barRef.current?.querySelector<HTMLElement>(".mf-ctx-popover");
+      const toolbarH = toolbarEl ? Math.ceil(toolbarEl.getBoundingClientRect().height) : 44;
+      const toolbarW = toolbarEl ? Math.ceil(toolbarEl.getBoundingClientRect().width) : 340;
+      const popoverH = currentPopoverEl ? Math.ceil(currentPopoverEl.scrollHeight) : 0;
+      const popoverW = currentPopoverEl ? Math.ceil(currentPopoverEl.offsetWidth) : 0;
+      const topClearance = toolbarH + 12 + (popoverH > 0 ? popoverH + 8 : 0);
+      const halfWidth = Math.ceil(Math.max(toolbarW, popoverW) / 2);
+      onActivePopoverLockChange?.({
+        targetX: anchorPoint.x,
+        targetY: anchorPoint.y,
+        targetWidth: 0,
+        targetHeight: 0,
+        topClearance,
+        bottomClearance: 16,
+        halfWidth,
+      });
+    };
+
+    measureAndReport();
+    let ro: ResizeObserver | null = null;
+    if (popoverEl && typeof ResizeObserver !== "undefined") {
+      ro = new ResizeObserver(measureAndReport);
+      ro.observe(popoverEl);
+    }
+    return () => {
+      ro?.disconnect();
+      onActivePopoverLockChange?.(null);
+    };
+  }, [activePopover, isMobileSheet, anchorPoint.x, anchorPoint.y, onActivePopoverLockChange]);
+
+  const hasLockedSubPanel = activePopover !== null && !isMobileSheet;
   const screenX = viewport.x + anchorPoint.x * viewport.scale;
   const screenY = viewport.y + anchorPoint.y * viewport.scale;
-  const leftPx = Math.min(Math.max(210, screenX), Math.max(210, containerRect.width - 210));
-  const topPx = Math.max(60, Math.min(containerRect.height - 96, screenY - 56));
+  const leftPx = hasLockedSubPanel
+    ? Math.min(Math.max(16, screenX), Math.max(16, containerRect.width - 16))
+    : Math.min(Math.max(210, screenX), Math.max(210, containerRect.width - 210));
+  const topPx = hasLockedSubPanel
+    ? Math.max(12, screenY - 56)
+    : Math.max(60, Math.min(containerRect.height - 96, screenY - 56));
+  const popoverPlacement = hasLockedSubPanel ? "above" : topPx < 110 ? "below" : "above";
+  const popoverMaxHeight = hasLockedSubPanel
+    ? Math.max(180, Math.floor(containerRect.height - 120))
+    : Math.max(
+        120,
+        Math.floor(popoverPlacement === "above" ? topPx - 14 : containerRect.height - topPx - 68)
+      );
 
   const sentenceCount = countSentences(labelDraft);
 
@@ -213,20 +275,23 @@ export function FloatingCrossLinkToolbar({
     </svg>
   );
 
-  const isMobileSheet = containerRect.width > 0 && containerRect.width < MOBILE_SHEET_BREAKPOINT_PX;
-
   return (
     <div
       ref={barRef}
-      className={`mf-context-toolbar-wrap${isMobileSheet ? " is-mobile-sheet" : ""}`}
+      className={
+        isMobileSheet
+          ? "mf-context-toolbar-wrap is-mobile-sheet"
+          : `mf-context-toolbar-wrap mf-popover-${popoverPlacement}`
+      }
       style={
         isMobileSheet
           ? undefined
-          : {
+          : ({
               left: `${leftPx}px`,
               top: `${topPx}px`,
               transform: "translateX(-50%)",
-            }
+              "--popover-max-h": `${popoverMaxHeight}px`,
+            } as CSSProperties)
       }
       onPointerDown={(e) => e.stopPropagation()}
     >

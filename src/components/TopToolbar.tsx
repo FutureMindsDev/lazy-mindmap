@@ -12,6 +12,7 @@ import {
   Heart,
   HelpCircle,
   Keyboard,
+  LayoutGrid,
   Loader2,
   Menu,
   Moon,
@@ -93,6 +94,7 @@ interface TopToolbarProps {
   onOpenTerms: () => void;
   onOpenPrivacy: () => void;
   onOpenAdmin: () => void;
+  onTidyUp: () => void;
 }
 
 const EDGE_DISTANCE_PRESETS = [
@@ -252,6 +254,7 @@ export function TopToolbar({
   onOpenTerms,
   onOpenPrivacy,
   onOpenAdmin,
+  onTidyUp,
 }: TopToolbarProps) {
   const toolbarRef = useRef<HTMLDivElement>(null);
   const menuWrapRef = useRef<HTMLDivElement>(null);
@@ -724,6 +727,19 @@ export function TopToolbar({
                       </button>
                     ))}
                   </div>
+
+                  <button
+                    type="button"
+                    className="mf-menu-item-btn mf-tidy-menu-btn"
+                    onClick={() => {
+                      onTidyUp();
+                      setMenuOpen(false);
+                    }}
+                  >
+                    <LayoutGrid size={14} aria-hidden="true" />
+                    <span>Tidy Up Arrange</span>
+                    <span className="mf-menu-kbd">Alt+L</span>
+                  </button>
                 </section>
               )}
 

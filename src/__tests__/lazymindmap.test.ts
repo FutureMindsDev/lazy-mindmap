@@ -40,15 +40,29 @@ import {
 import {
   buildCrossLinkPath,
   clampCrossLinkLabel,
+  clampViewport,
   computeFitViewport,
   computeMindMapLayout,
   countSentences,
   getNodeEdgeMidpoint,
+  hasLayoutOverlap,
   MAX_CROSSLINK_LABEL_CHARS,
   MAX_CROSSLINK_LABEL_SENTENCES,
+  resolveBoundingBoxOverlaps,
   ROOT_TREE_GAP,
+  TIDY_GRID_SIZE,
   wrapCrossLinkLabelLines,
 } from "../utils/layoutEngine";
+import {
+  findSearchMatches,
+  formatSearchIndexBadge,
+  getNodeBreadcrumb,
+  getPageForMatchIndex,
+  getWrappedSearchIndex,
+  paginateSearchResults,
+  SEARCH_PAGE_SIZE,
+  splitTextByQuery,
+} from "../utils/searchUtils";
 import {
   addChildNode,
   addDetachedRootNode,
@@ -61,7 +75,9 @@ import {
   detachNodesToRoots,
   detachNodeToRoot,
   expandAllNodes,
+  expandAncestors,
   getMaxDepth,
+  getNodeFormattingState,
   getNodeMoveCapabilities,
   getVisibleDragPreviewIds,
   insertParentNode,
@@ -73,6 +89,7 @@ import {
   resizeNodesBatch,
   setBatchCollapse,
   setNodesColor,
+  tidyUpDocument,
   toggleAllTasksInNodes,
   toggleBatchFormatting,
   toggleCollapseNode,
@@ -1640,5 +1657,374 @@ describe("pointer & pinch gesture geometry helpers", () => {
     expect(computeNodeKeyboardPanOffset(90, 620, 56, 532, 16)).toBe(-18);
     // Node clipped above visible top -> pan downward into view
     expect(computeNodeKeyboardPanOffset(40, 120, 56, 532, 16)).toBe(32);
+  });
+});
+
+describe("Search Pagination, Index Cycling, Breadcrumbs & Highlighting", () => {
+  it("finds matches in DFS reading order with full untruncated text, notes, breadcrumbs, and collapse status", () => {
+    let doc = createBlankMap("Quantum Systems");
+    const rootId = doc.rootIds[0];
+    const longTopic =
+      "Quantum Entanglement Protocol with full multi-sentence explanation that must never be truncated in search results panel display even when very long.";
+    const c1 = addChildNode(doc, rootId, longTopic);
+    doc = c1.doc;
+    const c2 = addChildNode(doc, c1.newId, "Bell Inequality Proof");
+    doc = c2.doc;
+    doc.nodes[c2.newId].notes = "Contains quantum measurement derivation";
+    doc = toggleCollapseNode(doc, c1.newId);
+
+    const matches = findSearchMatches(doc, "quantum");
+    expect(matches.map((m) => m.nodeId)).toEqual([rootId, c1.newId, c2.newId]);
+    expect(matches[1].node.text).toBe(longTopic);
+    expect(matches[1].matchedInText).toBe(true);
+    expect(matches[2].matchedInText).toBe(false);
+    expect(matches[2].matchedInNotes).toBe(true);
+    expect(matches[2].isHiddenByCollapse).toBe(true);
+    expect(getNodeBreadcrumb(doc, c2.newId)).toEqual([
+      "Quantum Systems",
+      "Quantum Entanglement Protocol with…",
+      "Bell Inequality Proof",
+    ]);
+
+    // expandAncestors reveals deeply collapsed node and is a no-op when nothing is collapsed
+    const expanded = expandAncestors(doc, c2.newId);
+    expect(expanded.nodes[c1.newId].collapsed).toBe(false);
+    expect(expandAncestors(expanded, c2.newId)).toBe(expanded);
+  });
+
+  it("handles wrap-around index cycling, badge formatting, 3-per-page pagination, and query highlighting", () => {
+    expect(formatSearchIndexBadge(-1, 0)).toBe("0 / 0");
+    expect(formatSearchIndexBadge(2, 12)).toBe("3 / 12");
+    expect(formatSearchIndexBadge(-1, 5)).toBe("0 / 5");
+
+    expect(getWrappedSearchIndex(-1, 0, 1)).toBe(-1);
+    expect(getWrappedSearchIndex(-1, 5, 1)).toBe(0);
+    expect(getWrappedSearchIndex(-1, 5, -1)).toBe(4);
+    expect(getWrappedSearchIndex(4, 5, 1)).toBe(0);
+    expect(getWrappedSearchIndex(0, 5, -1)).toBe(4);
+    expect(getWrappedSearchIndex(2, 5, 1)).toBe(3);
+
+    expect(SEARCH_PAGE_SIZE).toBe(3);
+    expect(getPageForMatchIndex(0)).toBe(1);
+    expect(getPageForMatchIndex(2)).toBe(1);
+    expect(getPageForMatchIndex(3)).toBe(2);
+    expect(getPageForMatchIndex(6)).toBe(3);
+
+    const emptyPage = paginateSearchResults([], 2, SEARCH_PAGE_SIZE);
+    expect(emptyPage).toEqual({
+      items: [],
+      page: 1,
+      totalPages: 0,
+      pageSize: 3,
+      startIndex: 0,
+      endIndex: 0,
+      total: 0,
+      hasPrevPage: false,
+      hasNextPage: false,
+    });
+
+    const sample = ["a", "b", "c", "d", "e", "f", "g"];
+    const p1 = paginateSearchResults(sample, 1, SEARCH_PAGE_SIZE);
+    expect(p1.items).toEqual(["a", "b", "c"]);
+    expect(p1.totalPages).toBe(3);
+    expect(p1.hasPrevPage).toBe(false);
+    expect(p1.hasNextPage).toBe(true);
+
+    const p2 = paginateSearchResults(sample, 2, SEARCH_PAGE_SIZE);
+    expect(p2.items).toEqual(["d", "e", "f"]);
+    expect(p2.startIndex).toBe(3);
+    expect(p2.endIndex).toBe(6);
+    expect(p2.hasPrevPage).toBe(true);
+    expect(p2.hasNextPage).toBe(true);
+
+    const pClamped = paginateSearchResults(sample, 99, SEARCH_PAGE_SIZE);
+    expect(pClamped.page).toBe(3);
+    expect(pClamped.items).toEqual(["g"]);
+    expect(pClamped.hasPrevPage).toBe(true);
+    expect(pClamped.hasNextPage).toBe(false);
+
+    // Regex metacharacters in search query are escaped safely without losing text
+    const segments = splitTextByQuery("Energy: $E = mc^2$ (v1)", "$E = mc^2$");
+    expect(segments).toEqual([
+      { text: "Energy: ", match: false },
+      { text: "$E = mc^2$", match: true },
+      { text: " (v1)", match: false },
+    ]);
+  });
+});
+
+describe("Mac-Style Tidy Up Arrange & Overlap Resolution", () => {
+  it("resolves arbitrary overlapping bounding boxes with grid-snapped displacements", () => {
+    const overlapping: Record<string, LayoutNodeInfo> = {
+      a: {
+        id: "a",
+        x: 0,
+        y: 0,
+        width: 140,
+        height: 48,
+        depth: 0,
+        branchColor: "#2563eb",
+        side: "center",
+        rootId: "a",
+      },
+      b: {
+        id: "b",
+        x: 20,
+        y: 12,
+        width: 140,
+        height: 48,
+        depth: 0,
+        branchColor: "#2563eb",
+        side: "center",
+        rootId: "b",
+      },
+      c: {
+        id: "c",
+        x: 40,
+        y: 24,
+        width: 140,
+        height: 48,
+        depth: 0,
+        branchColor: "#2563eb",
+        side: "center",
+        rootId: "c",
+      },
+    };
+    expect(hasLayoutOverlap(overlapping, 0)).toBe(true);
+    const resolved = resolveBoundingBoxOverlaps(overlapping, TIDY_GRID_SIZE, TIDY_GRID_SIZE);
+    expect(hasLayoutOverlap(resolved, 0)).toBe(false);
+    expect(hasLayoutOverlap(resolved, TIDY_GRID_SIZE - 1)).toBe(false);
+  });
+
+  it("arranges overlapping multi-root maps across mindmap, tree-right, and org-chart, balances branches, and stays idempotent", () => {
+    let doc = createBlankMap("Primary Hub");
+    const root1 = doc.rootIds[0];
+    // Add 4 children all forced onto the right side so radial layout is lopsided
+    for (let i = 1; i <= 4; i++) {
+      const res = addChildNode(doc, root1, `Branch ${i}`);
+      doc = res.doc;
+      doc.nodes[res.newId].side = "right";
+    }
+    // Place root1 off-grid and add two overlapping detached roots right on top of it
+    doc.nodes[root1].position = { x: 13, y: 19 };
+    const r2 = addDetachedRootNode(doc, { x: 18, y: 22 }, "Detached Alpha");
+    doc = r2.doc;
+    const r2Child = addChildNode(doc, r2.newId, "Alpha Child");
+    doc = r2Child.doc;
+    const r3 = addDetachedRootNode(doc, { x: 25, y: 31 }, "Detached Beta");
+    doc = r3.doc;
+
+    // 1. Radial mindmap mode: balances 4 children 2 right / 2 left, snaps roots to 24px grid, eliminates overlaps
+    const tidyRadial = tidyUpDocument(doc);
+    expect(tidyRadial.changed).toBe(true);
+    expect(tidyRadial.rebalancedBranches).toBeGreaterThan(0);
+
+    const r1Kids = tidyRadial.doc.nodes[root1].childrenIds.map(
+      (id) => tidyRadial.doc.nodes[id].side
+    );
+    expect(r1Kids.filter((s) => s === "right")).toHaveLength(2);
+    expect(r1Kids.filter((s) => s === "left")).toHaveLength(2);
+
+    for (const rid of tidyRadial.doc.rootIds) {
+      const pos = tidyRadial.doc.nodes[rid].position!;
+      expect(pos.x % TIDY_GRID_SIZE).toBe(0);
+      expect(pos.y % TIDY_GRID_SIZE).toBe(0);
+    }
+    const radialLayout = computeMindMapLayout(tidyRadial.doc);
+    expect(hasLayoutOverlap(radialLayout, 0)).toBe(false);
+
+    // Idempotent second pass makes zero changes
+    const tidyRadialAgain = tidyUpDocument(tidyRadial.doc);
+    expect(tidyRadialAgain.changed).toBe(false);
+    expect(tidyRadialAgain.doc).toBe(tidyRadial.doc);
+
+    // 2. Right Tree mode: left-aligns roots in a clean column and assigns side === "right"
+    const treeDoc = { ...doc, layout: "tree-right" as const };
+    const tidyTree = tidyUpDocument(treeDoc);
+    expect(tidyTree.changed).toBe(true);
+    expect(tidyTree.doc.nodes[root1].position!.x).toBe(tidyTree.doc.nodes[r2.newId].position!.x);
+    expect(tidyTree.doc.nodes[r2.newId].position!.x).toBe(tidyTree.doc.nodes[r3.newId].position!.x);
+    expect(hasLayoutOverlap(computeMindMapLayout(tidyTree.doc), 0)).toBe(false);
+    expect(tidyUpDocument(tidyTree.doc).changed).toBe(false);
+
+    // 3. Org Chart mode: arranges roots in aligned rows without overlaps
+    const orgDoc = { ...doc, layout: "org-chart" as const };
+    const tidyOrg = tidyUpDocument(orgDoc);
+    expect(tidyOrg.changed).toBe(true);
+    expect(hasLayoutOverlap(computeMindMapLayout(tidyOrg.doc), 0)).toBe(false);
+    expect(tidyUpDocument(tidyOrg.doc).changed).toBe(false);
+  });
+
+  it("supports a single Undo/Redo snapshot that restores exact pre-tidy positions and branch sides", () => {
+    let doc = createInitialMap();
+    const rootId = doc.rootIds[0];
+    doc.nodes[rootId].position = { x: 37, y: -19 };
+    const extra = addDetachedRootNode(doc, { x: 43, y: -11 }, "Overlapping Root");
+    doc = extra.doc;
+
+    const preTidySnapshot = doc;
+    const tidyRes = tidyUpDocument(preTidySnapshot);
+    expect(tidyRes.changed).toBe(true);
+
+    // Simulate App commitDoc(tidyRes.doc, true) -> 1 entry pushed to past
+    const past: typeof doc[] = [preTidySnapshot];
+    let current = tidyRes.doc;
+    expect(current.nodes[rootId].position).toEqual({ x: 48, y: -24 });
+    expect(preTidySnapshot.nodes[rootId].position).toEqual({ x: 37, y: -19 });
+
+    // Single Undo restores exact pre-tidy snapshot cleanly
+    const future: typeof doc[] = [current];
+    current = past.pop()!;
+    expect(past).toHaveLength(0);
+    expect(current.nodes[rootId].position).toEqual({ x: 37, y: -19 });
+    expect(current.nodes[extra.newId].position).toEqual({ x: 43, y: -11 });
+
+    // Single Redo restores the tidied layout
+    current = future.shift()!;
+    expect(current.nodes[rootId].position).toEqual({ x: 48, y: -24 });
+  });
+});
+
+describe("Node Formatting State & Nested Toggling", () => {
+  it("reports plain text as having no active formats", () => {
+    expect(getNodeFormattingState("Study scholarships")).toEqual({
+      bold: false,
+      italic: false,
+      strike: false,
+      code: false,
+    });
+  });
+
+  it("detects and toggles bold, italic, strike, and code cleanly including combinations", () => {
+    let doc = createBlankMap("Formatting Test");
+    const rootId = doc.rootIds[0];
+
+    doc = toggleBatchFormatting(doc, [rootId], "**");
+    expect(doc.nodes[rootId].text.startsWith("**")).toBe(true);
+    expect(getNodeFormattingState(doc.nodes[rootId].text)).toEqual({
+      bold: true,
+      italic: false,
+      strike: false,
+      code: false,
+    });
+
+    // Adding italic on top of bold produces ***...*** and keeps both active
+    doc = toggleBatchFormatting(doc, [rootId], "*");
+    expect(doc.nodes[rootId].text.startsWith("***")).toBe(true);
+    expect(doc.nodes[rootId].text.endsWith("***")).toBe(true);
+    expect(getNodeFormattingState(doc.nodes[rootId].text)).toEqual({
+      bold: true,
+      italic: true,
+      strike: false,
+      code: false,
+    });
+
+    // Toggling bold off leaves *...* with italic still active
+    doc = toggleBatchFormatting(doc, [rootId], "**");
+    expect(doc.nodes[rootId].text).toMatch(/^\*[^*].*[^*]\*$/);
+    expect(getNodeFormattingState(doc.nodes[rootId].text)).toEqual({
+      bold: false,
+      italic: true,
+      strike: false,
+      code: false,
+    });
+
+    // Strike + Code + Bold combination
+    doc = toggleBatchFormatting(doc, [rootId], "*");
+    expect(getNodeFormattingState(doc.nodes[rootId].text).italic).toBe(false);
+
+    doc = toggleBatchFormatting(doc, [rootId], "`");
+    doc = toggleBatchFormatting(doc, [rootId], "~~");
+    doc = toggleBatchFormatting(doc, [rootId], "**");
+    expect(getNodeFormattingState(doc.nodes[rootId].text)).toEqual({
+      bold: true,
+      italic: false,
+      strike: true,
+      code: true,
+    });
+
+    // Partial inline formatting does not report whole-node bold as active
+    expect(getNodeFormattingState("**foo** and **bar**").bold).toBe(false);
+  });
+});
+
+describe("Viewport Pan Clamping & Sub-Floating Overlay Lock", () => {
+  it("clamps map panning so the map cannot drift completely off-screen in any direction", () => {
+    const doc = createInitialMap();
+    const layouts = computeMindMapLayout(doc);
+    const items = Object.values(layouts);
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const item of items) {
+      minX = Math.min(minX, item.x);
+      minY = Math.min(minY, item.y);
+      maxX = Math.max(maxX, item.x + item.width);
+      maxY = Math.max(maxY, item.y + item.height);
+    }
+
+    const cw = 1200;
+    const ch = 800;
+
+    // Far pan to left / right / top / bottom is clamped back into safe viewport bounds
+    const farLeft = clampViewport({ x: -10000, y: 300, scale: 1 }, layouts, cw, ch);
+    expect(farLeft.x + maxX).toBeGreaterThanOrEqual(260 - 0.01);
+
+    const farRight = clampViewport({ x: 10000, y: 300, scale: 1 }, layouts, cw, ch);
+    expect(farRight.x + minX).toBeLessThanOrEqual(cw - 260 + 0.01);
+
+    const farUp = clampViewport({ x: 400, y: -10000, scale: 1 }, layouts, cw, ch);
+    expect(farUp.y + maxY).toBeGreaterThanOrEqual(180 - 0.01);
+
+    const farDown = clampViewport({ x: 400, y: 10000, scale: 1 }, layouts, cw, ch);
+    expect(farDown.y + minY).toBeLessThanOrEqual(ch - 160 + 0.01);
+
+    // Every edge node can still be centered in view
+    const centerLeftmost = clampViewport({ x: cw / 2 - minX, y: ch / 2 - minY, scale: 1 }, layouts, cw, ch);
+    expect(centerLeftmost.x).toBe(cw / 2 - minX);
+  });
+
+  it("locks node + floating bar + unshrunk sub-floating panel inside the viewport", () => {
+    let doc = createBlankMap("Locked Node");
+    doc = addDetachedRootNode(doc, { x: -400, y: -400 }, "Top Left Anchor").doc;
+    doc = addDetachedRootNode(doc, { x: 400, y: 400 }, "Bottom Right Anchor").doc;
+    const layouts = computeMindMapLayout(doc);
+    const node = layouts[doc.rootIds[0]];
+    const cw = 1000;
+    const ch = 720;
+
+    const lock = {
+      targetX: node.x,
+      targetY: node.y,
+      targetWidth: node.width,
+      targetHeight: node.height,
+      topClearance: 280,
+      bottomClearance: 0,
+      halfWidth: 195,
+    };
+
+    // Panning up too far stops before sub-floating panel top goes above PAD_TOP (12px)
+    const pushedTooHigh = clampViewport({ x: 400, y: -500, scale: 1 }, layouts, cw, ch, lock);
+    const topOfSubPanel = pushedTooHigh.y + node.y - lock.topClearance;
+    expect(topOfSubPanel).toBeCloseTo(12, 2);
+
+    // Panning down too far stops before node bottom goes below ch - PAD_BOTTOM (16px)
+    const pushedTooLow = clampViewport({ x: 400, y: 1500, scale: 1 }, layouts, cw, ch, lock);
+    const bottomOfNode = pushedTooLow.y + node.y + node.height;
+    expect(bottomOfNode).toBeCloseTo(ch - 16, 2);
+
+    // Panning left/right stops before halfWidth (195px) clips past PAD_X (16px)
+    const pushedTooLeft = clampViewport({ x: -1000, y: 400, scale: 1 }, layouts, cw, ch, lock);
+    const leftEdgeOfUnit = pushedTooLeft.x + node.x + node.width / 2 - lock.halfWidth;
+    expect(leftEdgeOfUnit).toBeCloseTo(16, 2);
+
+    const pushedTooRight = clampViewport({ x: 2000, y: 400, scale: 1 }, layouts, cw, ch, lock);
+    const rightEdgeOfUnit = pushedTooRight.x + node.x + node.width / 2 + lock.halfWidth;
+    expect(rightEdgeOfUnit).toBeCloseTo(cw - 16, 2);
+
+    // Already within bounds returns exact same reference
+    const valid = { x: pushedTooHigh.x, y: pushedTooHigh.y, scale: 1 };
+    expect(clampViewport(valid, layouts, cw, ch, lock)).toBe(valid);
   });
 });

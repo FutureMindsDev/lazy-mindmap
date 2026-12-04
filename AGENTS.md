@@ -40,7 +40,7 @@ This file provides essential project context, user UX/UI preferences, architectu
   - Appears when 1+ nodes are selected.
   - **Node Color button:** Shows ONLY the rounded color square (`.mf-color-dot-solo`) — **do NOT** add a paint-bucket or fill SVG icon next to it.
   - **Node + Edge Color button:** Sits directly beside the node color square, showing a thick colored line (`.mf-edge-color-line`) in the node's current edge/branch color. Its color panel only sets border + edge color (never node fill). Both color panels place a custom color picker tile (`Pipette` icon, `.mf-swatch-picker`) as the first swatch in the grid and an `Auto` reset button in the popover header. Changing colors automatically switches `doc.colorMode` to `"custom"`.
-  - Includes quick node creation (`Child`, `Sibling`, `Parent`), typography/alignment, shape/width presets, `Photo`, `Tasks`, `Notes`, `Stickers`, `Cross-link`, `Fold/Unfold`, `Duplicate`, and `Delete`.
+  - Regrouped into 4 compact sections separated by vertical dividers: **AI** (`Sparkles` assistant trigger) | **Style & Typography** (Node Color, Node+Edge Color, `Shapes` & width popover, `Baseline` typography/formatting/alignment popover) | **Media, Tasks & Connections** (`Photo`, `Attachments`, `Tasks`, `Cross-link`) | **Notes & More** (`Notes` with indicator dot + `•••` overflow menu housing `Create` Child/Sibling/Parent, `Move`, `Stickers`, `Detach`, `Fold/Unfold`, `Duplicate`, and `Delete`).
 - **Floating Cross-Link Toolbar (`src/components/FloatingCrossLinkToolbar.tsx`):**
   - Cross-links are **only** selectable on single-click directly on the line or label (`selectedCrossLinkId`). Multi-select, marquee drag, and `Ctrl+A` (Select All) must NEVER select cross-links.
   - Uses the exact same dark pill layout/style (`.mf-context-toolbar`) as the node toolbar, showing only:
@@ -112,6 +112,8 @@ Defined in `src/types/mindmap.ts` (`"contrast" | "colorful" | "custom"`):
 | `src/components/FloatingCrossLinkToolbar.tsx` | Contextual floating bar for a single selected cross-link |
 | `src/components/MindMapNodeCard.tsx` | Rich node card rendering, inline Markdown editor, resize handles, photo actions |
 | `src/components/NodeSideDrawer.tsx` | `A` shortcut side inspector for extended notes and file attachments |
+| `src/components/SearchResultsPanel.tsx` | Paginated (3 per page) side search results panel with full node text & breadcrumbs |
+| `src/utils/searchUtils.ts` | Pure DFS search matching, pagination, index cycling, and highlight splitting |
 | `src/components/LlmAssistantDrawer.tsx` | Bottom-right circular FAB + sliding AI chatbox with Managed/BYOK mode tabs, Encrypted Vault/RAM selector, and file uploads |
 | `src/components/AuthModal.tsx` | Email/Google sign-in/sign-up/reset (with required legal consent checkbox) & verified account profile modal |
 | `src/components/DonateModal.tsx` | Static voluntary KBZPay QR support modal (zero unlocked features/quotas or payment forms) |
