@@ -6,7 +6,18 @@ import {
   useState,
   type MouseEvent as ReactMouseEvent,
 } from "react";
-import { AlertTriangle, Crosshair, Maximize2, Minimize2, ZoomIn, ZoomOut } from "lucide-react";
+import {
+  AlertTriangle,
+  ChevronDown,
+  ChevronUp,
+  Crosshair,
+  Maximize2,
+  Minimize2,
+  Search,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
 import { AdminDashboardModal } from "./components/AdminDashboardModal";
 import { AuthModal } from "./components/AuthModal";
 import { DonateModal } from "./components/DonateModal";
@@ -17,6 +28,7 @@ import { LlmAssistantDrawer } from "./components/LlmAssistantDrawer";
 import { ImageLightboxModal, ImagePickerModal, ShortcutsModal, SubtreePasteModal } from "./components/Modals";
 import { MindMapNodeCard } from "./components/MindMapNodeCard";
 import { NodeSideDrawer } from "./components/NodeSideDrawer";
+import { SearchResultsPanel } from "./components/SearchResultsPanel";
 import { TopToolbar } from "./components/TopToolbar";
 import { useAccount } from "./hooks/useAccount";
 import { useColorScheme } from "./hooks/useColorScheme";
@@ -58,6 +70,13 @@ import { getNodeShortLabel } from "./utils/llmMindMapAgent";
 import { extractMarkdownFromClipboard } from "./utils/llmMathNormalizer";
 import { parseMarkdownToSubtree } from "./utils/markdownToSubtree";
 import {
+  findSearchMatches,
+  formatSearchIndexBadge,
+  getPageForMatchIndex,
+  getWrappedSearchIndex,
+  SEARCH_PAGE_SIZE,
+} from "./utils/searchUtils";
+import {
   deleteMapDual,
   getLastOpenedMapId,
   listMapsDual,
@@ -83,6 +102,7 @@ import {
   type DragDropHint,
   duplicateNodes,
   expandAllNodes,
+  expandAncestors,
   getMaxDepth,
   getNodeMoveCapabilities,
   getSiblingIds,
@@ -102,6 +122,7 @@ import {
   setNodesAlign,
   setNodesColor,
   setNodesShape,
+  tidyUpDocument,
   toggleAllTasksInNodes,
   toggleBatchFormatting,
   toggleCollapseNode,
@@ -157,6 +178,10 @@ export function App() {
   const [stickerPopoverOpen, setStickerPopoverOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [activeSearchIndex, setActiveSearchIndex] = useState(-1);
+  const [searchPage, setSearchPage] = useState(1);
+  const [isSmoothPanning, setIsSmoothPanning] = useState(false);
+  const [isTidying, setIsTidying] = useState(false);
   const [crossLinkSourceId, setCrossLinkSourceId] = useState<string | null>(null);
   const [crossLinkPointer, setCrossLinkPointer] = useState<{ x: number; y: number } | null>(null);
   const [selectedCrossLinkId, setSelectedCrossLinkId] = useState<string | null>(null);
@@ -176,6 +201,10 @@ export function App() {
   const internalClipboardRef = useRef<{ nodes: MindMapNode[]; plainFingerprint: string } | null>(null);
   const saveTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const smoothPanTimerRef = useRef<number | null>(null);
+  const tidyTimerRef = useRef<number | null>(null);
+  const pendingCenterNodeRef = useRef<string | null>(null);
+  const lastSearchSyncKeyRef = useRef<string>("");
   const initializedRef = useRef(false);
   const initialFitPendingRef = useRef(true);
   const initialFitTimerRef = useRef<number | null>(null);
@@ -472,17 +501,47 @@ export function App() {
     }
   }, [layouts]);
 
+  useEffect(() => {
+    return () => {
+      if (smoothPanTimerRef.current) window.clearTimeout(smoothPanTimerRef.current);
+      if (tidyTimerRef.current) window.clearTimeout(tidyTimerRef.current);
+    };
+  }, []);
+
+  const cancelCanvasTransitions = useCallback(() => {
+    if (smoothPanTimerRef.current) {
+      window.clearTimeout(smoothPanTimerRef.current);
+      smoothPanTimerRef.current = null;
+    }
+    if (tidyTimerRef.current) {
+      window.clearTimeout(tidyTimerRef.current);
+      tidyTimerRef.current = null;
+    }
+    setIsSmoothPanning(false);
+    setIsTidying(false);
+  }, []);
+
   const centerOnNode = useCallback(
-    (nodeId: string, rightOverlayWidth = 0) => {
+    (nodeId: string, rightOverlayWidth = 0, leftOverlayWidth = 0, smooth = false) => {
       const el = viewportRef.current;
       const info = layouts[nodeId];
       if (!el || !info) return;
+      if (smooth) {
+        if (smoothPanTimerRef.current) window.clearTimeout(smoothPanTimerRef.current);
+        setIsSmoothPanning(true);
+        smoothPanTimerRef.current = window.setTimeout(() => {
+          setIsSmoothPanning(false);
+          smoothPanTimerRef.current = null;
+        }, 340);
+      } else {
+        setIsSmoothPanning(false);
+      }
       const cx = info.x + info.width / 2;
       const cy = info.y + info.height / 2;
-      const usableWidth = Math.max(220, el.clientWidth - rightOverlayWidth);
+      const usableWidth = Math.max(220, el.clientWidth - rightOverlayWidth - leftOverlayWidth);
       setViewport((v) => ({
         ...v,
-        x: usableWidth / 2 - cx * v.scale,
+        x: leftOverlayWidth + usableWidth / 2 - cx * v.scale,
         y: el.clientHeight / 2 - cy * v.scale,
       }));
     },
@@ -545,6 +604,7 @@ export function App() {
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       initialFitPendingRef.current = false;
+      setIsSmoothPanning(false);
       const rawX = e.deltaMode === 1 ? e.deltaX * 16 : e.deltaX;
       const rawY = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
       if (e.ctrlKey || e.metaKey) {
@@ -1081,11 +1141,13 @@ export function App() {
       commitDoc({ ...doc, theme: nextTheme, updatedAt: new Date().toISOString() });
       announce(`Theme changed to ${nextTheme}`);
     },
+    onTidyUp: () => handleTidyUp(),
   });
 
   // Canvas pointer pan / marquee select
   const handleCanvasMouseDown = (e: ReactMouseEvent<HTMLDivElement>) => {
     initialFitPendingRef.current = false;
+    cancelCanvasTransitions();
     setStylePopoverOpen(false);
     setStickerPopoverOpen(false);
 
@@ -1199,6 +1261,7 @@ export function App() {
 
       const startClientX = e.clientX;
       const startClientY = e.clientY;
+      cancelCanvasTransitions();
       setIsMovingNode(true);
 
       if (node.parentId === null) {
@@ -1441,13 +1504,133 @@ export function App() {
   );
 
   const searchMatches = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return [];
-    return Object.values(doc.nodes).filter(
-      (n) =>
-        n.text.toLowerCase().includes(q) || (n.notes && n.notes.toLowerCase().includes(q))
-    );
-  }, [doc.nodes, searchQuery]);
+    if (!searchOpen) return [];
+    return findSearchMatches(doc, searchQuery);
+  }, [doc, searchQuery, searchOpen]);
+
+  const searchMatchIdSet = useMemo(
+    () => new Set(searchMatches.map((m) => m.nodeId)),
+    [searchMatches]
+  );
+
+  const activeSearchNodeId =
+    activeSearchIndex >= 0 && activeSearchIndex < searchMatches.length
+      ? searchMatches[activeSearchIndex].nodeId
+      : null;
+
+  const getSearchOverlayInsets = useCallback(() => {
+    const leftOverlayW =
+      searchOpen && searchQuery.trim().length > 0 && containerRect.width > 720
+        ? Math.min(354, containerRect.width * 0.42)
+        : 0;
+    const rightOverlayW =
+      (llmChatOpen ? Math.min(420, containerRect.width * 0.94) : 0) +
+      (drawerOpen ? Math.min(400, containerRect.width * 0.9) : 0);
+    return { leftOverlayW, rightOverlayW };
+  }, [searchOpen, searchQuery, containerRect.width, llmChatOpen, drawerOpen]);
+
+  const focusSearchMatch = useCallback(
+    (index: number) => {
+      if (index < 0 || index >= searchMatches.length) return;
+      const match = searchMatches[index];
+      setActiveSearchIndex(index);
+      setSearchPage(getPageForMatchIndex(index, SEARCH_PAGE_SIZE));
+      setSelectedCrossLinkId(null);
+      setSelectedIds([match.nodeId]);
+
+      const { leftOverlayW, rightOverlayW } = getSearchOverlayInsets();
+      if (match.isHiddenByCollapse) {
+        pendingCenterNodeRef.current = match.nodeId;
+        commitDoc(expandAncestors(docRef.current, match.nodeId), false);
+      } else {
+        pendingCenterNodeRef.current = null;
+        centerOnNode(match.nodeId, rightOverlayW, leftOverlayW, true);
+      }
+    },
+    [searchMatches, getSearchOverlayInsets, commitDoc, centerOnNode]
+  );
+
+  const stepSearchMatch = useCallback(
+    (delta: 1 | -1) => {
+      const nextIdx = getWrappedSearchIndex(activeSearchIndex, searchMatches.length, delta);
+      if (nextIdx >= 0) {
+        focusSearchMatch(nextIdx);
+      }
+    },
+    [activeSearchIndex, searchMatches.length, focusSearchMatch]
+  );
+
+  useEffect(() => {
+    if (!searchOpen) {
+      lastSearchSyncKeyRef.current = "";
+      setActiveSearchIndex(-1);
+      setSearchPage(1);
+      return;
+    }
+    const trimmed = searchQuery.trim();
+    if (!trimmed) {
+      lastSearchSyncKeyRef.current = "";
+      setActiveSearchIndex(-1);
+      setSearchPage(1);
+      return;
+    }
+    if (searchMatches.length === 0) {
+      lastSearchSyncKeyRef.current = `${trimmed}::empty`;
+      setActiveSearchIndex(-1);
+      setSearchPage(1);
+      return;
+    }
+    const firstId = searchMatches[0].nodeId;
+    const queryKey = `${trimmed}::${firstId}`;
+    if (lastSearchSyncKeyRef.current !== queryKey) {
+      lastSearchSyncKeyRef.current = queryKey;
+      setActiveSearchIndex(0);
+      setSearchPage(1);
+      setSelectedCrossLinkId(null);
+      setSelectedIds([firstId]);
+      const { leftOverlayW, rightOverlayW } = getSearchOverlayInsets();
+      if (!searchMatches[0].isHiddenByCollapse) {
+        centerOnNode(firstId, rightOverlayW, leftOverlayW, true);
+      }
+      return;
+    }
+    if (activeSearchIndex >= searchMatches.length) {
+      const clamped = searchMatches.length - 1;
+      setActiveSearchIndex(clamped);
+      setSearchPage(getPageForMatchIndex(clamped, SEARCH_PAGE_SIZE));
+    }
+  }, [
+    searchOpen,
+    searchQuery,
+    searchMatches,
+    activeSearchIndex,
+    getSearchOverlayInsets,
+    centerOnNode,
+  ]);
+
+  useEffect(() => {
+    const targetId = pendingCenterNodeRef.current;
+    if (!targetId || !layouts[targetId]) return;
+    pendingCenterNodeRef.current = null;
+    const { leftOverlayW, rightOverlayW } = getSearchOverlayInsets();
+    centerOnNode(targetId, rightOverlayW, leftOverlayW, true);
+  }, [layouts, getSearchOverlayInsets, centerOnNode]);
+
+  const handleTidyUp = useCallback(() => {
+    const res = tidyUpDocument(docRef.current, measuredSizesRef.current, isDarkRef.current);
+    if (!res.changed) {
+      announce("Layout is already tidy");
+      return;
+    }
+    cancelCanvasTransitions();
+    setIsTidying(true);
+    tidyTimerRef.current = window.setTimeout(() => {
+      setIsTidying(false);
+      tidyTimerRef.current = null;
+    }, 420);
+    commitDoc(res.doc, true);
+    announce("Tidied up layout (Ctrl+Z to undo)");
+  }, [announce, cancelCanvasTransitions, commitDoc]);
 
   const primaryNode = hasSelection ? doc.nodes[primarySelectedId] || null : null;
 
@@ -1955,6 +2138,8 @@ export function App() {
               isCrossLinkSource={crossLinkSourceId === node.id}
               isPrimaryRoot={node.id === doc.rootIds[0]}
               isDragging={inPreview}
+              isSearchMatch={searchOpen && searchMatchIdSet.has(node.id)}
+              isActiveSearchMatch={searchOpen && activeSearchNodeId === node.id}
               dragOffset={inPreview && sharedDragOffset ? sharedDragOffset : null}
               onSelect={handleSelectNode}
               onStartEdit={setEditingId}
@@ -2031,6 +2216,9 @@ export function App() {
     dragState,
     dragPreviewIds,
     dragDropHint,
+    searchOpen,
+    searchMatchIdSet,
+    activeSearchNodeId,
     getZoomScale,
     handleSelectNode,
     handleCommitEdit,
@@ -2205,6 +2393,7 @@ export function App() {
         onOpenTerms={() => setTermsModalOpen(true)}
         onOpenPrivacy={() => setPrivacyModalOpen(true)}
         onOpenAdmin={() => setAdminModalOpen(true)}
+        onTidyUp={handleTidyUp}
       />
 
       <input
@@ -2263,7 +2452,13 @@ export function App() {
         >
           <div
             ref={canvasWorldRef}
-            className="mf-canvas-world"
+            className={[
+              "mf-canvas-world",
+              isSmoothPanning ? "is-smooth-pan" : "",
+              isTidying ? "is-tidying" : "",
+            ]
+              .filter(Boolean)
+              .join(" ")}
             style={{
               transform: `translate3d(${viewport.x}px, ${viewport.y}px, 0) scale(${viewport.scale})`,
             }}
@@ -2636,45 +2831,87 @@ export function App() {
         </div>
       )}
 
-      {/* Search Bar (Ctrl+F) */}
+      {/* Search Bar & Paginated Side Results Panel (Ctrl+F) */}
       {searchOpen && (
-        <div className="mf-search-bar" role="search">
-          <input
-            ref={searchInputRef}
-            type="search"
-            placeholder="Search nodes, formulas, or code…"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") {
-                setSearchOpen(false);
-              } else if (e.key === "Enter" && searchMatches.length > 0) {
-                const targetId = searchMatches[0].id;
-                setSelectedIds([targetId]);
-                centerOnNode(targetId);
-              }
-            }}
-          />
-          <span style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>
-            {searchMatches.length} match(es)
-          </span>
-          {searchMatches.slice(0, 3).map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              className="mf-chip-btn"
-              onClick={() => {
-                setSelectedIds([m.id]);
-                centerOnNode(m.id);
+        <>
+          <div
+            className="mf-search-bar"
+            role="search"
+            onMouseDown={(e) => e.stopPropagation()}
+          >
+            <label htmlFor="mf-search-input" className="sr-only">
+              Search nodes
+            </label>
+            <Search size={15} className="mf-search-icon" aria-hidden="true" />
+            <input
+              id="mf-search-input"
+              ref={searchInputRef}
+              type="search"
+              placeholder="Search nodes, formulas, or code…"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  setSearchOpen(false);
+                } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") {
+                  e.preventDefault();
+                  e.currentTarget.select();
+                } else if (e.key === "Enter") {
+                  e.preventDefault();
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) {
+                    return;
+                  }
+                  stepSearchMatch(e.shiftKey ? -1 : 1);
+                }
               }}
+            />
+            <span className="mf-search-index-badge" aria-live="polite">
+              {formatSearchIndexBadge(activeSearchIndex, searchMatches.length)}
+            </span>
+            <button
+              type="button"
+              className="mf-btn mf-search-nav-btn"
+              aria-label="Previous match (Shift+Enter)"
+              title="Previous match (Shift+Enter)"
+              disabled={searchMatches.length === 0}
+              onClick={() => stepSearchMatch(-1)}
             >
-              {m.text.split("\n")[0].slice(0, 18)}
+              <ChevronUp size={15} aria-hidden="true" />
             </button>
-          ))}
-          <button type="button" className="mf-chip-btn" onClick={() => setSearchOpen(false)}>
-            Close
-          </button>
-        </div>
+            <button
+              type="button"
+              className="mf-btn mf-search-nav-btn"
+              aria-label="Next match (Enter)"
+              title="Next match (Enter)"
+              disabled={searchMatches.length === 0}
+              onClick={() => stepSearchMatch(1)}
+            >
+              <ChevronDown size={15} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="mf-btn mf-search-nav-btn"
+              aria-label="Close search (Esc)"
+              title="Close search (Esc)"
+              onClick={() => setSearchOpen(false)}
+            >
+              <X size={15} aria-hidden="true" />
+            </button>
+          </div>
+
+          {searchQuery.trim().length > 0 && (
+            <SearchResultsPanel
+              query={searchQuery}
+              matches={searchMatches}
+              activeIndex={activeSearchIndex}
+              page={searchPage}
+              onPageChange={setSearchPage}
+              onSelectMatch={focusSearchMatch}
+              onClose={() => setSearchOpen(false)}
+            />
+          )}
+        </>
       )}
 
       {/* Bottom Zoom & Outline Level HUD */}

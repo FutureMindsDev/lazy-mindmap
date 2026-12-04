@@ -31,6 +31,8 @@ interface MindMapNodeCardProps {
   isCrossLinkSource: boolean;
   isPrimaryRoot?: boolean;
   isDragging?: boolean;
+  isSearchMatch?: boolean;
+  isActiveSearchMatch?: boolean;
   dragOffset?: { dx: number; dy: number } | null;
   onSelect: (id: string, additive: boolean) => void;
   onStartEdit: (id: string) => void;
@@ -73,6 +75,8 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
   isCrossLinkSource,
   isPrimaryRoot,
   isDragging = false,
+  isSearchMatch = false,
+  isActiveSearchMatch = false,
   dragOffset = null,
   onSelect,
   onStartEdit,
@@ -538,6 +542,8 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
         isDragging ? "is-dragging" : "",
         isDropTarget ? "is-drop-target" : "",
         isCrossLinkSource ? "is-crosslink-source" : "",
+        isSearchMatch ? "is-search-match" : "",
+        isActiveSearchMatch ? "is-search-active" : "",
       ]
         .filter(Boolean)
         .join(" ")}

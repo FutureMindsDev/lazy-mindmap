@@ -45,6 +45,7 @@ interface ShortcutHandlers {
   onToggleShortcuts: () => void;
   onToggleDarkLight: () => void;
   onCycleTheme: () => void;
+  onTidyUp: () => void;
 }
 
 export function useMindMupShortcuts(handlers: ShortcutHandlers) {
@@ -159,6 +160,13 @@ export function useMindMupShortcuts(handlers: ShortcutHandlers) {
       if (alt && !mod && e.code === "KeyM") {
         e.preventDefault();
         handlers.onCycleTheme();
+        return;
+      }
+
+      // Alt + L: Mac-style Tidy Up arrange (use e.code for macOS Option compatibility)
+      if (alt && !mod && !shift && e.code === "KeyL") {
+        e.preventDefault();
+        handlers.onTidyUp();
         return;
       }
 
