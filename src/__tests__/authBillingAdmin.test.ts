@@ -20,9 +20,13 @@ import { createVercelHandler, restoreRequestUrl } from "../../server/vercelHandl
 import vercelEntrypoint from "../../api/index.mjs";
 import {
   LLM_CONFIG_STORAGE_KEY,
+  LLM_PROVIDER_IDS,
+  LLM_PROVIDER_META,
+  fetchLiveModelsWithFallback,
   loadLlmConfig,
   saveLlmConfig,
 } from "../utils/llmMindMapAgent";
+import type { LlmModelInfo } from "../types/mindmap";
 
 function makeDevToken(payload: {
   uid: string;
@@ -1091,5 +1095,504 @@ describe("Vercel Serverless Handler & MongoDB Upload Persistence", () => {
       .sign(privateKey);
 
     await expect(verifier.verifyIdToken(wrongIssuerToken)).rejects.toThrow();
+  });
+});
+
+describe("Sprint 3: 9-Provider Registry, Live Model Discovery, SSRF Guard & Fallback", () => {
+  const tempDirs: string[] = [];
+  const servers: http.Server[] = [];
+
+  afterEach(async () => {
+    vi.unstubAllGlobals();
+    for (const s of servers.splice(0)) {
+      await new Promise<void>((resolve) => s.close(() => resolve()));
+    }
+    for (const dir of tempDirs.splice(0)) {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  async function startMockModelsAndChatServer() {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "lazymindmap-s3-"));
+    tempDirs.push(tempDir);
+
+    const calls: Array<{ url: string; method: string; headers: Record<string, string>; body: string }> =
+      [];
+
+    const mockLlmFetch = async (url: string | URL, init?: RequestInit) => {
+      const u = String(url);
+      const method = String(init?.method || "GET").toUpperCase();
+      const rawHeaders = (init?.headers || {}) as Record<string, string>;
+      const headers: Record<string, string> = {};
+      for (const [k, v] of Object.entries(rawHeaders)) {
+        headers[k.toLowerCase()] = String(v);
+      }
+      calls.push({ url: u, method, headers, body: String(init?.body || "") });
+
+      if (method === "GET" && u.includes("api.openai.com/v1/models")) {
+        return new Response(
+          JSON.stringify({
+            data: [
+              { id: "gpt-4.1-mini", name: "GPT-4.1 Mini" },
+              { id: "text-embedding-3-small" },
+              { id: "whisper-1" },
+              { id: "gpt-4o", name: "GPT-4o" },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (method === "GET" && u.includes("generativelanguage.googleapis.com/v1beta/models")) {
+        return new Response(
+          JSON.stringify({
+            models: [
+              {
+                name: "models/gemini-2.5-flash",
+                displayName: "Gemini 2.5 Flash",
+                inputTokenLimit: 1000000,
+                supportedGenerationMethods: ["generateContent"],
+              },
+              {
+                name: "models/text-embedding-004",
+                displayName: "Embedding 004",
+                supportedGenerationMethods: ["embedContent"],
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (method === "GET" && u.includes("api.anthropic.com/v1/models")) {
+        return new Response(
+          JSON.stringify({
+            data: [
+              {
+                id: "claude-sonnet-4-20250514",
+                display_name: "Claude Sonnet 4",
+                context_window: 200000,
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (method === "GET" && u.includes("openrouter.ai/api/v1/models")) {
+        return new Response(
+          JSON.stringify({
+            data: [
+              {
+                id: "anthropic/claude-sonnet-4",
+                name: "Claude Sonnet 4 (OR)",
+                context_length: 200000,
+                architecture: { input_modalities: ["text", "image"] },
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (method === "GET" && u.endsWith("/models")) {
+        return new Response(
+          JSON.stringify({
+            data: [{ id: "custom-model-v1", name: "Custom Model v1", context_window: 32768 }],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+
+      if (u.includes("api.anthropic.com/v1/messages")) {
+        return new Response(
+          JSON.stringify({
+            content: [{ type: "text", text: "Anthropic response" }],
+            stop_reason: "end_turn",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+
+      if (u.includes("generativelanguage.googleapis.com")) {
+        return new Response(
+          JSON.stringify({
+            candidates: [{ content: { parts: [{ text: "Gemini response" }] } }],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { content: `OK from ${u}` }, finish_reason: "stop" }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    };
+
+    const middleware = createApiMiddleware(tempDir, {
+      forceLocal: true,
+      requireAuthForCloudMaps: true,
+      llmFetch: mockLlmFetch as typeof fetch,
+    });
+
+    const server = http.createServer((req, res) => {
+      void middleware(req, res, () => {
+        res.writeHead(404);
+        res.end("Not found");
+      });
+    });
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+    const addr = server.address();
+    const port = typeof addr === "object" && addr ? addr.port : 0;
+    return { baseUrl: `http://127.0.0.1:${port}`, calls };
+  }
+
+  it("registers all 9 providers without hardcoded model lists and preserves advanced config", () => {
+    expect(LLM_PROVIDER_IDS).toEqual([
+      "gemini",
+      "openai",
+      "anthropic",
+      "openrouter",
+      "deepseek",
+      "groq",
+      "mistral",
+      "xai",
+      "custom",
+    ]);
+
+    for (const pid of LLM_PROVIDER_IDS) {
+      const meta = LLM_PROVIDER_META[pid];
+      expect(meta).toBeDefined();
+      expect(meta.label).toBeTruthy();
+      expect(meta.defaultModel).toBeTruthy();
+      expect(meta.keyPlaceholder).toBeTruthy();
+      expect(["gemini", "anthropic", "openai-compatible"]).toContain(meta.family);
+      expect("models" in meta).toBe(false);
+    }
+
+    const store = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+    });
+
+    saveLlmConfig({
+      provider: "deepseek",
+      apiKey: "sk-secret-key",
+      model: "deepseek-reasoner",
+      mode: "byok_session",
+      byokStorage: "session",
+      temperature: 0.7,
+      systemPromptOverride: "Respond concisely with equations.",
+    });
+
+    const loaded = loadLlmConfig();
+    expect(loaded.provider).toBe("deepseek");
+    expect(loaded.model).toBe("deepseek-reasoner");
+    expect(loaded.temperature).toBe(0.7);
+    expect(loaded.systemPromptOverride).toBe("Respond concisely with equations.");
+    expect(loaded.apiKey).toBe("");
+  });
+
+  it("proxies live /api/llm/models for all families, filters non-chat models, and enforces SSRF guard", async () => {
+    const { baseUrl, calls } = await startMockModelsAndChatServer();
+    const adminToken = makeDevToken({
+      uid: "admin_models",
+      email: "admin@lazymindmap.app",
+      isAdmin: true,
+    });
+    const userToken = makeDevToken({
+      uid: "user_models",
+      email: "user@example.com",
+    });
+
+    // GET /api/llm/models?provider=openai filters out embedding & whisper
+    const openaiRes = await fetch(`${baseUrl}/api/llm/models?provider=openai`, {
+      headers: { "X-BYOK-Key": "sk-openai-test" },
+    });
+    expect(openaiRes.status).toBe(200);
+    const openaiBody = (await openaiRes.json()) as { ok: boolean; models: LlmModelInfo[] };
+    expect(openaiBody.ok).toBe(true);
+    expect(openaiBody.models.map((m) => m.id)).toEqual(["gpt-4.1-mini", "gpt-4o"]);
+
+    // POST /api/llm/models for Gemini strips models/ prefix and keeps generateContent models
+    const geminiRes = await fetch(`${baseUrl}/api/llm/models`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-BYOK-Key": "AIza-test",
+      },
+      body: JSON.stringify({ mode: "byok_session", provider: "gemini" }),
+    });
+    expect(geminiRes.status).toBe(200);
+    const geminiBody = (await geminiRes.json()) as { models: LlmModelInfo[] };
+    expect(geminiBody.models).toEqual([
+      {
+        id: "gemini-2.5-flash",
+        label: "Gemini 2.5 Flash",
+        contextWindow: 1000000,
+        supportsVision: true,
+      },
+    ]);
+
+    // POST /api/llm/models for Anthropic sends x-api-key and anthropic-version
+    const anthropicRes = await fetch(`${baseUrl}/api/llm/models`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-BYOK-Key": "sk-ant-test",
+      },
+      body: JSON.stringify({ mode: "byok_session", provider: "anthropic" }),
+    });
+    expect(anthropicRes.status).toBe(200);
+    const anthropicBody = (await anthropicRes.json()) as { models: LlmModelInfo[] };
+    expect(anthropicBody.models[0]).toMatchObject({
+      id: "claude-sonnet-4-20250514",
+      label: "Claude Sonnet 4",
+      contextWindow: 200000,
+    });
+    const anthropicCall = calls.find((c) => c.url.includes("api.anthropic.com/v1/models"));
+    expect(anthropicCall?.headers["x-api-key"]).toBe("sk-ant-test");
+    expect(anthropicCall?.headers["anthropic-version"]).toBe("2023-06-01");
+
+    // POST /api/llm/models for OpenRouter parses contextWindow & supportsVision
+    const orRes = await fetch(`${baseUrl}/api/llm/models`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-BYOK-Key": "sk-or-test",
+      },
+      body: JSON.stringify({ mode: "byok_session", provider: "openrouter" }),
+    });
+    expect(orRes.status).toBe(200);
+    const orBody = (await orRes.json()) as { models: LlmModelInfo[] };
+    expect(orBody.models[0]).toEqual({
+      id: "anthropic/claude-sonnet-4",
+      label: "Claude Sonnet 4 (OR)",
+      contextWindow: 200000,
+      supportsVision: true,
+    });
+
+    // SSRF guard blocks private/loopback/metadata custom URLs on both GET & POST with zero upstream fetch calls
+    const callCountBeforeSsrf = calls.length;
+    const ssrfUrls = [
+      "http://127.0.0.1:11434/v1",
+      "https://169.254.169.254/v1",
+      "https://10.0.0.5/v1",
+    ];
+    for (const badUrl of ssrfUrls) {
+      const getSsrf = await fetch(
+        `${baseUrl}/api/llm/models?provider=custom&baseUrl=${encodeURIComponent(badUrl)}`,
+        { headers: { "X-BYOK-Key": "sk-custom" } }
+      );
+      expect(getSsrf.status).toBe(400);
+
+      const postSsrf = await fetch(`${baseUrl}/api/llm/models`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-BYOK-Key": "sk-custom",
+        },
+        body: JSON.stringify({ mode: "byok_session", provider: "custom", baseUrl: badUrl }),
+      });
+      expect(postSsrf.status).toBe(400);
+    }
+    expect(calls.length).toBe(callCountBeforeSsrf);
+
+    // Valid HTTPS custom URL succeeds
+    const validCustom = await fetch(`${baseUrl}/api/llm/models`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-BYOK-Key": "sk-custom",
+      },
+      body: JSON.stringify({
+        mode: "byok_session",
+        provider: "custom",
+        baseUrl: "https://llm.example.com/v1",
+      }),
+    });
+    expect(validCustom.status).toBe(200);
+    expect((await validCustom.json()).models[0].id).toBe("custom-model-v1");
+
+    // Vaulted key works for matching provider and rejects mismatched provider
+    await fetch(`${baseUrl}/api/ai/byok`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({
+        provider: "groq",
+        model: "llama-3.3-70b-versatile",
+        apiKey: "gsk_vault_secret_1234",
+      }),
+    });
+    const vaultMatch = await fetch(`${baseUrl}/api/llm/models`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({ mode: "byok_vault", provider: "groq" }),
+    });
+    expect(vaultMatch.status).toBe(200);
+
+    const vaultMismatch = await fetch(`${baseUrl}/api/llm/models`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({ mode: "byok_vault", provider: "openai" }),
+    });
+    expect(vaultMismatch.status).toBe(400);
+    expect((await vaultMismatch.json()).code).toBe("BYOK_PROVIDER_MISMATCH");
+
+    // Managed mode on /api/llm/models is strictly admin-only
+    await fetch(`${baseUrl}/api/admin/ai-config`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ managedApiKey: "AIzaManagedModelsKey123" }),
+    });
+    const nonAdminModels = await fetch(`${baseUrl}/api/llm/models`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({ mode: "managed" }),
+    });
+    expect(nonAdminModels.status).toBe(403);
+
+    const adminModels = await fetch(`${baseUrl}/api/llm/models`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ mode: "managed" }),
+    });
+    expect(adminModels.status).toBe(200);
+  });
+
+  it("routes all 9 provider families through POST /api/llm/chat with temperature", async () => {
+    const { baseUrl, calls } = await startMockModelsAndChatServer();
+
+    const cases: Array<{ provider: string; expectedUrlPart: string; baseUrl?: string }> = [
+      { provider: "gemini", expectedUrlPart: "generativelanguage.googleapis.com" },
+      { provider: "openai", expectedUrlPart: "api.openai.com/v1/chat/completions" },
+      { provider: "anthropic", expectedUrlPart: "api.anthropic.com/v1/messages" },
+      { provider: "openrouter", expectedUrlPart: "openrouter.ai/api/v1/chat/completions" },
+      { provider: "deepseek", expectedUrlPart: "api.deepseek.com/v1/chat/completions" },
+      { provider: "groq", expectedUrlPart: "api.groq.com/openai/v1/chat/completions" },
+      { provider: "mistral", expectedUrlPart: "api.mistral.ai/v1/chat/completions" },
+      { provider: "xai", expectedUrlPart: "api.x.ai/v1/chat/completions" },
+      {
+        provider: "custom",
+        expectedUrlPart: "custom.example.org/v1/chat/completions",
+        baseUrl: "https://custom.example.org/v1",
+      },
+    ];
+
+    for (const c of cases) {
+      const res = await fetch(`${baseUrl}/api/llm/chat`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-BYOK-Key": "test-key",
+        },
+        body: JSON.stringify({
+          mode: "byok_session",
+          provider: c.provider,
+          baseUrl: c.baseUrl,
+          temperature: 0.6,
+          systemPrompt: "Sys",
+          messages: [{ role: "user", content: "Ping" }],
+        }),
+      });
+      expect(res.status).toBe(200);
+      const lastCall = calls[calls.length - 1];
+      expect(lastCall.url).toContain(c.expectedUrlPart);
+      expect(lastCall.body).toContain("0.6");
+    }
+  });
+
+  it("caches live models only in memory and falls back gracefully on upstream errors", async () => {
+    const setItemSpy = vi.fn();
+    vi.stubGlobal("localStorage", {
+      getItem: () => null,
+      setItem: setItemSpy,
+      removeItem: () => {},
+    });
+
+    const memoryCache = new Map<string, LlmModelInfo[]>();
+
+    // 1. Failed fetch with empty cache falls back to provider default model
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ error: "Invalid API key" }), {
+          status: 401,
+          headers: { "Content-Type": "application/json" },
+        })
+      )
+    );
+
+    const fallbackResult = await fetchLiveModelsWithFallback(
+      { provider: "groq", mode: "byok_session", apiKey: "gsk_bad", authToken: "", deviceFingerprint: "" },
+      memoryCache
+    );
+    expect(fallbackResult.source).toBe("fallback");
+    expect(fallbackResult.models).toEqual([
+      {
+        id: LLM_PROVIDER_META.groq.defaultModel,
+        label: LLM_PROVIDER_META.groq.defaultModel,
+      },
+    ]);
+    expect(fallbackResult.error).toContain("Invalid API key");
+    expect(setItemSpy).not.toHaveBeenCalled();
+
+    // 2. Successful fetch returns live models and stores only in memoryCache
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            ok: true,
+            models: [{ id: "llama-3.3-70b-versatile", label: "Llama 3.3 70B", contextWindow: 131072 }],
+            fetchedAt: "2026-12-04T00:00:00.000Z",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+      )
+    );
+
+    const liveResult = await fetchLiveModelsWithFallback(
+      { provider: "groq", mode: "byok_session", apiKey: "gsk_ok", authToken: "", deviceFingerprint: "" },
+      memoryCache
+    );
+    expect(liveResult.source).toBe("live");
+    expect(liveResult.models).toHaveLength(1);
+    expect(memoryCache.get("groq:")).toHaveLength(1);
+    expect(setItemSpy).not.toHaveBeenCalled();
+
+    // 3. Subsequent network failure gracefully serves last in-memory cache
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("Network offline")));
+    const cachedResult = await fetchLiveModelsWithFallback(
+      { provider: "groq", mode: "byok_session", apiKey: "gsk_ok", authToken: "", deviceFingerprint: "" },
+      memoryCache
+    );
+    expect(cachedResult.source).toBe("cache");
+    expect(cachedResult.models[0].id).toBe("llama-3.3-70b-versatile");
+    expect(cachedResult.error).toContain("Network offline");
+    expect(setItemSpy).not.toHaveBeenCalled();
   });
 });

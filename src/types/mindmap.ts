@@ -118,7 +118,25 @@ export interface LayoutNodeInfo {
   rootId: string;
 }
 
-export type LlmProviderId = "openai" | "gemini" | "anthropic" | "custom";
+export type LlmProviderId =
+  | "gemini"
+  | "openai"
+  | "anthropic"
+  | "openrouter"
+  | "deepseek"
+  | "groq"
+  | "mistral"
+  | "xai"
+  | "custom";
+
+export type LlmProviderFamily = "gemini" | "anthropic" | "openai-compatible";
+
+export interface LlmModelInfo {
+  id: string;
+  label: string;
+  contextWindow?: number;
+  supportsVision?: boolean;
+}
 
 export type AiAccessMode = "managed" | "trial" | "byok_vault" | "byok_session";
 
@@ -131,6 +149,8 @@ export interface LlmConfig {
   baseUrl?: string;
   mode?: AiAccessMode;
   byokStorage?: ByokStorageMode;
+  temperature?: number;
+  systemPromptOverride?: string;
 }
 
 export interface ByokVaultInfo {
