@@ -117,4 +117,4 @@ Active proposals tracked in [docs/adr/](../adr/) and scheduled in the [Sprint Ro
 | **Internationalization** | Lazy JSON catalogs (`en`, `my`, `th`, `ja`, `zh-Hans`), `Intl.PluralRules`, Noto fonts | [ADR-0006](../adr/0006-i18n-strategy.md) | Sprint 6 |
 | **Donations Mode & Hosting Gate** | Pure voluntary donations on Vercel Hobby (\$0); Firebase Hosting + Cloud Run spike as scale trigger | [ADR-0009](../adr/0009-commercial-hosting-platform.md) | Sprint 7 |
 | **Binary Upload Offloading** | Optional scale trigger (> 5 GB Turso): offload images to GCS/B2/R2 | [ADR-0008](../adr/0008-uploads-object-storage.md) | Sprint 7 |
-| **Brand & Design Tokens** | Deep teal/sea-green accent system replacing vermilion | [ADR-0005](../adr/0005-brand-deep-teal-color-system.md) | Sprint 8 |
+| **Brand, Mascot & Design Tokens** | Lazy Bear mascot (audio/text AI mindmap maker), Google Flow SVG/PWA suite, & Deep Teal accent system replacing vermilion | [ADR-0005](../adr/0005-brand-deep-teal-color-system.md) | Sprint 8 |
