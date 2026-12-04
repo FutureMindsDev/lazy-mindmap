@@ -144,3 +144,31 @@ export function computeNodeKeyboardPanOffset(
   }
   return 0;
 }
+
+export interface SelectedNodeClickEditParams {
+  wasSoleSelected: boolean;
+  isEditing: boolean;
+  isCrossLinkMode: boolean;
+  hasModifierKey: boolean;
+  hitInteractiveControl: boolean;
+  moved: boolean;
+  cancelled: boolean;
+  longPressTriggered: boolean;
+}
+
+/**
+ * Returns true when clicking/tapping an already solely-selected node should enter
+ * inline edit mode (no drag, modifier, cancel, long-press, cross-link, or child control hit).
+ */
+export function shouldEnterEditOnSelectedClick(params: SelectedNodeClickEditParams): boolean {
+  return (
+    params.wasSoleSelected &&
+    !params.isEditing &&
+    !params.isCrossLinkMode &&
+    !params.hasModifierKey &&
+    !params.hitInteractiveControl &&
+    !params.moved &&
+    !params.cancelled &&
+    !params.longPressTriggered
+  );
+}

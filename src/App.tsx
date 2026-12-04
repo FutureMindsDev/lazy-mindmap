@@ -2618,8 +2618,10 @@ export function App() {
               colorMode={doc.colorMode || "colorful"}
               getZoomScale={getZoomScale}
               isSelected={selectedIds.includes(node.id)}
+              isSoleSelected={selectedIds.length === 1 && selectedIds[0] === node.id}
               isEditing={editingId === node.id}
               isCrossLinkSource={crossLinkSourceId === node.id}
+              isCrossLinkMode={Boolean(crossLinkSourceId)}
               isPrimaryRoot={node.id === doc.rootIds[0]}
               isDragging={inPreview}
               isSearchMatch={searchOpen && searchMatchIdSet.has(node.id)}

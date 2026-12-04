@@ -35,6 +35,7 @@ import {
   isTouchOrPenPointer,
   MAX_ZOOM_SCALE,
   MIN_ZOOM_SCALE,
+  shouldEnterEditOnSelectedClick,
   ZOOM_SENSITIVITY,
 } from "../utils/pointerGestures";
 import {
@@ -2026,5 +2027,33 @@ describe("Viewport Pan Clamping & Sub-Floating Overlay Lock", () => {
     // Already within bounds returns exact same reference
     const valid = { x: pushedTooHigh.x, y: pushedTooHigh.y, scale: 1 };
     expect(clampViewport(valid, layouts, cw, ch, lock)).toBe(valid);
+  });
+});
+
+describe("Selected Node Click-to-Edit Guard", () => {
+  const baseParams = {
+    wasSoleSelected: true,
+    isEditing: false,
+    isCrossLinkMode: false,
+    hasModifierKey: false,
+    hitInteractiveControl: false,
+    moved: false,
+    cancelled: false,
+    longPressTriggered: false,
+  };
+
+  it("enters edit mode when clicking a solely-selected node without dragging", () => {
+    expect(shouldEnterEditOnSelectedClick(baseParams)).toBe(true);
+  });
+
+  it("blocks edit mode on first click, drags, modifiers, child controls, cross-link mode, cancels, or long-press", () => {
+    expect(shouldEnterEditOnSelectedClick({ ...baseParams, wasSoleSelected: false })).toBe(false);
+    expect(shouldEnterEditOnSelectedClick({ ...baseParams, isEditing: true })).toBe(false);
+    expect(shouldEnterEditOnSelectedClick({ ...baseParams, isCrossLinkMode: true })).toBe(false);
+    expect(shouldEnterEditOnSelectedClick({ ...baseParams, hasModifierKey: true })).toBe(false);
+    expect(shouldEnterEditOnSelectedClick({ ...baseParams, hitInteractiveControl: true })).toBe(false);
+    expect(shouldEnterEditOnSelectedClick({ ...baseParams, moved: true })).toBe(false);
+    expect(shouldEnterEditOnSelectedClick({ ...baseParams, cancelled: true })).toBe(false);
+    expect(shouldEnterEditOnSelectedClick({ ...baseParams, longPressTriggered: true })).toBe(false);
   });
 });

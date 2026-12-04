@@ -24,6 +24,7 @@ import {
   isTouchOrPenPointer,
   LONG_PRESS_DURATION_MS,
   LONG_PRESS_MOVE_SLOP_PX,
+  shouldEnterEditOnSelectedClick,
 } from "../utils/pointerGestures";
 import { getContrastTextColor } from "../utils/themes";
 import { toggleCheckboxLine } from "../utils/treeOps";
@@ -35,8 +36,10 @@ interface MindMapNodeCardProps {
   colorMode?: ColorMode;
   getZoomScale: () => number;
   isSelected: boolean;
+  isSoleSelected?: boolean;
   isEditing: boolean;
   isCrossLinkSource: boolean;
+  isCrossLinkMode?: boolean;
   isPrimaryRoot?: boolean;
   isDragging?: boolean;
   isSearchMatch?: boolean;
@@ -233,8 +236,10 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
   colorMode = "colorful",
   getZoomScale,
   isSelected,
+  isSoleSelected = false,
   isEditing,
   isCrossLinkSource,
+  isCrossLinkMode = false,
   isPrimaryRoot,
   isDragging = false,
   isSearchMatch = false,
@@ -266,18 +271,21 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const lastTouchTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
   const cancelLongPressRef = useRef<(() => void) | null>(null);
+  const cancelClickEditRef = useRef<(() => void) | null>(null);
   const [draft, setDraft] = useState(node.text);
   const [isDropTarget, setIsDropTarget] = useState(false);
 
   useEffect(() => {
     return () => {
       cancelLongPressRef.current?.();
+      cancelClickEditRef.current?.();
     };
   }, []);
 
   useEffect(() => {
     if (isEditing) {
       cancelLongPressRef.current?.();
+      cancelClickEditRef.current?.();
       setDraft(node.text);
       requestAnimationFrame(() => {
         const ta = textareaRef.current;
@@ -689,7 +697,9 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
         e.stopPropagation();
         if (e.button !== 0) return;
 
-        onSelect(node.id, e.shiftKey || e.metaKey || e.ctrlKey);
+        const additive = e.shiftKey || e.metaKey || e.ctrlKey;
+        const wasSoleSelected = Boolean(isSoleSelected);
+        onSelect(node.id, additive);
         const targetEl = e.target as HTMLElement | null;
         const hitControl = Boolean(
           targetEl?.closest(
@@ -697,6 +707,7 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
           )
         );
         if (hitControl) return;
+        const hitImage = Boolean(targetEl?.closest("img"));
 
         if (isTouchOrPenPointer(e.pointerType)) {
           cancelLongPressRef.current?.();
@@ -749,7 +760,21 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
           const onUp = (ev: PointerEvent) => {
             if (ev.pointerId !== pointerId) return;
             cleanupTouch();
-            if (!moved && !longPressTriggered) {
+            if (
+              shouldEnterEditOnSelectedClick({
+                wasSoleSelected,
+                isEditing,
+                isCrossLinkMode: Boolean(isCrossLinkMode),
+                hasModifierKey: additive,
+                hitInteractiveControl: hitControl || hitImage,
+                moved,
+                cancelled: false,
+                longPressTriggered,
+              })
+            ) {
+              lastTouchTapRef.current = null;
+              onStartEdit(node.id);
+            } else if (!moved && !longPressTriggered && !hitImage) {
               const now = Date.now();
               const prevTap = lastTouchTapRef.current;
               if (
@@ -777,9 +802,78 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
           window.addEventListener("pointermove", onMove);
           window.addEventListener("pointerup", onUp);
           window.addEventListener("pointercancel", onCancel);
+        } else if (wasSoleSelected && !isCrossLinkMode && !additive && !hitImage) {
+          cancelClickEditRef.current?.();
+          const pointerId = e.pointerId;
+          const startPos = { x: e.clientX, y: e.clientY };
+          const slopPx = isRoot ? 4 : LONG_PRESS_MOVE_SLOP_PX;
+          let moved = false;
+          let cancelled = false;
+
+          const cleanupMouseEdit = () => {
+            if (cancelClickEditRef.current === cancelMouseEdit) {
+              cancelClickEditRef.current = null;
+            }
+            window.removeEventListener("pointermove", onMove);
+            window.removeEventListener("pointerup", onUp);
+            window.removeEventListener("pointercancel", onCancel);
+            window.removeEventListener("blur", onCancel);
+            window.removeEventListener("keydown", onKeyDown, true);
+          };
+
+          const cancelMouseEdit = () => {
+            cancelled = true;
+            cleanupMouseEdit();
+          };
+          cancelClickEditRef.current = cancelMouseEdit;
+
+          const onKeyDown = (kev: globalThis.KeyboardEvent) => {
+            if (kev.key === "Escape") {
+              cancelled = true;
+              cleanupMouseEdit();
+            }
+          };
+
+          const onMove = (ev: PointerEvent) => {
+            if (ev.pointerId !== pointerId) return;
+            if (hasExceededSlop(startPos, { x: ev.clientX, y: ev.clientY }, slopPx)) {
+              moved = true;
+              cleanupMouseEdit();
+            }
+          };
+
+          const onUp = (ev: PointerEvent) => {
+            if (ev.pointerId !== pointerId) return;
+            cleanupMouseEdit();
+            if (
+              shouldEnterEditOnSelectedClick({
+                wasSoleSelected,
+                isEditing,
+                isCrossLinkMode: Boolean(isCrossLinkMode),
+                hasModifierKey: additive,
+                hitInteractiveControl: hitControl || hitImage,
+                moved,
+                cancelled,
+                longPressTriggered: false,
+              })
+            ) {
+              onStartEdit(node.id);
+            }
+          };
+
+          const onCancel = (ev?: Event) => {
+            if (ev && "pointerId" in ev && (ev as PointerEvent).pointerId !== pointerId) return;
+            cancelMouseEdit();
+          };
+
+          window.addEventListener("pointermove", onMove);
+          window.addEventListener("pointerup", onUp);
+          window.addEventListener("pointercancel", onCancel);
+          window.addEventListener("blur", onCancel);
+          window.addEventListener("keydown", onKeyDown, true);
         }
 
-        if (!e.shiftKey && !e.metaKey && !e.ctrlKey && onDragNodeStart) {
+        if (!additive && onDragNodeStart) {
           onDragNodeStart(node.id, e);
         }
       }}
