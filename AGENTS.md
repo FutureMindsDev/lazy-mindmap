@@ -114,7 +114,8 @@ Defined in `src/types/mindmap.ts` (`"contrast" | "colorful" | "custom"`):
 | `src/components/NodeSideDrawer.tsx` | `A` shortcut side inspector for extended notes and file attachments |
 | `src/components/SearchResultsPanel.tsx` | Paginated (3 per page) side search results panel with full node text & breadcrumbs |
 | `src/utils/searchUtils.ts` | Pure DFS search matching, pagination, index cycling, and highlight splitting |
-| `src/components/LlmAssistantDrawer.tsx` | Bottom-right circular FAB + sliding AI chatbox with Managed/BYOK mode tabs, Encrypted Vault/RAM selector, and file uploads |
+| `src/components/LlmAssistantDrawer.tsx` | Bottom-right circular FAB + sliding AI chatbox orchestrator with live model fetch, draft/history sync, and quota hook |
+| `src/components/ai/*` | Focused AI drawer subcomponents (`AiChatView`, `AiSettingsPanel`, `AiModelCombobox`, `AiHistoryView`, `formatters`) |
 | `src/components/AuthModal.tsx` | Email/Google sign-in/sign-up/reset (with required legal consent checkbox) & verified account profile modal |
 | `src/components/DonateModal.tsx` | Static voluntary KBZPay QR support modal (zero unlocked features/quotas or payment forms) |
 | `src/components/LegalModals.tsx` | Accessible Terms & Conditions and Privacy Policy `<dialog>` modals (incl. 90-day inactivity retention) |
@@ -131,7 +132,8 @@ Defined in `src/types/mindmap.ts` (`"contrast" | "colorful" | "custom"`):
 | `src/utils/storage.ts` | Dual persistence (user-scoped `IndexedDB`/`localStorage` + `/api/maps` & `/api/uploads`) |
 | `src/utils/themes.ts` | Theme palettes, color swatches, font presets, contrast foreground helper |
 | `src/utils/exporters.ts` | Export/import for JSON, Markdown, MindMup `.mup`, FreeMind `.mm`, SVG, PNG |
-| `server/api.mjs` | Backend REST middleware for maps, uploads, auth, BYOK vault, trials, LLM proxy, and admin APIs |
+| `server/api.mjs` | Backend REST middleware for maps, uploads, auth, BYOK vault, trials, LLM chat/models proxy, and admin APIs |
+| `server/llmProviders.mjs` | 9-provider LLM registry, SSRF-checked base URL resolver, family chat adapters (`gemini`, `anthropic`, `openai-compatible`), and live `/models` normalization |
 | `server/db.mjs` | Unified DB router (`MONGODB_URI` → MongoDB Atlas, Firebase Admin → Firestore, else local `data/db/`) |
 | `server/mongoDb.mjs` | MongoDB Atlas adapter (users, maps, BYOK vault, trials, `uploads` binary storage, pagination) |
 | `server/auth.mjs` | Firebase ID token verification, proxy IP/geo extraction, and signed `HttpOnly` device cookie checks |
