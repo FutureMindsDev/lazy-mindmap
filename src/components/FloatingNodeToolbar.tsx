@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useToolbarFocusGroup } from "../hooks/useToolbarFocusGroup";
 import {
   AlignCenter,
@@ -8,8 +8,10 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  Baseline,
   Bold,
   CheckSquare,
+  Code,
   CopyPlus,
   CornerDownRight,
   Eye,
@@ -20,14 +22,17 @@ import {
   ImagePlus,
   Italic,
   Maximize2,
+  MessageSquareText,
+  MoreHorizontal,
   Paperclip,
   Pipette,
   RotateCcw,
   Shapes,
   Smile,
+  Sparkles,
   Spline,
+  Strikethrough,
   Trash2,
-  Type,
   Unlink,
   X,
 } from "lucide-react";
@@ -41,7 +46,7 @@ import type {
 } from "../types/mindmap";
 import { FONT_SIZE_PRESETS, getContrastTextColor, NODE_PALETTE_SWATCHES } from "../utils/themes";
 
-type ActivePanel = "color" | "edge-color" | "font" | "shape" | "photo" | "tasks" | null;
+type ActivePanel = "color" | "edge-color" | "shape" | "text" | "photo" | "tasks" | "more" | null;
 
 interface FloatingNodeToolbarProps {
   selectedNodes: MindMapNode[];
@@ -80,7 +85,8 @@ interface FloatingNodeToolbarProps {
   onUpdatePhotoProps: (patch: Partial<NodeImage>) => void;
   onOpenPhotoLightbox: (img: NodeImage) => void;
   onRemovePhotos: () => void;
-  onOpenDrawer: () => void;
+  onOpenLlmChat: () => void;
+  onOpenDrawer: (section?: "notes" | "attachments") => void;
   onToggleStickers: () => void;
   isCrossLinkMode?: boolean;
   onToggleCrossLink: () => void;
@@ -117,6 +123,7 @@ export function FloatingNodeToolbar({
   onUpdatePhotoProps,
   onOpenPhotoLightbox,
   onRemovePhotos,
+  onOpenLlmChat,
   onOpenDrawer,
   onToggleStickers,
   isCrossLinkMode = false,
@@ -129,6 +136,8 @@ export function FloatingNodeToolbar({
   const [panel, setPanel] = useState<ActivePanel>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
+  const moreBtnRef = useRef<HTMLButtonElement>(null);
+  const moreMenuRef = useRef<HTMLDivElement>(null);
   useToolbarFocusGroup(toolbarRef);
 
   const primary = selectedNodes[0];
@@ -152,10 +161,14 @@ export function FloatingNodeToolbar({
   const pickerEdgeValue = /^#[0-9a-f]{6}$/i.test(currentEdge) ? currentEdge : "#2563eb";
   const currentFont = primary?.style?.fontSize ?? (primary?.parentId === null ? 16 : 14);
   const currentShape = primary?.style?.shape || "rounded";
+  const currentAlign: NodeAlign = primary?.style?.align || "left";
 
   const nodesWithImages = selectedNodes.filter((n) => n.images && n.images.length > 0);
   const totalPhotos = nodesWithImages.reduce((acc, n) => acc + (n.images?.length || 0), 0);
   const firstPhoto = nodesWithImages[0]?.images?.[0];
+  const totalAttachments = selectedNodes.reduce((acc, n) => acc + (n.attachments?.length || 0), 0);
+  const hasNotes = selectedNodes.some((n) => Boolean(n.notes && n.notes.trim().length > 0));
+  const canCrossLink = selectedNodes.length <= 2;
 
   const [captionDraft, setCaptionDraft] = useState(firstPhoto?.caption || "");
   useEffect(() => {
@@ -171,7 +184,13 @@ export function FloatingNodeToolbar({
       }
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setPanel(null);
+      if (e.key === "Escape") {
+        const wasMore = panel === "more";
+        setPanel(null);
+        if (wasMore) {
+          moreBtnRef.current?.focus();
+        }
+      }
     };
     window.addEventListener("pointerdown", onDown, true);
     window.addEventListener("keydown", onKey);
@@ -189,7 +208,7 @@ export function FloatingNodeToolbar({
   if (!isMulti && anchorLayout) {
     const screenCenterX = viewport.x + (anchorLayout.x + anchorLayout.width / 2) * viewport.scale;
     const screenTopY = viewport.y + anchorLayout.y * viewport.scale;
-    leftPx = Math.min(Math.max(240, screenCenterX), Math.max(240, containerRect.width - 240));
+    leftPx = Math.min(Math.max(220, screenCenterX), Math.max(220, containerRect.width - 220));
     topPx = Math.max(60, Math.min(containerRect.height - 96, screenTopY - 56));
     if (screenTopY < 110) {
       topPx = Math.min(
@@ -200,6 +219,50 @@ export function FloatingNodeToolbar({
   }
 
   const togglePanel = (target: ActivePanel) => setPanel((p) => (p === target ? null : target));
+
+  const getMoreMenuItems = () => {
+    if (!moreMenuRef.current) return [];
+    return Array.from(moreMenuRef.current.querySelectorAll<HTMLButtonElement>("button")).filter(
+      (btn) => !btn.disabled && btn.getAttribute("aria-disabled") !== "true"
+    );
+  };
+
+  const handleMoreTriggerKeyDown = (e: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (panel !== "more") setPanel("more");
+      requestAnimationFrame(() => {
+        const items = getMoreMenuItems();
+        items[0]?.focus();
+      });
+    }
+  };
+
+  const handleMoreMenuKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "Tab") {
+      setPanel(null);
+      return;
+    }
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      setPanel(null);
+      moreBtnRef.current?.focus();
+      return;
+    }
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+    const items = getMoreMenuItems();
+    if (items.length === 0) return;
+    e.preventDefault();
+    const current = items.indexOf(document.activeElement as HTMLButtonElement);
+    let nextIdx = 0;
+    if (e.key === "Home") nextIdx = 0;
+    else if (e.key === "End") nextIdx = items.length - 1;
+    else if (e.key === "ArrowDown") nextIdx = current < 0 ? 0 : (current + 1) % items.length;
+    else if (e.key === "ArrowUp")
+      nextIdx = current < 0 ? items.length - 1 : (current - 1 + items.length) % items.length;
+    items[nextIdx]?.focus();
+  };
 
   return (
     <div
@@ -233,97 +296,30 @@ export function FloatingNodeToolbar({
       <div
         ref={toolbarRef}
         role="toolbar"
-        aria-label="Selected node styling and photo actions"
+        aria-label="Selected node styling and actions"
         className="mf-context-toolbar"
         {...({ focusgroup: "toolbar wrap" } as Record<string, string>)}
       >
-        {/* Node Creation */}
-        {!isMulti && (
-          <>
-            <div role="group" aria-label="Create nodes" className="mf-toolbar-group">
-              <button
-                type="button"
-                className="mf-ctx-btn"
-                aria-label="Add child node (Tab)"
-                title="Add child node (Tab)"
-                onClick={onAddChild}
-              >
-                <GitBranchPlus size={14} aria-hidden="true" />
-                <span className="mf-ctx-label">Child</span>
-              </button>
-              <button
-                type="button"
-                className="mf-ctx-btn"
-                aria-label="Add sibling node (Enter)"
-                title="Add sibling node (Enter)"
-                onClick={onAddSibling}
-              >
-                <CornerDownRight size={14} aria-hidden="true" />
-                <span className="mf-ctx-label">Sibling</span>
-              </button>
-              <button
-                type="button"
-                className="mf-ctx-btn"
-                aria-label="Insert parent node (Shift+Tab)"
-                title="Insert parent node (Shift+Tab)"
-                onClick={onInsertParent}
-              >
-                <GitFork size={14} aria-hidden="true" />
-              </button>
-            </div>
-            {primary.parentId !== null && moveCapabilities && (
-              <>
-                <span role="separator" aria-orientation="vertical" className="mf-ctx-sep" />
-                <div role="group" aria-label="Move node position" className="mf-toolbar-group">
-                  <button
-                    type="button"
-                    className="mf-ctx-btn"
-                    aria-label="Move node up among siblings (Ctrl+Up)"
-                    title="Move node up (Ctrl+Up)"
-                    aria-disabled={!moveCapabilities.canMoveUp ? "true" : undefined}
-                    onClick={() => moveCapabilities.canMoveUp && onMoveNode("up")}
-                  >
-                    <ArrowUp size={14} aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    className="mf-ctx-btn"
-                    aria-label="Move node down among siblings (Ctrl+Down)"
-                    title="Move node down (Ctrl+Down)"
-                    aria-disabled={!moveCapabilities.canMoveDown ? "true" : undefined}
-                    onClick={() => moveCapabilities.canMoveDown && onMoveNode("down")}
-                  >
-                    <ArrowDown size={14} aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    className="mf-ctx-btn"
-                    aria-label="Move node left of parent (Ctrl+Left)"
-                    title="Move left (Ctrl+Left)"
-                    aria-disabled={!moveCapabilities.canMoveLeft ? "true" : undefined}
-                    onClick={() => moveCapabilities.canMoveLeft && onMoveNode("left")}
-                  >
-                    <ArrowLeft size={14} aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    className="mf-ctx-btn"
-                    aria-label="Move node right of parent (Ctrl+Right)"
-                    title="Move right (Ctrl+Right)"
-                    aria-disabled={!moveCapabilities.canMoveRight ? "true" : undefined}
-                    onClick={() => moveCapabilities.canMoveRight && onMoveNode("right")}
-                  >
-                    <ArrowRight size={14} aria-hidden="true" />
-                  </button>
-                </div>
-              </>
-            )}
-            <span role="separator" aria-orientation="vertical" className="mf-ctx-sep" />
-          </>
-        )}
+        {/* Section 1: AI Assistant */}
+        <div role="group" aria-label="AI assistant" className="mf-toolbar-group">
+          <button
+            type="button"
+            className="mf-ctx-btn mf-ctx-btn-ai"
+            aria-label="Open AI Assistant for selected node (Ctrl+Shift+V)"
+            title="AI Assistant (Ctrl+Shift+V)"
+            onClick={() => {
+              setPanel(null);
+              onOpenLlmChat();
+            }}
+          >
+            <Sparkles size={16} aria-hidden="true" />
+          </button>
+        </div>
 
-        {/* Color & Node+Edge Color */}
-        <div role="group" aria-label="Colors" className="mf-toolbar-group">
+        <span role="separator" aria-orientation="vertical" className="mf-ctx-sep" />
+
+        {/* Section 2: Style & Typography */}
+        <div role="group" aria-label="Style and typography" className="mf-toolbar-group">
           <button
             type="button"
             className="mf-ctx-btn"
@@ -351,47 +347,6 @@ export function FloatingNodeToolbar({
               aria-hidden="true"
             />
           </button>
-        </div>
-
-        <span role="separator" aria-orientation="vertical" className="mf-ctx-sep" />
-
-        {/* Typography & Font Size */}
-        <div role="group" aria-label="Typography" className="mf-toolbar-group">
-          <button
-            type="button"
-            className="mf-ctx-btn"
-            aria-label="Font size and text formatting"
-            aria-expanded={panel === "font"}
-            title="Font size & text formatting"
-            onClick={() => togglePanel("font")}
-          >
-            <Type size={15} aria-hidden="true" />
-            <span className="mf-ctx-label">{currentFont}px</span>
-          </button>
-          <button
-            type="button"
-            className="mf-ctx-btn"
-            aria-label="Bold"
-            title="Toggle Bold (**text**)"
-            onClick={() => onToggleFormatting("**")}
-          >
-            <Bold size={14} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className="mf-ctx-btn"
-            aria-label="Italic"
-            title="Toggle Italic (*text*)"
-            onClick={() => onToggleFormatting("*")}
-          >
-            <Italic size={14} aria-hidden="true" />
-          </button>
-        </div>
-
-        <span role="separator" aria-orientation="vertical" className="mf-ctx-sep" />
-
-        {/* Shape, Size & Alignment */}
-        <div role="group" aria-label="Shape, size and alignment" className="mf-toolbar-group">
           <button
             type="button"
             className="mf-ctx-btn"
@@ -400,42 +355,24 @@ export function FloatingNodeToolbar({
             title="Node shape & resize presets"
             onClick={() => togglePanel("shape")}
           >
-            <Shapes size={15} aria-hidden="true" />
-            <span className="mf-ctx-label">{currentShape}</span>
+            <Shapes size={16} aria-hidden="true" />
           </button>
           <button
             type="button"
             className="mf-ctx-btn"
-            aria-label="Align left"
-            title="Align Left (Shift+Ctrl+L)"
-            onClick={() => onSetAlign("left")}
+            aria-label="Typography, formatting and alignment"
+            aria-expanded={panel === "text"}
+            title="Typography, formatting & alignment"
+            onClick={() => togglePanel("text")}
           >
-            <AlignLeft size={14} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className="mf-ctx-btn"
-            aria-label="Align center"
-            title="Align Center (Shift+Ctrl+E)"
-            onClick={() => onSetAlign("center")}
-          >
-            <AlignCenter size={14} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className="mf-ctx-btn"
-            aria-label="Align right"
-            title="Align Right (Shift+Ctrl+R)"
-            onClick={() => onSetAlign("right")}
-          >
-            <AlignRight size={14} aria-hidden="true" />
+            <Baseline size={16} aria-hidden="true" />
           </button>
         </div>
 
         <span role="separator" aria-orientation="vertical" className="mf-ctx-sep" />
 
-        {/* Photo Actions, Tasks, Notes & Node Actions */}
-        <div role="group" aria-label="Photos, tasks and actions" className="mf-toolbar-group">
+        {/* Section 3: Media, Attachments, Tasks & Connections */}
+        <div role="group" aria-label="Media, tasks and connections" className="mf-toolbar-group">
           <button
             type="button"
             className="mf-ctx-btn"
@@ -444,8 +381,21 @@ export function FloatingNodeToolbar({
             title="Photo upload, resize, placement & actions"
             onClick={() => togglePanel("photo")}
           >
-            <ImagePlus size={15} aria-hidden="true" />
+            <ImagePlus size={16} aria-hidden="true" />
             {totalPhotos > 0 && <span className="mf-ctx-badge">{totalPhotos}</span>}
+          </button>
+          <button
+            type="button"
+            className="mf-ctx-btn"
+            aria-label="File attachments and inspector (A)"
+            title="Attachments (A)"
+            onClick={() => {
+              setPanel(null);
+              onOpenDrawer("attachments");
+            }}
+          >
+            <Paperclip size={16} aria-hidden="true" />
+            {totalAttachments > 0 && <span className="mf-ctx-badge">{totalAttachments}</span>}
           </button>
           <button
             type="button"
@@ -455,109 +405,66 @@ export function FloatingNodeToolbar({
             title="Checklist & task actions"
             onClick={() => togglePanel("tasks")}
           >
-            <CheckSquare size={15} aria-hidden="true" />
+            <CheckSquare size={16} aria-hidden="true" />
           </button>
-          <button
-            type="button"
-            className="mf-ctx-btn"
-            aria-label="Notes and attachments (A)"
-            title="Notes & Attachments (A)"
-            onClick={onOpenDrawer}
-          >
-            <Paperclip size={14} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className="mf-ctx-btn"
-            aria-label="Stickers (Shift+S)"
-            title="Add stickers (Shift+S)"
-            onClick={onToggleStickers}
-          >
-            <Smile size={14} aria-hidden="true" />
-          </button>
-          {selectedNodes.length <= 2 && (
-            <button
-              type="button"
-              className="mf-ctx-btn"
-              aria-label={
-                selectedNodes.length === 2
-                  ? "Connect selected nodes with cross-link (Alt+X)"
-                  : isCrossLinkMode
-                  ? "Cancel cross-link mode (Esc)"
-                  : "Draw cross-link (Alt+X)"
-              }
-              aria-pressed={selectedNodes.length === 1 ? isCrossLinkMode : undefined}
-              title={
-                selectedNodes.length === 2
-                  ? "Connect these 2 nodes with cross-link (Alt+X)"
-                  : isCrossLinkMode
-                  ? "Cancel cross-link mode (Esc)"
-                  : "Draw cross-link arrow (Alt+X)"
-              }
-              onClick={onToggleCrossLink}
-            >
-              <Spline size={14} aria-hidden="true" />
-              <span className="mf-ctx-label">Link</span>
-            </button>
-          )}
           <button
             type="button"
             className="mf-ctx-btn"
             aria-label={
-              canDetach
-                ? isMulti
-                  ? "Detach selected nodes into independent roots (D)"
-                  : "Detach node into independent root (D)"
-                : "Already an independent root node"
+              !canCrossLink
+                ? "Select 1 or 2 nodes to draw a cross-link"
+                : selectedNodes.length === 2
+                ? "Connect selected nodes with cross-link (Alt+X)"
+                : isCrossLinkMode
+                ? "Cancel cross-link mode (Esc)"
+                : "Draw cross-link (Alt+X)"
             }
-            aria-disabled={!canDetach ? "true" : undefined}
+            aria-pressed={selectedNodes.length === 1 ? isCrossLinkMode : undefined}
+            aria-disabled={!canCrossLink ? "true" : undefined}
             title={
-              canDetach
-                ? isMulti
-                  ? "Detach selected nodes into floating roots (D)"
-                  : "Detach node from parent into floating root (D)"
-                : "Already a root node"
+              !canCrossLink
+                ? "Select 1 or 2 nodes to connect"
+                : selectedNodes.length === 2
+                ? "Connect these 2 nodes with cross-link (Alt+X)"
+                : isCrossLinkMode
+                ? "Cancel cross-link mode (Esc)"
+                : "Draw cross-link arrow (Alt+X)"
             }
-            onClick={() => canDetach && onDetachNodes()}
+            onClick={() => canCrossLink && onToggleCrossLink()}
           >
-            <Unlink size={14} aria-hidden="true" />
-            <span className="mf-ctx-label">Detach</span>
+            <Spline size={16} aria-hidden="true" />
           </button>
+        </div>
+
+        <span role="separator" aria-orientation="vertical" className="mf-ctx-sep" />
+
+        {/* Section 4: Notes & More Actions */}
+        <div role="group" aria-label="Notes and more actions" className="mf-toolbar-group">
           <button
             type="button"
             className="mf-ctx-btn"
-            aria-label="Fold selected branches"
-            title="Collapse selected branches"
-            onClick={() => onBatchCollapse(true)}
+            aria-label={hasNotes ? "Extended notes (has notes) (A)" : "Extended notes (A)"}
+            title="Extended Notes (A)"
+            onClick={() => {
+              setPanel(null);
+              onOpenDrawer("notes");
+            }}
           >
-            <FolderMinus size={14} aria-hidden="true" />
+            <MessageSquareText size={16} aria-hidden="true" />
+            {hasNotes && <span className="mf-ctx-dot" aria-hidden="true" />}
           </button>
           <button
+            ref={moreBtnRef}
             type="button"
             className="mf-ctx-btn"
-            aria-label="Unfold selected branches"
-            title="Expand selected branches"
-            onClick={() => onBatchCollapse(false)}
+            aria-label="More node actions"
+            aria-haspopup="menu"
+            aria-expanded={panel === "more"}
+            title="More actions"
+            onClick={() => togglePanel("more")}
+            onKeyDown={handleMoreTriggerKeyDown}
           >
-            <FolderPlus size={14} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className="mf-ctx-btn"
-            aria-label="Duplicate selected node(s)"
-            title="Duplicate selected node(s)"
-            onClick={onDuplicateNodes}
-          >
-            <CopyPlus size={14} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className="mf-ctx-btn mf-ctx-danger"
-            aria-label="Delete selected node(s)"
-            title="Delete selected node(s) (Backspace)"
-            onClick={onDeleteNodes}
-          >
-            <Trash2 size={14} aria-hidden="true" />
+            <MoreHorizontal size={16} aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -672,9 +579,73 @@ export function FloatingNodeToolbar({
         </div>
       )}
 
-      {panel === "font" && (
-        <div className="mf-ctx-popover">
-          <div className="mf-ctx-popover-title">Font Size</div>
+      {panel === "text" && (
+        <div className="mf-ctx-popover" style={{ minWidth: 300 }}>
+          <div className="mf-ctx-popover-title">Typography &amp; Alignment</div>
+
+          <div className="mf-ctx-popover-sub">Formatting</div>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
+            <button
+              type="button"
+              className="mf-chip-btn"
+              title="Toggle Bold (**text**)"
+              onClick={() => onToggleFormatting("**")}
+            >
+              <Bold size={13} aria-hidden="true" /> Bold
+            </button>
+            <button
+              type="button"
+              className="mf-chip-btn"
+              title="Toggle Italic (*text*)"
+              onClick={() => onToggleFormatting("*")}
+            >
+              <Italic size={13} aria-hidden="true" /> Italic
+            </button>
+            <button
+              type="button"
+              className="mf-chip-btn"
+              title="Toggle Strikethrough (~~text~~)"
+              onClick={() => onToggleFormatting("~~")}
+            >
+              <Strikethrough size={13} aria-hidden="true" /> Strike
+            </button>
+            <button
+              type="button"
+              className="mf-chip-btn"
+              title="Toggle Inline Code (`text`)"
+              onClick={() => onToggleFormatting("`")}
+            >
+              <Code size={13} aria-hidden="true" /> Code
+            </button>
+          </div>
+
+          <div className="mf-ctx-popover-sub">Alignment</div>
+          <div
+            role="group"
+            aria-label="Text alignment"
+            style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}
+          >
+            {(
+              [
+                { id: "left", label: "Left", shortcut: "Shift+Ctrl+L", Icon: AlignLeft },
+                { id: "center", label: "Center", shortcut: "Shift+Ctrl+E", Icon: AlignCenter },
+                { id: "right", label: "Right", shortcut: "Shift+Ctrl+R", Icon: AlignRight },
+              ] as const
+            ).map(({ id, label, shortcut, Icon }) => (
+              <button
+                key={id}
+                type="button"
+                className={`mf-chip-btn ${currentAlign === id ? "is-active" : ""}`}
+                aria-pressed={currentAlign === id}
+                title={`Align ${label} (${shortcut})`}
+                onClick={() => onSetAlign(id)}
+              >
+                <Icon size={13} aria-hidden="true" /> {label}
+              </button>
+            ))}
+          </div>
+
+          <div className="mf-ctx-popover-sub">Font Size ({currentFont}px)</div>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
             {FONT_SIZE_PRESETS.map((preset) => (
               <button
@@ -694,6 +665,209 @@ export function FloatingNodeToolbar({
             </button>
             <button type="button" className="mf-chip-btn" onClick={() => onSetFontSize("reset")}>
               Reset
+            </button>
+          </div>
+        </div>
+      )}
+
+      {panel === "more" && (
+        <div
+          ref={moreMenuRef}
+          role="menu"
+          aria-label="More node actions"
+          className="mf-ctx-popover mf-ctx-more-popover"
+          onKeyDown={handleMoreMenuKeyDown}
+        >
+          {!isMulti && (
+            <>
+              <div className="mf-ctx-popover-sub">Create</div>
+              <div className="mf-ctx-menu-list">
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="mf-ctx-menu-item"
+                  onClick={() => {
+                    setPanel(null);
+                    onAddChild();
+                  }}
+                >
+                  <GitBranchPlus size={14} aria-hidden="true" />
+                  <span>Add Child</span>
+                  <span className="mf-ctx-menu-hint" aria-hidden="true">
+                    Tab
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="mf-ctx-menu-item"
+                  onClick={() => {
+                    setPanel(null);
+                    onAddSibling();
+                  }}
+                >
+                  <CornerDownRight size={14} aria-hidden="true" />
+                  <span>Add Sibling</span>
+                  <span className="mf-ctx-menu-hint" aria-hidden="true">
+                    Enter
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="mf-ctx-menu-item"
+                  onClick={() => {
+                    setPanel(null);
+                    onInsertParent();
+                  }}
+                >
+                  <GitFork size={14} aria-hidden="true" />
+                  <span>Insert Parent</span>
+                  <span className="mf-ctx-menu-hint" aria-hidden="true">
+                    Shift+Tab
+                  </span>
+                </button>
+              </div>
+              <hr className="mf-ctx-menu-sep" />
+            </>
+          )}
+
+          {!isMulti && primary.parentId !== null && moveCapabilities && (
+            <>
+              <div className="mf-ctx-popover-sub">Move Node</div>
+              <div className="mf-ctx-move-grid">
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="mf-chip-btn"
+                  aria-label="Move node up among siblings (Ctrl+Up)"
+                  title="Move up (Ctrl+Up)"
+                  aria-disabled={!moveCapabilities.canMoveUp ? "true" : undefined}
+                  onClick={() => moveCapabilities.canMoveUp && onMoveNode("up")}
+                >
+                  <ArrowUp size={13} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="mf-chip-btn"
+                  aria-label="Move node down among siblings (Ctrl+Down)"
+                  title="Move down (Ctrl+Down)"
+                  aria-disabled={!moveCapabilities.canMoveDown ? "true" : undefined}
+                  onClick={() => moveCapabilities.canMoveDown && onMoveNode("down")}
+                >
+                  <ArrowDown size={13} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="mf-chip-btn"
+                  aria-label="Move node left of parent (Ctrl+Left)"
+                  title="Move left (Ctrl+Left)"
+                  aria-disabled={!moveCapabilities.canMoveLeft ? "true" : undefined}
+                  onClick={() => moveCapabilities.canMoveLeft && onMoveNode("left")}
+                >
+                  <ArrowLeft size={13} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="mf-chip-btn"
+                  aria-label="Move node right of parent (Ctrl+Right)"
+                  title="Move right (Ctrl+Right)"
+                  aria-disabled={!moveCapabilities.canMoveRight ? "true" : undefined}
+                  onClick={() => moveCapabilities.canMoveRight && onMoveNode("right")}
+                >
+                  <ArrowRight size={13} aria-hidden="true" />
+                </button>
+              </div>
+              <hr className="mf-ctx-menu-sep" />
+            </>
+          )}
+
+          <div className="mf-ctx-popover-sub">Node Actions</div>
+          <div className="mf-ctx-menu-list">
+            <button
+              type="button"
+              role="menuitem"
+              className="mf-ctx-menu-item"
+              onClick={() => {
+                setPanel(null);
+                onToggleStickers();
+              }}
+            >
+              <Smile size={14} aria-hidden="true" />
+              <span>Stickers</span>
+              <span className="mf-ctx-menu-hint" aria-hidden="true">
+                Shift+S
+              </span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="mf-ctx-menu-item"
+              aria-disabled={!canDetach ? "true" : undefined}
+              onClick={() => {
+                if (!canDetach) return;
+                setPanel(null);
+                onDetachNodes();
+              }}
+            >
+              <Unlink size={14} aria-hidden="true" />
+              <span>Detach to Root</span>
+              <span className="mf-ctx-menu-hint" aria-hidden="true">
+                D
+              </span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="mf-ctx-menu-item"
+              onClick={() => onBatchCollapse(true)}
+            >
+              <FolderMinus size={14} aria-hidden="true" />
+              <span>Fold Branch</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="mf-ctx-menu-item"
+              onClick={() => onBatchCollapse(false)}
+            >
+              <FolderPlus size={14} aria-hidden="true" />
+              <span>Unfold Branch</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="mf-ctx-menu-item"
+              onClick={() => {
+                setPanel(null);
+                onDuplicateNodes();
+              }}
+            >
+              <CopyPlus size={14} aria-hidden="true" />
+              <span>Duplicate</span>
+            </button>
+          </div>
+
+          <hr className="mf-ctx-menu-sep" />
+
+          <div className="mf-ctx-menu-list">
+            <button
+              type="button"
+              role="menuitem"
+              className="mf-ctx-menu-item mf-ctx-menu-item-danger"
+              onClick={() => {
+                setPanel(null);
+                onDeleteNodes();
+              }}
+            >
+              <Trash2 size={14} aria-hidden="true" />
+              <span>Delete</span>
+              <span className="mf-ctx-menu-hint" aria-hidden="true">
+                Backspace
+              </span>
             </button>
           </div>
         </div>
