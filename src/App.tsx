@@ -59,12 +59,14 @@ import {
   buildConnectorPath,
   buildCrossLinkPath,
   clampCrossLinkLabel,
+  clampViewport,
   computeFitViewport,
   computeMindMapLayout,
   DEFAULT_HORIZONTAL_GAP,
   getNodeEdgeMidpoint,
   wrapCrossLinkLabelLines,
   type SizeMap,
+  type ViewportOverlayLock,
 } from "./utils/layoutEngine";
 import { getNodeShortLabel } from "./utils/llmMindMapAgent";
 import { extractMarkdownFromClipboard } from "./utils/llmMathNormalizer";
@@ -256,6 +258,43 @@ export function App() {
   isDarkRef.current = isDark;
   const viewportStateRef = useRef(viewport);
   viewportStateRef.current = viewport;
+  const overlayLockRef = useRef<ViewportOverlayLock | null>(null);
+  const containerRectRef = useRef(containerRect);
+  containerRectRef.current = containerRect;
+
+  const clampWithCurrentBounds = useCallback(
+    (v: ViewportTransform, lockOverride?: ViewportOverlayLock | null): ViewportTransform => {
+      const el = viewportRef.current;
+      const w = containerRectRef.current.width || el?.clientWidth || 0;
+      const h = containerRectRef.current.height || el?.clientHeight || 0;
+      const lock = lockOverride !== undefined ? lockOverride : overlayLockRef.current;
+      return clampViewport(v, layoutsRef.current, w, h, lock);
+    },
+    []
+  );
+
+  const handleActivePopoverLockChange = useCallback(
+    (lock: ViewportOverlayLock | null) => {
+      const prev = overlayLockRef.current;
+      const same =
+        prev === lock ||
+        (prev !== null &&
+          lock !== null &&
+          prev.targetX === lock.targetX &&
+          prev.targetY === lock.targetY &&
+          prev.targetWidth === lock.targetWidth &&
+          prev.targetHeight === lock.targetHeight &&
+          prev.topClearance === lock.topClearance &&
+          prev.bottomClearance === lock.bottomClearance &&
+          prev.halfWidth === lock.halfWidth);
+      if (same) return;
+      overlayLockRef.current = lock;
+      if (lock) {
+        setViewport((v) => clampWithCurrentBounds(v, lock));
+      }
+    },
+    [clampWithCurrentBounds]
+  );
 
   const maxDepth = useMemo(() => getMaxDepth(doc), [doc]);
   const levelOptions = useMemo(
@@ -555,10 +594,15 @@ export function App() {
     if (!el || typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver((entries) => {
       for (const entry of entries) {
-        setContainerRect({
-          width: Math.round(entry.contentRect.width),
-          height: Math.round(entry.contentRect.height),
-        });
+        const nextW = Math.round(entry.contentRect.width);
+        const nextH = Math.round(entry.contentRect.height);
+        containerRectRef.current = { width: nextW, height: nextH };
+        setContainerRect({ width: nextW, height: nextH });
+        if (initializedRef.current) {
+          setViewport((v) =>
+            clampViewport(v, layoutsRef.current, nextW, nextH, overlayLockRef.current)
+          );
+        }
       }
     });
     ro.observe(el);
@@ -598,7 +642,7 @@ export function App() {
           nextX = cx - (cx - nextX) * ratio;
           nextY = cy - (cy - nextY) * ratio;
         }
-        return { x: nextX, y: nextY, scale: nextScale };
+        return clampWithCurrentBounds({ x: nextX, y: nextY, scale: nextScale });
       });
     };
 
@@ -628,7 +672,7 @@ export function App() {
       el.removeEventListener("wheel", onWheel);
       if (rafId !== null) window.cancelAnimationFrame(rafId);
     };
-  }, []);
+  }, [clampWithCurrentBounds]);
 
   const attachFilesToNode = useCallback(
     async (nodeId: string, files: FileList | File[]) => {
@@ -1182,23 +1226,20 @@ export function App() {
     const usePan = tool === "hand" || e.button === 1;
     if (usePan) {
       setIsPanning(true);
-      const startX = e.clientX;
-      const startY = e.clientY;
-      const origX = viewport.x;
-      const origY = viewport.y;
+      let prevClientX = e.clientX;
+      let prevClientY = e.clientY;
       let rafId: number | null = null;
-      let latestClientX = startX;
-      let latestClientY = startY;
+      let latestClientX = prevClientX;
+      let latestClientY = prevClientY;
 
       const flushPan = () => {
         rafId = null;
-        const dx = latestClientX - startX;
-        const dy = latestClientY - startY;
-        setViewport((v) => ({
-          ...v,
-          x: origX + dx,
-          y: origY + dy,
-        }));
+        const dx = latestClientX - prevClientX;
+        const dy = latestClientY - prevClientY;
+        prevClientX = latestClientX;
+        prevClientY = latestClientY;
+        if (dx === 0 && dy === 0) return;
+        setViewport((v) => clampWithCurrentBounds({ ...v, x: v.x + dx, y: v.y + dy }));
       };
 
       const onMove = (ev: MouseEvent) => {
@@ -2529,6 +2570,7 @@ export function App() {
                 setSelectedCrossLinkId(null);
                 setAutoEditCrossLinkId(null);
               }}
+              onActivePopoverLockChange={handleActivePopoverLockChange}
             />
           )}
 
@@ -2621,6 +2663,7 @@ export function App() {
                 if (nextSelectedId) setSelectedIds([nextSelectedId]);
                 announce("Deleted selected node(s)");
               }}
+              onActivePopoverLockChange={handleActivePopoverLockChange}
             />
           )}
 
@@ -2943,7 +2986,11 @@ export function App() {
           type="button"
           className="mf-btn"
           aria-label="Zoom out"
-          onClick={() => setViewport((v) => ({ ...v, scale: Math.max(0.2, v.scale - 0.15) }))}
+          onClick={() =>
+            setViewport((v) =>
+              clampWithCurrentBounds({ ...v, scale: Math.max(0.2, v.scale - 0.15) })
+            )
+          }
         >
           <ZoomOut size={17} aria-hidden="true" />
         </button>
@@ -2952,7 +2999,11 @@ export function App() {
           type="button"
           className="mf-btn"
           aria-label="Zoom in"
-          onClick={() => setViewport((v) => ({ ...v, scale: Math.min(2.6, v.scale + 0.15) }))}
+          onClick={() =>
+            setViewport((v) =>
+              clampWithCurrentBounds({ ...v, scale: Math.min(2.6, v.scale + 0.15) })
+            )
+          }
         >
           <ZoomIn size={17} aria-hidden="true" />
         </button>
