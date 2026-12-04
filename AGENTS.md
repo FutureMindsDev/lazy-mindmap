@@ -94,6 +94,10 @@ Defined in `src/types/mindmap.ts` (`"contrast" | "colorful" | "custom"`):
 - **Color Tokens & Theme Parity:** Warm archival drafting-paper light surfaces (`#f2efe8` / `#fbfaf6` / `#eeebe3`) paired with obsidian ink-table dark surfaces (`#0d0e10` / `#16171a` / `#1e2024`), anchored by a single vermilion accent (`--accent-color`: `#b03a0a` light / `#ff9a5c` dark) and semantic status tokens (`--success`, `--warn`, `--danger`, `--info` + `-soft` tints). All theme-aware colors must use CSS tokens / `light-dark()` / `prefers-color-scheme` rather than `:root:has(> head > meta[name="color-scheme"][content="dark"])` overrides so system dark mode stays in sync.
 - **Frosted Glass & Motion Rules:** Translucent `backdrop-filter` glass (`--hud-bg` / `--ctx-bg`) is strictly limited to floating HUD chrome (`.mf-topbar`, `.mf-bottom-hud`, `.mf-context-toolbar`, `.mf-crosslink-mode-banner`). Drawers, popovers, and dialogs use solid surfaces (`--bg-surface` / `--bg-raised`), `--ease-spring: cubic-bezier(0.22, 1, 0.36, 1)`, and explicit property transitions (**never** `transition: all`).
 
+### 2.8 Brand & Style Convention
+- Target brand direction (scheduled for **Sprint 1**) pairs the **Lazy Bear** mascot with a **Deep Teal / Sea-Green** accent system (`#0F766E` light / `#2DD4BF` dark; orange and violet banned from brand/accent use), fully specified in [`docs/design/brand-style-guide.md`](docs/design/brand-style-guide.md) and [ADR-0005](docs/adr/0005-brand-lazy-bear-deep-teal.md).
+- Until Sprint 1 code lands, keep the current §2.7 tokens active in `src/index.css` and update §2.7 together with the CSS/theme changes in Sprint 1.
+
 ---
 
 ## 3. Key Files Map
@@ -186,3 +190,13 @@ Every new feature or bug fix **must** follow this exact Git workflow:
 
 - Follow `modern-web-guidance` for accessible `toolbar` (`role="toolbar"`, `focusgroup="toolbar wrap"`, `aria-pressed` only on toggles, `aria-disabled` instead of `disabled`), native `<dialog>` modals (`NativeDialog.tsx`), and live-region status announcements (`<p role="status">`).
 - Note: Chrome/Chromium `focusgroup` and CSS Anchor Positioning patterns are progressively enhanced with fallbacks in `src/hooks/useToolbarFocusGroup.ts` and `src/index.css`.
+
+---
+
+## 7. Architecture, Roadmap & Documentation
+
+- **Documentation Index:** [`docs/README.md`](docs/README.md) (plus root [`BRD.md`](BRD.md))
+- **Architecture & Capacity:** [`docs/architecture/overview.md`](docs/architecture/overview.md) and [`docs/architecture/storage-and-deployment.md`](docs/architecture/storage-and-deployment.md)
+- **ADRs & Roadmap:** [`docs/adr/`](docs/adr/) and [`docs/roadmap/sprints.md`](docs/roadmap/sprints.md)
+- **Workflow & Prompts:** [`docs/process/engineering-workflow.md`](docs/process/engineering-workflow.md) and [`docs/prompts/i18n-session-prompt.md`](docs/prompts/i18n-session-prompt.md)
+- **Rule:** Every feature or architecture PR must update the relevant doc or ADR status (e.g. `Proposed` → `Accepted`) in the same branch before merging into `develop`.
