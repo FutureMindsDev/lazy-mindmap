@@ -6,6 +6,7 @@ import {
   useState,
   type MouseEvent as ReactMouseEvent,
 } from "react";
+import { Analytics } from "@vercel/analytics/react";
 import { AlertTriangle, Crosshair, Maximize2, Minimize2, ZoomIn, ZoomOut } from "lucide-react";
 import { AdminDashboardModal } from "./components/AdminDashboardModal";
 import { AuthModal } from "./components/AuthModal";
@@ -2787,6 +2788,7 @@ export function App() {
           onAnnounce={announce}
         />
       )}
+      <Analytics />
     </div>
   );
 }
