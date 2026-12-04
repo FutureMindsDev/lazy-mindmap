@@ -11,7 +11,7 @@
 | **Sprint 0** | Completed | Documentation, Architecture, ADRs & Capacity Audit | **Done** | [ADR-0001](../adr/0001-record-architecture-decisions.md), [ADR-0002](../adr/0002-mongodb-atlas-primary-store.md) |
 | **Sprint 1** | 2 weeks | Tablet & Mobile UX (Pointer Events, Pinch & Sheet) | **Done** | [ADR-0003](../adr/0003-pointer-events-touch-input.md) |
 | **Sprint 2** | 2 weeks | Search Panel (Pagination + Index) & Mac-Style Tidy Arrange | **Done** | — |
-| **Sprint 3** | 2 weeks | AI Overhaul (Bloat Removal, 9 Providers, Live Models) | Planned | [ADR-0004](../adr/0004-multi-provider-llm-registry-live-models.md), [ADR-0010](../adr/0010-per-user-image-quota.md) |
+| **Sprint 3** | 2 weeks | AI Overhaul (Bloat Removal, 9 Providers, Live Models) | **Done** | [ADR-0004](../adr/0004-multi-provider-llm-registry-live-models.md), [ADR-0010](../adr/0010-per-user-image-quota.md) |
 | **Sprint 4** | 2 weeks | Hybrid Storage (Atlas + Turso), Quotas, 90d Cleanup & 10m Auto-Save | Planned | [ADR-0010](../adr/0010-per-user-image-quota.md), [ADR-0011](../adr/0011-hybrid-atlas-turso-storage-and-autosave.md), [ADR-0012](../adr/0012-inactivity-retention-and-cleanup.md) |
 | **Sprint 5** | 2 weeks | First-Time Guest Keyboard Onboarding & Retention Notice | Planned | [ADR-0007](../adr/0007-onboarding-state-local.md), [ADR-0012](../adr/0012-inactivity-retention-and-cleanup.md) |
 | **Sprint 6** | 2 weeks | Internationalization (`en`, `my`, `th`, `ja`, `zh-Hans`) | Planned *(New Session)* | [ADR-0006](../adr/0006-i18n-strategy.md) |
@@ -75,7 +75,7 @@
 
 ---
 
-## Sprint 3 — AI Overhaul (Bloat Removal, 9 Providers & Live Models)
+## Sprint 3 — AI Overhaul (Bloat Removal, 9 Providers & Live Models) *(Done)*
 
 - **Duration:** 2 weeks
 - **Goal:** Declutter the AI Assistant drawer into focused subcomponents, add all 8 major AI providers + custom OpenAI-compatible, and replace stale hardcoded model lists with live-fetched searchable dropdowns.

@@ -3175,6 +3175,18 @@ export function App() {
           onOpenClassicMarkdownPaste={handleTriggerSubtreeModal}
           onOpenAuth={() => setAuthModalOpen(true)}
           onRefreshAccount={refreshAccount}
+          onRequestQuotaIncrease={(kind) => {
+            if (!account.authenticated) {
+              setAuthModalOpen(true);
+              announce("Sign in to request a higher quota or switch to free BYOK.");
+              return;
+            }
+            announce(
+              kind === "ai"
+                ? "AI quota limit reached. Request a higher quota or switch to free BYOK."
+                : "Upload quota limit reached."
+            );
+          }}
           onAnnounce={announce}
         />
       </div>

@@ -1,6 +1,6 @@
 # ADR-0004: Multi-Provider LLM Registry & Live Model Discovery
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-04
 - **Target Sprint:** Sprint 3
 
