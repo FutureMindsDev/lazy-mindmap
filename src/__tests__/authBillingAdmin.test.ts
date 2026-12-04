@@ -128,7 +128,7 @@ describe("Security, Encryption, SSRF & Anti-Abuse Helpers", () => {
   });
 });
 
-describe("Multi-User Maps, BYOK Vault, 3-Trial Anti-Abuse, KBZPay & Admin API", () => {
+describe("Multi-User Maps, BYOK Vault, 3-Trial Anti-Abuse, Donations Mode & Admin API", () => {
   const tempDirs: string[] = [];
   const servers: http.Server[] = [];
 
@@ -436,7 +436,7 @@ describe("Multi-User Maps, BYOK Vault, 3-Trial Anti-Abuse, KBZPay & Admin API", 
     expect((await fpBlocked.json()).code).toBe("TRIAL_ABUSE_DEVICE");
   });
 
-  it("handles KBZPay receipt upload, duplicate Tx protection, admin approval, and server-side pagination", async () => {
+  it("handles Admin user/AI management, rejects removed billing routes with 404, and restricts managed AI to admins", async () => {
     const { baseUrl } = await startTestApiServer();
     const adminToken = makeDevToken({
       uid: "admin_master",
@@ -471,7 +471,7 @@ describe("Multi-User Maps, BYOK Vault, 3-Trial Anti-Abuse, KBZPay & Admin API", 
       }),
     ]);
 
-    // Admin AI config GET never leaks plaintext API key
+    // Admin AI config GET never leaks plaintext API key and omits legacy pricing fields
     const aiCfgText = await (
       await fetch(`${baseUrl}/api/admin/ai-config`, {
         headers: { Authorization: `Bearer ${adminToken}` },
@@ -479,8 +479,11 @@ describe("Multi-User Maps, BYOK Vault, 3-Trial Anti-Abuse, KBZPay & Admin API", 
     ).text();
     expect(aiCfgText).not.toContain("AIzaManagedProdKey7777");
     expect(aiCfgText).toContain("AIza••••7777");
+    const aiCfgJson = JSON.parse(aiCfgText) as Record<string, unknown>;
+    expect(aiCfgJson.monthlyPriceMmk).toBeUndefined();
+    expect(aiCfgJson.yearlyPriceMmk).toBeUndefined();
 
-    // Server-side pagination on /api/admin/users
+    // Server-side pagination & role filter on /api/admin/users
     const page1 = await (
       await fetch(`${baseUrl}/api/admin/users?page=1&pageSize=2`, {
         headers: { Authorization: `Bearer ${adminToken}` },
@@ -497,61 +500,53 @@ describe("Multi-User Maps, BYOK Vault, 3-Trial Anti-Abuse, KBZPay & Admin API", 
     expect(page2.page).toBe(2);
     expect(page2.hasPrevPage).toBe(true);
 
-    // User 1 submits KBZPay screenshot
-    const submitRes = await fetch(`${baseUrl}/api/billing/kbzpay`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${user1}`,
-      },
-      body: JSON.stringify({
-        plan: "monthly",
-        transactionId: "KBZ9988776655",
-        screenshotDataUrl: SAMPLE_PNG_DATA_URL,
-      }),
-    });
-    expect(submitRes.status).toBe(201);
-    const { submission } = await submitRes.json();
+    const adminsOnly = await (
+      await fetch(`${baseUrl}/api/admin/users?role=admin`, {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      })
+    ).json();
+    expect(adminsOnly.items.some((u: { uid: string }) => u.uid === "admin_master")).toBe(true);
 
-    // Duplicate transaction ID rejected with 409
-    const dupRes = await fetch(`${baseUrl}/api/billing/kbzpay`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${user2}`,
-      },
-      body: JSON.stringify({
-        plan: "yearly",
-        transactionId: "kbz9988776655",
-        screenshotDataUrl: SAMPLE_PNG_DATA_URL,
-      }),
-    });
-    expect(dupRes.status).toBe(409);
-
-    // Admin can fetch the private receipt image
-    const receiptRes = await fetch(`${baseUrl}/api/admin/receipts/${submission.id}`, {
-      headers: { Authorization: `Bearer ${adminToken}` },
-    });
-    expect(receiptRes.status).toBe(200);
-    expect(receiptRes.headers.get("content-type")).toBe("image/png");
-
-    // Admin approves payment -> activates User 1 Pro subscription
-    const approveRes = await fetch(`${baseUrl}/api/admin/payments/${submission.id}/review`, {
-      method: "POST",
+    // Admin can suspend/activate user via PATCH /api/admin/users/:uid
+    const suspendRes = await fetch(`${baseUrl}/api/admin/users/u1`, {
+      method: "PATCH",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${adminToken}`,
       },
-      body: JSON.stringify({ action: "approve" }),
+      body: JSON.stringify({ status: "suspended" }),
     });
-    expect(approveRes.status).toBe(200);
+    expect(suspendRes.status).toBe(200);
+    expect((await suspendRes.json()).user.status).toBe("suspended");
 
-    // User 1 can now run Managed Pro AI calls
-    const managedChatRes = await fetch(`${baseUrl}/api/llm/chat`, {
+    // Removed billing/payment/receipt routes return 404
+    const removedRoutes = await Promise.all([
+      fetch(`${baseUrl}/api/billing/status`, { headers: { Authorization: `Bearer ${user1}` } }),
+      fetch(`${baseUrl}/api/billing/kbzpay`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${user1}` },
+        body: JSON.stringify({ plan: "monthly", transactionId: "KBZ9988776655" }),
+      }),
+      fetch(`${baseUrl}/api/admin/payments`, { headers: { Authorization: `Bearer ${adminToken}` } }),
+      fetch(`${baseUrl}/api/admin/payments/pay_1/review`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({ action: "approve" }),
+      }),
+      fetch(`${baseUrl}/api/admin/receipts/pay_1`, {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      }),
+    ]);
+    for (const r of removedRoutes) {
+      expect(r.status).toBe(404);
+    }
+
+    // Non-admin cannot use server-managed AI mode (must use free trials or BYOK)
+    const nonAdminManaged = await fetch(`${baseUrl}/api/llm/chat`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${user1}`,
+        Authorization: `Bearer ${user2}`,
       },
       body: JSON.stringify({
         mode: "managed",
@@ -559,10 +554,26 @@ describe("Multi-User Maps, BYOK Vault, 3-Trial Anti-Abuse, KBZPay & Admin API", 
         messages: [{ role: "user", content: "Generate branches" }],
       }),
     });
-    expect(managedChatRes.status).toBe(200);
-    const managedData = await managedChatRes.json();
+    expect(nonAdminManaged.status).toBe(403);
+    expect((await nonAdminManaged.json()).code).toBe("MANAGED_ADMIN_ONLY");
+
+    // Admin can run unlimited managed AI calls
+    const adminManagedRes = await fetch(`${baseUrl}/api/llm/chat`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        mode: "managed",
+        systemPrompt: "Sys",
+        messages: [{ role: "user", content: "Generate branches" }],
+      }),
+    });
+    expect(adminManagedRes.status).toBe(200);
+    const managedData = await adminManagedRes.json();
     expect(managedData.usage.mode).toBe("managed");
-    expect(managedData.usage.monthlyRemaining).toBe(149);
+    expect(managedData.usage.unlimited).toBe(true);
   });
 
   it("reports truncated=true and finishReason=MAX_TOKENS when upstream Gemini hits output token limit", async () => {
@@ -757,7 +768,7 @@ function createInMemoryMongoClient() {
 }
 
 describe("MongoDB Atlas Database Adapter", () => {
-  it("supports user upsert, server-side paginated search/filter, per-user map isolation, and receipt roundtrip", async () => {
+  it("supports user upsert, server-side paginated search/role filter, per-user map isolation, BYOK vault, and admin overview", async () => {
     const mockClient = createInMemoryMongoClient();
     const db = createMongoDatabase({
       dbName: "lazymindmap_test",
@@ -769,7 +780,7 @@ describe("MongoDB Atlas Database Adapter", () => {
     expect(db.isFirebaseEnabled).toBe(true);
 
     // Upsert users & test server-side paginated search/filter
-    await db.upsertUser("m_u1", { email: "alice@example.com", displayName: "Alice" });
+    await db.upsertUser("m_u1", { email: "alice@example.com", displayName: "Alice", role: "admin" });
     await db.upsertUser("m_u2", { email: "bob@example.com", displayName: "Bob" });
     await db.upsertUser("m_u3", { email: "carol@example.com", displayName: "Carol" });
 
@@ -782,6 +793,10 @@ describe("MongoDB Atlas Database Adapter", () => {
     expect(searchAlice.total).toBe(1);
     expect(searchAlice.items[0].uid).toBe("m_u1");
 
+    const admins = await db.listUsersPaginated({ page: 1, pageSize: 10, roleFilter: "admin" });
+    expect(admins.total).toBe(1);
+    expect(admins.items[0].uid).toBe("m_u1");
+
     // Per-user cloud maps CRUD & isolation
     await db.saveUserMap("m_u1", "map-1", { id: "map-1", title: "Alice Mindmap", nodes: { a: {} } });
     expect(await db.listUserMaps("m_u1")).toHaveLength(1);
@@ -790,35 +805,22 @@ describe("MongoDB Atlas Database Adapter", () => {
     expect(await db.deleteUserMap("m_u1", "map-1")).toBe(true);
     expect(await db.listUserMaps("m_u1")).toHaveLength(0);
 
-    // KBZPay receipt binary storage + payment review extending subscription
-    const receiptBuf = Buffer.from("fake-jpeg-receipt-bytes");
-    const savedImg = await db.saveReceiptImage("pay_m1", receiptBuf, "image/jpeg");
-    expect(savedImg.storagePath).toBe("mongo:pay_m1");
-
-    const loadedImg = await db.readReceiptImage(savedImg.storagePath);
-    expect(loadedImg?.mimeType).toBe("image/jpeg");
-    expect(Buffer.compare(loadedImg?.buffer, receiptBuf)).toBe(0);
-
-    await db.createPaymentSubmission({
-      id: "pay_m1",
-      uid: "m_u1",
-      userEmail: "alice@example.com",
-      plan: "monthly",
-      amountMmk: 1000,
-      transactionId: "KBZ_MONGO_001",
-      transactionIdNorm: "KBZ_MONGO_001",
-      storagePath: savedImg.storagePath,
-      status: "pending",
-      createdAt: new Date().toISOString(),
+    // BYOK vault CRUD
+    await db.saveByokVault("m_u1", {
+      provider: "openai",
+      model: "gpt-4o-mini",
+      encryptedKey: { v: 1, iv: "iv", authTag: "tag", ciphertext: "cipher" },
+      keyHint: "sk-t••••1234",
     });
+    const vault = await db.getByokVault("m_u1");
+    expect(vault?.provider).toBe("openai");
+    await db.deleteByokVault("m_u1");
+    expect(await db.getByokVault("m_u1")).toBeNull();
 
-    const reviewRes = await db.reviewPaymentSubmission("pay_m1", {
-      action: "approve",
-      reviewedBy: "admin@lazymindmap.app",
-    });
-    expect(reviewRes.payment.status).toBe("approved");
-    expect(reviewRes.user.subscription.status).toBe("active");
-    expect(reviewRes.user.subscription.plan).toBe("monthly");
+    const overview = await db.getAdminOverview();
+    expect(overview.totalUsers).toBe(3);
+    expect(overview.pendingPayments).toBeUndefined();
+    expect(overview.activeSubscribers).toBeUndefined();
   });
 });
 
@@ -873,9 +875,9 @@ describe("Vercel Serverless Handler & MongoDB Upload Persistence", () => {
 
     const authMe = await fetch(`${baseUrl}/api/index?__lm_route=/api/auth/me`);
     expect(authMe.status).toBe(200);
-    const authJson = (await authMe.json()) as { authenticated: boolean; billing: { maxTrialCount: number } };
+    const authJson = (await authMe.json()) as { authenticated: boolean; aiLimits: { maxTrialCount: number } };
     expect(authJson.authenticated).toBe(false);
-    expect(authJson.billing.maxTrialCount).toBe(3);
+    expect(authJson.aiLimits.maxTrialCount).toBe(3);
 
     // Local filesystem upload + retrieval via Vercel rewrite
     const uploadRes = await fetch(`${baseUrl}/api/index?__lm_route=/api/uploads`, {

@@ -1,41 +1,33 @@
 import { useCallback, useEffect, useId, useState, type CSSProperties, type FormEvent } from "react";
 import {
   AlertCircle,
-  Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
-  Eye,
   KeyRound,
   Loader2,
   RefreshCw,
   Shield,
   Sparkles,
   Users,
-  Wallet,
-  X,
 } from "lucide-react";
 import type {
   AdminAiConfig,
   AdminOverview,
   AdminUserRow,
   PaginatedResponse,
-  PaymentSubmission,
 } from "../types/mindmap";
 import {
   fetchAdminAiConfig,
   fetchAdminOverview,
-  fetchAdminPayments,
-  fetchAdminReceiptBlobUrl,
   fetchAdminUsers,
   patchAdminUser,
-  reviewAdminPayment,
   saveAdminAiConfig,
   testAdminAiKey,
 } from "../utils/accountApi";
 import { NativeDialog } from "./NativeDialog";
 
-type AdminTab = "users" | "payments" | "ai";
+type AdminTab = "users" | "ai";
 
 interface AdminDashboardModalProps {
   open: boolean;
@@ -60,23 +52,9 @@ export function AdminDashboardModal({
   const [usersPage, setUsersPage] = useState(1);
   const [usersPageSize, setUsersPageSize] = useState(10);
   const [usersSearch, setUsersSearch] = useState("");
-  const [usersPlanFilter, setUsersPlanFilter] = useState("all");
+  const [usersRoleFilter, setUsersRoleFilter] = useState("all");
   const [usersStatusFilter, setUsersStatusFilter] = useState("all");
   const [loadingUsers, setLoadingUsers] = useState(false);
-
-  // Payments pagination & filters
-  const [paymentsData, setPaymentsData] = useState<PaginatedResponse<PaymentSubmission> | null>(
-    null
-  );
-  const [paymentsPage, setPaymentsPage] = useState(1);
-  const [paymentsPageSize, setPaymentsPageSize] = useState(10);
-  const [paymentsStatusFilter, setPaymentsStatusFilter] = useState("pending");
-  const [paymentsSearch, setPaymentsSearch] = useState("");
-  const [loadingPayments, setLoadingPayments] = useState(false);
-  const [receiptPreview, setReceiptPreview] = useState<{
-    payment: PaymentSubmission;
-    blobUrl: string;
-  } | null>(null);
 
   // AI settings state
   const [aiConfig, setAiConfig] = useState<AdminAiConfig | null>(null);
@@ -85,15 +63,12 @@ export function AdminDashboardModal({
   const [monthlyQuota, setMonthlyQuota] = useState(150);
   const [dailyQuota, setDailyQuota] = useState(15);
   const [maxTrialCount, setMaxTrialCount] = useState(3);
-  const [monthlyPriceMmk, setMonthlyPriceMmk] = useState(1000);
-  const [yearlyPriceMmk, setYearlyPriceMmk] = useState(10000);
   const [managedApiKeyInput, setManagedApiKeyInput] = useState("");
   const [trialApiKeyInput, setTrialApiKeyInput] = useState("");
   const [savingAi, setSavingAi] = useState(false);
   const [testingTarget, setTestingTarget] = useState<"managed" | "trial" | null>(null);
 
   const usersCaptionId = useId();
-  const paymentsCaptionId = useId();
   const modelListId = useId();
 
   const loadOverview = useCallback(async () => {
@@ -113,7 +88,7 @@ export function AdminDashboardModal({
         page: usersPage,
         pageSize: usersPageSize,
         search: usersSearch,
-        plan: usersPlanFilter,
+        role: usersRoleFilter,
         status: usersStatusFilter,
       });
       setUsersData(res);
@@ -122,25 +97,7 @@ export function AdminDashboardModal({
     } finally {
       setLoadingUsers(false);
     }
-  }, [usersPage, usersPageSize, usersSearch, usersPlanFilter, usersStatusFilter]);
-
-  const loadPayments = useCallback(async () => {
-    setLoadingPayments(true);
-    setError(null);
-    try {
-      const res = await fetchAdminPayments({
-        page: paymentsPage,
-        pageSize: paymentsPageSize,
-        status: paymentsStatusFilter,
-        search: paymentsSearch,
-      });
-      setPaymentsData(res);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load payments.");
-    } finally {
-      setLoadingPayments(false);
-    }
-  }, [paymentsPage, paymentsPageSize, paymentsStatusFilter, paymentsSearch]);
+  }, [usersPage, usersPageSize, usersSearch, usersRoleFilter, usersStatusFilter]);
 
   const loadAiConfig = useCallback(async () => {
     try {
@@ -151,21 +108,13 @@ export function AdminDashboardModal({
       setMonthlyQuota(cfg.monthlyQuota);
       setDailyQuota(cfg.dailyQuota);
       setMaxTrialCount(cfg.maxTrialCount);
-      setMonthlyPriceMmk(cfg.monthlyPriceMmk);
-      setYearlyPriceMmk(cfg.yearlyPriceMmk);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load AI configuration.");
     }
   }, []);
 
   useEffect(() => {
-    if (!open) {
-      if (receiptPreview?.blobUrl) {
-        URL.revokeObjectURL(receiptPreview.blobUrl);
-      }
-      setReceiptPreview(null);
-      return;
-    }
+    if (!open) return;
     void loadOverview();
     void loadAiConfig();
   }, [open, loadOverview, loadAiConfig]);
@@ -173,8 +122,7 @@ export function AdminDashboardModal({
   useEffect(() => {
     if (!open) return;
     if (tab === "users") void loadUsers();
-    if (tab === "payments") void loadPayments();
-  }, [open, tab, loadUsers, loadPayments]);
+  }, [open, tab, loadUsers]);
 
   const handleUserAction = async (
     uid: string,
@@ -193,41 +141,6 @@ export function AdminDashboardModal({
     }
   };
 
-  const handleReviewPayment = async (paymentId: string, action: "approve" | "reject") => {
-    const reviewNote =
-      action === "reject"
-        ? window.prompt("Optional rejection reason shown to the user:", "Screenshot unclear") ?? ""
-        : "";
-    setError(null);
-    setNotice(null);
-    try {
-      await reviewAdminPayment(paymentId, { action, reviewNote });
-      const msg = action === "approve" ? "Payment approved and plan activated." : "Payment rejected.";
-      setNotice(msg);
-      onAnnounce(msg);
-      if (receiptPreview?.payment.id === paymentId) {
-        URL.revokeObjectURL(receiptPreview.blobUrl);
-        setReceiptPreview(null);
-      }
-      await Promise.all([loadPayments(), loadOverview(), loadUsers(), onRefreshAccount()]);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to review payment.");
-    }
-  };
-
-  const handleViewReceipt = async (payment: PaymentSubmission) => {
-    setError(null);
-    try {
-      if (receiptPreview?.blobUrl) {
-        URL.revokeObjectURL(receiptPreview.blobUrl);
-      }
-      const blobUrl = await fetchAdminReceiptBlobUrl(payment.id);
-      setReceiptPreview({ payment, blobUrl });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load receipt image.");
-    }
-  };
-
   const handleSaveAiConfig = async (e: FormEvent) => {
     e.preventDefault();
     setSavingAi(true);
@@ -240,15 +153,13 @@ export function AdminDashboardModal({
         monthlyQuota,
         dailyQuota,
         maxTrialCount,
-        monthlyPriceMmk,
-        yearlyPriceMmk,
         managedApiKey: managedApiKeyInput.trim() || undefined,
         trialApiKey: trialApiKeyInput.trim() || undefined,
       });
       setAiConfig(res.config);
       setManagedApiKeyInput("");
       setTrialApiKeyInput("");
-      setNotice("Saved AI model, quota, pricing, and encrypted API keys.");
+      setNotice("Saved AI model, quota, and encrypted API keys.");
       onAnnounce("Admin AI settings saved");
       await onRefreshAccount();
     } catch (err) {
@@ -293,19 +204,10 @@ export function AdminDashboardModal({
   };
 
   const usersTableVars = {
-    "--label-2": '"Plan"',
-    "--label-3": '"Trials"',
-    "--label-4": '"Monthly AI"',
-    "--label-5": '"Signals"',
-    "--label-6": '"Status"',
-    "--label-7": '"Actions"',
-  } as CSSProperties;
-
-  const paymentsTableVars = {
-    "--label-2": '"Plan & MMK"',
-    "--label-3": '"Tx ID"',
-    "--label-4": '"Status"',
-    "--label-5": '"Receipt"',
+    "--label-2": '"Trials"',
+    "--label-3": '"Monthly AI"',
+    "--label-4": '"Signals"',
+    "--label-5": '"Status"',
     "--label-6": '"Actions"',
   } as CSSProperties;
 
@@ -317,14 +219,6 @@ export function AdminDashboardModal({
             <div className="mf-kpi-card">
               <span>Total Users</span>
               <strong>{overview.totalUsers}</strong>
-            </div>
-            <div className="mf-kpi-card">
-              <span>Active Pro</span>
-              <strong>{overview.activeSubscribers}</strong>
-            </div>
-            <div className="mf-kpi-card">
-              <span>Pending KBZPay</span>
-              <strong>{overview.pendingPayments}</strong>
             </div>
             <div className="mf-kpi-card">
               <span>Trials Used</span>
@@ -346,18 +240,6 @@ export function AdminDashboardModal({
             onClick={() => setTab("users")}
           >
             <Users size={14} aria-hidden="true" /> Users
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "payments"}
-            className={`mf-chip-btn ${tab === "payments" ? "is-active" : ""}`}
-            onClick={() => setTab("payments")}
-          >
-            <Wallet size={14} aria-hidden="true" /> KBZPay Payments
-            {overview && overview.pendingPayments > 0 && (
-              <span className="mf-llm-badge-count">{overview.pendingPayments}</span>
-            )}
           </button>
           <button
             type="button"
@@ -398,17 +280,15 @@ export function AdminDashboardModal({
               />
               <select
                 className="mf-select"
-                aria-label="Filter by plan"
-                value={usersPlanFilter}
+                aria-label="Filter by role"
+                value={usersRoleFilter}
                 onChange={(e) => {
-                  setUsersPlanFilter(e.target.value);
+                  setUsersRoleFilter(e.target.value);
                   setUsersPage(1);
                 }}
               >
-                <option value="all">All Plans</option>
-                <option value="monthly">Monthly</option>
-                <option value="yearly">Yearly</option>
-                <option value="free">Free</option>
+                <option value="all">All Roles</option>
+                <option value="user">Users</option>
                 <option value="admin">Admins</option>
               </select>
               <select
@@ -421,8 +301,7 @@ export function AdminDashboardModal({
                 }}
               >
                 <option value="all">All Statuses</option>
-                <option value="active">Active Sub</option>
-                <option value="pending">Pending Sub</option>
+                <option value="active">Active</option>
                 <option value="suspended">Suspended</option>
               </select>
               <select
@@ -456,7 +335,6 @@ export function AdminDashboardModal({
                 <thead>
                   <tr>
                     <th scope="col">User</th>
-                    <th scope="col">Plan</th>
                     <th scope="col">Trials</th>
                     <th scope="col">Monthly AI</th>
                     <th scope="col">Signals</th>
@@ -480,16 +358,6 @@ export function AdminDashboardModal({
                         </div>
                       </th>
                       <td>
-                        <div className="mf-cell-title">
-                          {u.subscription.plan} ({u.subscription.status})
-                        </div>
-                        {u.subscription.expiresAt && (
-                          <div className="mf-cell-sub">
-                            Exp: {new Date(u.subscription.expiresAt).toLocaleDateString()}
-                          </div>
-                        )}
-                      </td>
-                      <td>
                         {u.trial.used} / {u.trial.limit}
                       </td>
                       <td>
@@ -510,32 +378,6 @@ export function AdminDashboardModal({
                       </td>
                       <td>
                         <div className="mf-table-actions">
-                          <button
-                            type="button"
-                            className="mf-chip-btn"
-                            onClick={() =>
-                              void handleUserAction(
-                                u.uid,
-                                { grantPlan: "monthly" },
-                                `Granted 30d Monthly Pro to ${u.email || u.uid}`
-                              )
-                            }
-                          >
-                            +30d
-                          </button>
-                          <button
-                            type="button"
-                            className="mf-chip-btn"
-                            onClick={() =>
-                              void handleUserAction(
-                                u.uid,
-                                { grantPlan: "yearly" },
-                                `Granted 365d Yearly Pro to ${u.email || u.uid}`
-                              )
-                            }
-                          >
-                            +1yr
-                          </button>
                           <button
                             type="button"
                             className="mf-chip-btn"
@@ -566,21 +408,6 @@ export function AdminDashboardModal({
                           >
                             {u.status === "suspended" ? "Activate" : "Suspend"}
                           </button>
-                          {u.subscription.status === "active" && (
-                            <button
-                              type="button"
-                              className="mf-chip-btn"
-                              onClick={() =>
-                                void handleUserAction(
-                                  u.uid,
-                                  { revokeSubscription: true },
-                                  `Revoked Pro plan for ${u.email || u.uid}`
-                                )
-                              }
-                            >
-                              Revoke
-                            </button>
-                          )}
                           <button
                             type="button"
                             className="mf-chip-btn"
@@ -600,7 +427,7 @@ export function AdminDashboardModal({
                   ))}
                   {!loadingUsers && (usersData?.items.length || 0) === 0 && (
                     <tr>
-                      <td colSpan={7} className="mf-empty-cell">
+                      <td colSpan={6} className="mf-empty-cell">
                         No users match the current filter.
                       </td>
                     </tr>
@@ -637,198 +464,6 @@ export function AdminDashboardModal({
           </div>
         )}
 
-        {tab === "payments" && (
-          <div className="mf-admin-section">
-            <div className="mf-admin-filters">
-              <input
-                type="search"
-                aria-label="Search payments"
-                placeholder="Search email, Tx ID, ref code…"
-                value={paymentsSearch}
-                onChange={(e) => {
-                  setPaymentsSearch(e.target.value);
-                  setPaymentsPage(1);
-                }}
-              />
-              <select
-                className="mf-select"
-                aria-label="Filter payments by status"
-                value={paymentsStatusFilter}
-                onChange={(e) => {
-                  setPaymentsStatusFilter(e.target.value);
-                  setPaymentsPage(1);
-                }}
-              >
-                <option value="pending">Pending Review</option>
-                <option value="approved">Approved</option>
-                <option value="rejected">Rejected</option>
-                <option value="all">All Submissions</option>
-              </select>
-              <select
-                className="mf-select"
-                aria-label="Payments per page"
-                value={paymentsPageSize}
-                onChange={(e) => {
-                  setPaymentsPageSize(Number(e.target.value));
-                  setPaymentsPage(1);
-                }}
-              >
-                <option value={10}>10 / page</option>
-                <option value={20}>20 / page</option>
-                <option value={50}>50 / page</option>
-              </select>
-              <button type="button" className="mf-btn" onClick={() => void loadPayments()}>
-                <RefreshCw
-                  size={14}
-                  className={loadingPayments ? "mf-spin" : ""}
-                  aria-hidden="true"
-                />
-              </button>
-            </div>
-
-            {receiptPreview && (
-              <div className="mf-admin-receipt-drawer">
-                <div className="mf-admin-receipt-head">
-                  <strong>
-                    Receipt · {receiptPreview.payment.userEmail || receiptPreview.payment.uid} · Tx{" "}
-                    <code>{receiptPreview.payment.transactionId}</code>
-                  </strong>
-                  <button
-                    type="button"
-                    className="mf-btn"
-                    onClick={() => {
-                      URL.revokeObjectURL(receiptPreview.blobUrl);
-                      setReceiptPreview(null);
-                    }}
-                  >
-                    <X size={14} aria-hidden="true" /> Close Preview
-                  </button>
-                </div>
-                <img
-                  src={receiptPreview.blobUrl}
-                  alt={`KBZPay receipt for ${receiptPreview.payment.transactionId}`}
-                  className="mf-admin-receipt-img"
-                />
-              </div>
-            )}
-
-            <div
-              tabIndex={0}
-              role="region"
-              aria-labelledby={paymentsCaptionId}
-              className="mf-table-wrapper"
-            >
-              <table style={paymentsTableVars}>
-                <caption id={paymentsCaptionId} className="sr-only">
-                  KBZPay payment submissions (server-side paginated)
-                </caption>
-                <thead>
-                  <tr>
-                    <th scope="col">User</th>
-                    <th scope="col">Plan &amp; MMK</th>
-                    <th scope="col">Tx ID</th>
-                    <th scope="col">Status</th>
-                    <th scope="col">Receipt</th>
-                    <th scope="col">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(paymentsData?.items || []).map((p) => (
-                    <tr key={p.id}>
-                      <th scope="row">
-                        <div className="mf-cell-title">{p.userEmail || p.uid}</div>
-                        <div className="mf-cell-sub">
-                          {new Date(p.createdAt).toLocaleString()} · Ref {p.referenceCode}
-                        </div>
-                      </th>
-                      <td>
-                        <strong>{p.plan}</strong> · {p.amountMmk.toLocaleString()} MMK
-                      </td>
-                      <td>
-                        <code>{p.transactionId}</code>
-                        {p.note && <div className="mf-cell-sub">{p.note}</div>}
-                      </td>
-                      <td>
-                        <span className={`mf-status-pill is-${p.status}`}>{p.status}</span>
-                      </td>
-                      <td>
-                        {p.hasReceipt ? (
-                          <button
-                            type="button"
-                            className="mf-chip-btn"
-                            onClick={() => void handleViewReceipt(p)}
-                          >
-                            <Eye size={12} aria-hidden="true" /> View Image
-                          </button>
-                        ) : (
-                          "—"
-                        )}
-                      </td>
-                      <td>
-                        {p.status === "pending" ? (
-                          <div className="mf-table-actions">
-                            <button
-                              type="button"
-                              className="mf-chip-btn is-active"
-                              onClick={() => void handleReviewPayment(p.id, "approve")}
-                            >
-                              <Check size={12} aria-hidden="true" /> Approve
-                            </button>
-                            <button
-                              type="button"
-                              className="mf-chip-btn"
-                              onClick={() => void handleReviewPayment(p.id, "reject")}
-                            >
-                              <X size={12} aria-hidden="true" /> Reject
-                            </button>
-                          </div>
-                        ) : (
-                          <span className="mf-cell-sub">
-                            {p.reviewedBy ? `By ${p.reviewedBy}` : "Reviewed"}
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                  {!loadingPayments && (paymentsData?.items.length || 0) === 0 && (
-                    <tr>
-                      <td colSpan={6} className="mf-empty-cell">
-                        No KBZPay submissions match this filter.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            {paymentsData && (
-              <div className="mf-pagination-bar">
-                <span>
-                  Page {paymentsData.page} of {paymentsData.totalPages} ({paymentsData.total} total)
-                </span>
-                <div className="mf-inline-actions">
-                  <button
-                    type="button"
-                    className="mf-btn"
-                    disabled={!paymentsData.hasPrevPage || loadingPayments}
-                    onClick={() => setPaymentsPage((p) => Math.max(1, p - 1))}
-                  >
-                    <ChevronLeft size={14} aria-hidden="true" /> Prev
-                  </button>
-                  <button
-                    type="button"
-                    className="mf-btn"
-                    disabled={!paymentsData.hasNextPage || loadingPayments}
-                    onClick={() => setPaymentsPage((p) => p + 1)}
-                  >
-                    Next <ChevronRight size={14} aria-hidden="true" />
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
         {tab === "ai" && (
           <form className="mf-admin-ai-form" onSubmit={handleSaveAiConfig}>
             <datalist id={modelListId}>
@@ -847,7 +482,7 @@ export function AdminDashboardModal({
 
             <div className="mf-admin-ai-grid">
               <div className="mf-form-field">
-                <label htmlFor="admin-managed-model">Managed Pro Gemini Model</label>
+                <label htmlFor="admin-managed-model">Admin / Managed Gemini Model</label>
                 <input
                   id="admin-managed-model"
                   type="text"
@@ -971,30 +606,6 @@ export function AdminDashboardModal({
                   max={20}
                   value={maxTrialCount}
                   onChange={(e) => setMaxTrialCount(Number(e.target.value))}
-                />
-              </div>
-
-              <div className="mf-form-field">
-                <label htmlFor="admin-monthly-price">Monthly Price (MMK)</label>
-                <input
-                  id="admin-monthly-price"
-                  type="number"
-                  min={100}
-                  step={100}
-                  value={monthlyPriceMmk}
-                  onChange={(e) => setMonthlyPriceMmk(Number(e.target.value))}
-                />
-              </div>
-
-              <div className="mf-form-field">
-                <label htmlFor="admin-yearly-price">Yearly Price (MMK)</label>
-                <input
-                  id="admin-yearly-price"
-                  type="number"
-                  min={100}
-                  step={100}
-                  value={yearlyPriceMmk}
-                  onChange={(e) => setYearlyPriceMmk(Number(e.target.value))}
                 />
               </div>
             </div>

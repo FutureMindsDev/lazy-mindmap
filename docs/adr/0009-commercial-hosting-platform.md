@@ -1,6 +1,6 @@
 # ADR-0009: Hosting Platform Strategy (Donations-First Vercel Hobby + Scale Trigger)
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-04 *(Revised for Pure Voluntary Donations)*
 - **Target Sprint:** Sprint 7
 

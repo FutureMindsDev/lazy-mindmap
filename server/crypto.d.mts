@@ -16,4 +16,3 @@ export function validateExternalBaseUrl(rawUrl: string): string;
 export const DEVICE_COOKIE_NAME: string;
 export function signDeviceCookie(deviceId: string): string;
 export function verifyDeviceCookie(cookieValue: string): string | null;
-export function generatePaymentRefCode(uid: string): string;

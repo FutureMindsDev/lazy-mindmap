@@ -356,12 +356,3 @@ export function verifyDeviceCookie(cookieValue) {
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
   return deviceId;
 }
-
-export function generatePaymentRefCode(uid) {
-  const digest = crypto
-    .createHash("sha256")
-    .update(`lm-ref:${String(uid || "guest")}`)
-    .digest("hex")
-    .toUpperCase();
-  return `LM-${digest.slice(0, 6)}`;
-}
