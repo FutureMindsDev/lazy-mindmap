@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-04
-- **Target Sprint:** Sprint 2
+- **Target Sprint:** Sprint 1
 
 ## Context
 
