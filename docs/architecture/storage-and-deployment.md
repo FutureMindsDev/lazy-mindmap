@@ -4,82 +4,73 @@
 
 ---
 
-## 1. Current Infrastructure & Code Constraints
+## 1. Current Infrastructure & Code Constraints (Baseline Today)
 
-Inspection of the current codebase reveals the following live configuration:
+Inspection of the current codebase reveals the following live configuration before Sprint 4 lands:
 
 | Layer | Implementation in Repo | Key Limits & Settings Observed |
 | :--- | :--- | :--- |
 | **Hosting / Compute** | Vercel (`vercel.json`) — single catch-all serverless function `api/index.mjs` (`maxDuration: 60`) + static SPA (`dist/`). Alternative: self-hosted Node (`server/index.mjs`) / Docker (`Dockerfile`, `docker-compose.yml`). | `VERCEL_MAX_BODY_BYTES` = 4.5 MB (`server/api.mjs` L21); `VERCEL_MAX_UPLOAD_BYTES` = 3 MB (`server/api.mjs` L23); `VERCEL_MAX_RECEIPT_BYTES` = 3 MB (`server/api.mjs` L27). |
 | **Primary Database** | MongoDB Atlas (`server/mongoDb.mjs`) via `server/db.mjs` router (falls back to Cloud Firestore or local `data/db/`). | `maxPoolSize: 10` per process (`server/mongoDb.mjs` L41). Collections: `users`, `user_maps`, `byok_vault`, `trial_ledger`, `payment_submissions`, `payment_receipts` (180-day TTL), `uploads`, `admin_config`, `ai_usage_logs` (90-day TTL). |
-| **Binary Storage** | Stored directly inside MongoDB documents (`uploads` and `payment_receipts` collections) on Vercel (`mongo:<id>`), or local disk `data/uploads/` on self-hosted Node. | Subject to MongoDB **16 MB BSON document limit**, Atlas M0 **512 MB total cluster storage**, and **no per-user image count cap** today. |
+| **Auto-Save Today** | Client interval selector (`15s` / `45s` / `90s` / `180s`, default `45s`) in `src/App.tsx` & `src/components/TopToolbar.tsx`. | Frequent 45s cloud saves consume serverless invocations and database write ops. |
 | **Authentication** | Firebase Auth (`src/utils/firebaseClient.ts`, `server/auth.mjs`) for project `lazy-mindmap`. | Email/Password and Google OAuth; guest users remain local-only (IndexedDB). |
-| **Managed / Trial AI** | Server proxy in `server/api.mjs` (`POST /api/llm/chat`) using `GEMINI_TRIAL_API_KEY` (default `gemini-3.1-flash-lite`) and `GEMINI_MANAGED_API_KEY`. | Trial: 3 tries per verified non-guest/device/IP window. Managed Pro: 150 msgs/mo, 15/day fair-use cap. |
 
 ---
 
-## 2. Myanmar Reachability Caveat *(Critical Hosting Constraint)*
+## 2. Target Hybrid Architecture: Atlas M0 + Turso + Pure Donations
 
-Because LazyMindmap targets KBZPay subscribers inside Myanmar:
-- **Cloudflare Blocking Risk:** Myanmar ISPs under state censorship have blanket-blocked Cloudflare developer domains (`*.pages.dev`, `*.workers.dev`, `*.r2.dev`), and reports note broader/intermittent filtering of Cloudflare IPs. Even a **custom domain proxied through Cloudflare** may become unreachable inside Myanmar without a VPN.
-- **VPN Legal & UX Risk:** VPN usage in Myanmar is restricted/criminalized and adds severe friction for everyday users.
-- **Mandatory Spike Gate ([ADR-0009](../adr/0009-commercial-hosting-platform.md)):** Before committing to **Cloudflare**, **Vercel**, or **Firebase + Cloud Run** in Sprint 7, deploy minimal test endpoints and verify direct access **without a VPN** across **MPT, ATOM, Ooredoo/U9, and Mytel** on both mobile data and fiber.
+To stay **$0/month** while scaling cleanly to thousands of users without rewriting authentication or billing/admin security logic, Sprint 4 & Sprint 7 adopt **Hybrid Atlas M0 + Turso Free** ([ADR-0011](../adr/0011-hybrid-atlas-turso-storage-and-autosave.md)), **Per-User Image Quotas** ([ADR-0010](../adr/0010-per-user-image-quota.md)), and **Pure Voluntary Donations** ([ADR-0009](../adr/0009-commercial-hosting-platform.md)):
 
----
+### 2.1 Storage Split & Exact File Ownership
 
-## 3. Hosting Options for Commercial Use (Caveats vs Vercel)
-
-Vercel's **Hobby** tier explicitly forbids commercial use (including paid KBZPay plans or pre-revenue commercial apps). Below are the commercial-capable alternatives tracked in [ADR-0009](../adr/0009-commercial-hosting-platform.md):
-
-| Option | Commercial Free Tier? | Key Caveats vs Vercel | Effort / Rewrite |
+| Store | Collections / Tables Owned | Why Here | Sprint 4 Files Involved |
 | :--- | :--- | :--- | :--- |
-| **Firebase Hosting + Cloud Run** *(Recommended if Google passes ISP spike)* | **Yes** (Spark Hosting free; Cloud Run on Blaze gives ~2M requests/mo free tier) | Requires Blaze billing + budget alerts; ~1–2s cold start if `min-instances=0`; **32 MB** body limit (vs Vercel 4.5 MB) | **Zero rewrite:** existing `Dockerfile` + `server/index.mjs` + `mongodb` + `firebase-admin` run natively |
-| **Cloudflare Pages + Workers** | **Yes** (Unlimited static bandwidth; Workers Free: **100k req/day**, **10 ms CPU/req**; Paid: $5/mo) | **Myanmar block risk** (`*.pages.dev` / `*.workers.dev` / possibly Cloudflare IPs); 10 ms CPU cap; **Atlas Data API retired Sep 30, 2025** so `mongodb` needs `nodejs_compat` + TCP `connect()` cold handshakes or Durable Objects | **High rewrite:** port `server/api.mjs` from Node `http` to Web Fetch API + replace `firebase-admin` with `jose` |
-| **Vercel Pro** | **No** (**$20/seat/mo**) | Zero migration effort, 1 TB bandwidth, Spend Management; 4.5 MB default payload | **Zero rewrite** |
-| **Netlify Free** | **Yes** (300 shared credits/mo) | **Hard pause:** ~15 GB bandwidth or ~20 deploys exhausts 300 credits and pauses *all* sites until next cycle | **Low-Medium:** adapt `server/api.mjs` to Netlify Functions |
+| **MongoDB Atlas M0 (512 MB)** | `users`, `byok_vault`, `trial_ledger`, `ai_usage_logs` (90d TTL), `admin_config` (`autoSaveIntervalSec: 600`) | Tiny operational/auth docs (~2–5 KB/user); zero rewrite of security/vault/trial code | `server/mongoDb.mjs` (`maxPoolSize: 3–5`, `admin_config`), `server/db.mjs`, `server/api.mjs`, `src/components/AdminDashboardModal.tsx` |
+| **Turso Free (5 GB, libSQL HTTP)** | `user_maps` (JSON mind maps ~20–200 KB), `uploads` (max 3 compressed WebP images/user, `<= 600 KB` each) | 10× more free storage (5 GB); stateless HTTP (`@libsql/client`) avoids serverless TCP connection limits; no 7-day pause | `server/tursoDb.mjs` *(new)*, `server/db.mjs` (hybrid router), `server/api.mjs` (quota check), `src/utils/storage.ts` (WebP compression), `.env.example` |
+| **Browser IndexedDB (Local)** | Guest maps + signed-in local working cache (`lazymindmap_db_<uid>`) | Instant 4.5s local crash-safety; decouples data safety from 10-min (`600s`) cloud sync | `src/App.tsx` (10-min admin cloud interval + 4.5s local save), `src/components/TopToolbar.tsx` (remove user dropdown), `src/utils/storage.ts` |
+| **Removed (`payment_receipts`)** | *(None — dropped in Sprint 7)* | Pure voluntary donations require no receipt uploads or verification storage | `src/components/SubscriptionModal.tsx`, `server/api.mjs` |
+
+> **Turso BLOB Caveat:** Turso/libSQL buffers BLOBs in memory over HTTP/Hrana without incremental `sqlite3_blob_*` streaming. Sprint 4's client-side WebP compression (`<= 1600 px` edge, target `<= 600 KB`) keeps every image row compact and fast.
 
 ---
 
-## 4. Database Alternatives (Pros & Cons)
+## 3. Capacity Math (Atlas M0 + Turso Free + 10-Min Cloud Auto-Save)
 
-**Recommendation: Stay on MongoDB Atlas M0** and enforce per-user image caps ([ADR-0010](../adr/0010-per-user-image-quota.md)) + offload image binaries ([ADR-0008](../adr/0008-uploads-object-storage.md)). Switching to SQL requires rewriting `server/mongoDb.mjs` (~700 lines) and its test suite.
+| Metric | Free Limit | Hybrid Usage Profile | Estimated Capacity (\$0/mo) |
+| :--- | :--- | :--- | :--- |
+| **Turso Storage** | **5 GB** (~5,000 MB usable) | 3 × ~500 KB compressed WebP images + ~100 KB maps = **~1.6 MB/user** | **~3,125 signed-in image-uploading users** *(~549 worst-case at 3 × 3 MB)* |
+| **Turso Row Writes** | **10M writes / month** | Admin **10-min (`600s`)** cloud interval (~12 saves/day for 2h active editing = **~360 writes/mo/user**) | **~27,700 daily active users** *(~13× fewer writes than 45s auto-save)* |
+| **Turso Row Reads** | **500M reads / month** | Map loads + `/uploads/*` reads | **Tens of thousands of active users** |
+| **Atlas M0 Storage** | **512 MB** | `users`, `byok_vault`, `trial_ledger`, `admin_config`, 90d `ai_usage_logs` (~2–5 KB/user) | **100,000+ registered accounts** |
+| **Guest Users** | Browser IndexedDB | 0 bytes & 0 writes on Turso/Atlas | **Unlimited** |
+
+---
+
+## 4. Myanmar Reachability & Hosting Policy ([ADR-0009](../adr/0009-commercial-hosting-platform.md))
+
+- **Pure Voluntary Donations = Vercel Hobby (\$0) Compliant:** Per Vercel's Fair Use Guidelines, purely voluntary support/donation links with **no** unlocked features, **no** Pro AI quotas, and **no** higher image limits are allowed on the Hobby plan (100 GB transfer/mo, 1M invocations/mo, 4.5 MB request body limit).
+- **Myanmar Cloudflare Caveat:** Myanmar ISPs have blanket-blocked Cloudflare developer domains (`*.pages.dev`, `*.workers.dev`, `*.r2.dev`) and intermittently restricted Cloudflare IPs. **Do not migrate to Cloudflare** without running a multi-ISP reachability test (MPT, ATOM, Ooredoo/U9, Mytel) without VPN.
+- **Recommended Scale Escape Hatch:** If traffic outgrows Vercel Hobby, Myanmar blocks `vercel.app`, or paid subscriptions return later, migrate to **Firebase Hosting + Google Cloud Run** (existing `Dockerfile`/`server/index.mjs`, zero code rewrite, 32 MB body limit, ~2M free Cloud Run requests/mo on Blaze) after passing the Myanmar ISP reachability spike.
+
+---
+
+## 5. Database Alternatives Comparison (Why Hybrid Atlas + Turso Wins)
 
 | Database | Free Allowance | Pros | Cons / Catch |
 | :--- | :--- | :--- | :--- |
-| **MongoDB Atlas M0** *(Current)* | **512 MB** storage, ~100 ops/sec, 500 max conns, 10 GB/7d transfer | Zero rewrite; native fit for nested JSON mind maps; no daily read/write count cap | Only 512 MB (fills fast if images stay inside Mongo); no automated backups; pauses after 30 days of zero activity |
-| **Turso (libSQL / SQLite)** | **5 GB** storage, 500M reads / 10M writes per mo | 10× more free storage; no auto-pause; edge-replicated reads | Full SQL rewrite; frequent 45s auto-save writes consume row-write quota |
-| **Cloudflare D1 (SQLite)** | **5 GB** storage, 5M reads / 100k writes per day | 5 GB free; tight Workers integration | Hard daily errors past 100k writes/day; Workers-only; SQL rewrite; Myanmar Cloudflare risk |
-| **Neon (Serverless Postgres)** | **1 GB/project**, 100 compute-hours/mo | Real Postgres; git-like branching; no 7-day pause | Cold starts (scales to zero after 5 min idle); 100 CU-hours cap under steady traffic; SQL rewrite |
-| **Supabase (Postgres + BaaS)** | **500 MB** DB + 1 GB file storage + 50k MAU auth | Batteries-included Auth + Storage + SQL | **Pauses after 7 days of inactivity** on free tier; max 2 projects; heavier platform than needed; SQL rewrite |
+| **Hybrid: Atlas M0 + Turso Free** *(Selected)* | **512 MB** Atlas + **5 GB** Turso (500M reads, 10M writes/mo) | 10× more map/image storage; **zero rewrite** of auth/vault/trials/admin; stateless HTTP for maps; no 7-day pause | Two DB connections (`MONGODB_URI` + `TURSO_DATABASE_URL`); requires WebP compression for BLOBs |
+| **Atlas M0 Only** *(Current Baseline)* | **512 MB** total, ~100 ops/sec, 500 max conns | Zero setup | Fits only ~49 uncompressed / ~280 compressed image users |
+| **Cloudflare D1** | **5 GB**, 5M reads / 100k writes/day | Native Workers binding | Hard daily errors > 100k writes/day; Workers-only; SQL rewrite; Myanmar Cloudflare block risk |
+| **Neon (Postgres)** | **1 GB/project**, 100 CU-hours/mo | Real Postgres; branching; no 7-day pause | Cold starts (scales to zero); 100 CU-hr cap under steady traffic; full SQL rewrite |
+| **Supabase** | **500 MB** DB + 1 GB file storage | Auth + Storage + SQL bundled | **Pauses after 7 days inactivity**; max 2 projects; full SQL rewrite |
 
 ---
 
-## 5. Per-User Image Cap & Atlas M0 Capacity Math
+## 6. Multi-User Readiness Verdict & Scale Triggers
 
-With Atlas M0's **512 MB** total storage (~62 MB reserved for indexes, `users`, `trial_ledger`, `payment_submissions`, and `ai_usage_logs` → **~450 MB usable** for maps + uploads) and an average of **~100 KB** of mind map JSON per signed-in user:
+> **Verdict:** Under **Sprint 4 (Hybrid Atlas + Turso + 3-Image WebP Cap + Admin 10m Auto-Save)** and **Sprint 7 (Pure Voluntary Donations)**, LazyMindmap can sustainably support **~3,125 signed-in image-uploading users, 100,000+ accounts, and unlimited local guests at \$0/month** on Vercel Hobby + Atlas M0 + Turso Free.
 
-| Scenario (3-Image Cap per Free User, per [ADR-0010](../adr/0010-per-user-image-quota.md)) | Server Storage / User | Max Signed-In Users on Atlas M0 |
-| :--- | :--- | :--- |
-| **Worst Case** (3 × 3 MB uncompressed images + ~100 KB maps) | **~9.1 MB** | **~49 users** |
-| **With Sprint 4 Compression** (3 × ~500 KB WebP images + ~100 KB maps) | **~1.6 MB** | **~280 users** |
-| **With Sprint 7 Binary Offload** (images moved to object storage; ~100 KB maps only in Mongo) | **~100 KB** in Atlas | **~4,500 users** in Atlas *(plus ~1,130 heavy-image users per 10 GB object storage)* |
-
-*(Note: **Guest users** store everything in browser IndexedDB and use **0 bytes** of Atlas or object storage.)*
-
-### Serverless Connection & Auto-Save Math
-- `server/mongoDb.mjs` currently sets `maxPoolSize: 10`. On serverless (Vercel/Cloud Run), 50 concurrent instances × 10 = 500 connections (Atlas M0/Flex ceiling). **Sprint 4 lowers `maxPoolSize` to `3–5`** in serverless environments.
-- At ~100 ops/sec on M0, ~50–100 simultaneous active editors with 4.5s debounce / 45s auto-save can trigger throttling.
-
----
-
-## 6. Multi-User Readiness Verdict & Upgrade Path
-
-> **Verdict:** Ready for **early beta / hobby traffic** (especially with Sprint 4's 3-image cap + WebP compression raising M0 capacity from ~49 to ~280 image-uploading users, plus unlimited local guests). **NOT ready for commercial multi-user scale** until Sprint 7 resolves Vercel's non-commercial ToS, Myanmar ISP reachability, and Mongo binary storage.
-
-### Sequenced Path to Commercial Launch
-1. **Sprint 4 (Storage Safety — Immediate):** Enforce 3-image Free cap + client WebP compression (`ADR-0010`), tune `maxPoolSize: 3–5`, add per-`uid` rate limits, and set Atlas 80% storage alerts.
-2. **Sprint 7 (Commercial Gate):**
-   - Run Myanmar multi-ISP reachability spike (`ADR-0009`).
-   - Migrate hosting to **Firebase Hosting + Cloud Run** (or verified reachable commercial host) + paid **Gemini API** billing.
-   - Offload `uploads` and `payment_receipts` binaries to spike-verified **object storage** (`ADR-0008`: Firebase Storage/GCS, Backblaze B2, or R2).
-   - Upgrade Atlas M0 → **Flex ($8–$30/mo capped)** or **M10 (~$57+/mo)** once traffic requires automated backups and > 100 ops/sec.
+### Optional Scale Triggers (Post-MVP / Growth)
+1. **Turso approaches 80% of 5 GB (~4 GB):** Trigger [ADR-0008](../adr/0008-uploads-object-storage.md) to offload `uploads` BLOBs to spike-verified object storage (Firebase Storage/GCS, Backblaze B2, or R2).
+2. **Vercel Hobby limits hit / Myanmar blocks `vercel.app` / Paid plans return:** Run the Myanmar ISP reachability spike ([ADR-0009](../adr/0009-commercial-hosting-platform.md)) and migrate to **Firebase Hosting + Cloud Run** (or Vercel Pro).
+3. **Trial AI traffic grows:** Move `GEMINI_TRIAL_API_KEY` to paid Google AI billing or rely primarily on user BYOK (9 providers).

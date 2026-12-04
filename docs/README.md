@@ -12,7 +12,7 @@ Welcome to the engineering, architecture, design, and planning documentation for
 
 ### Architecture & Infrastructure
 - [System Architecture Overview](./architecture/overview.md) — High-level C4 context/container diagrams, key file map, core data flows, and planned architectural changes.
-- [Storage, Deployment & Capacity Report](./architecture/storage-and-deployment.md) — Current Vercel, MongoDB Atlas, Firebase Auth, and Gemini quotas, capacity math, multi-user readiness verdict, and upgrade path.
+- [Storage, Deployment & Capacity Report](./architecture/storage-and-deployment.md) — Hybrid Atlas M0 + Turso Free capacity math, pure donations hosting rules, Myanmar ISP reachability caveats, and scale triggers.
 
 ### Architecture Decision Records (ADRs)
 - [ADR Template](./adr/0000-template.md)
@@ -23,9 +23,10 @@ Welcome to the engineering, architecture, design, and planning documentation for
 - [ADR-0005: Deep Teal Brand Color System](./adr/0005-brand-deep-teal-color-system.md) *(Proposed — Sprint 8)*
 - [ADR-0006: Client-Side Internationalization (i18n) Strategy](./adr/0006-i18n-strategy.md) *(Proposed — Sprint 6)*
 - [ADR-0007: Low-Resource Local Onboarding State for Guests](./adr/0007-onboarding-state-local.md) *(Proposed — Sprint 5)*
-- [ADR-0008: Offload Binary Uploads to S3-Compatible Object Storage](./adr/0008-uploads-object-storage.md) *(Proposed — Sprint 7)*
-- [ADR-0009: Commercial Hosting Platform & Myanmar Reachability Gate](./adr/0009-commercial-hosting-platform.md) *(Proposed — Sprint 7)*
+- [ADR-0008: Offload Binary Uploads to Object Storage (Optional Scale Trigger)](./adr/0008-uploads-object-storage.md) *(Proposed — Sprint 7)*
+- [ADR-0009: Hosting Platform Strategy (Donations-First Vercel Hobby + Scale Trigger)](./adr/0009-commercial-hosting-platform.md) *(Proposed — Sprint 7)*
 - [ADR-0010: Per-User Image Quota & Client-Side Compression](./adr/0010-per-user-image-quota.md) *(Proposed — Sprint 4)*
+- [ADR-0011: Hybrid Atlas + Turso Storage Split & Admin-Only 10-Minute Cloud Auto-Save](./adr/0011-hybrid-atlas-turso-storage-and-autosave.md) *(Proposed — Sprint 4)*
 
 ### Roadmap, Design & Process
 - [Sprint Roadmap](./roadmap/sprints.md) — Multi-sprint delivery plan (Sprints 0–8) with goals, user stories, acceptance criteria, risks, and dependency graph.

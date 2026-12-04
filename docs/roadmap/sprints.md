@@ -12,17 +12,17 @@
 | **Sprint 1** | 2 weeks | Tablet & Mobile UX (Pointer Events, Pinch & Sheet) | Planned | [ADR-0003](../adr/0003-pointer-events-touch-input.md) |
 | **Sprint 2** | 2 weeks | Search Panel (Pagination + Index) & Mac-Style Tidy Arrange | Planned | — |
 | **Sprint 3** | 2 weeks | AI Overhaul (Bloat Removal, 9 Providers, Live Models) | Planned | [ADR-0004](../adr/0004-multi-provider-llm-registry-live-models.md) |
-| **Sprint 4** | 2 weeks | Storage Safety (Per-User Image Quota, Compression & Pool Tuning) | Planned | [ADR-0010](../adr/0010-per-user-image-quota.md) |
+| **Sprint 4** | 2 weeks | Hybrid Storage (Atlas + Turso), Image Quota & Admin 10m Auto-Save | Planned | [ADR-0010](../adr/0010-per-user-image-quota.md), [ADR-0011](../adr/0011-hybrid-atlas-turso-storage-and-autosave.md) |
 | **Sprint 5** | 2 weeks | First-Time Guest Keyboard Onboarding | Planned | [ADR-0007](../adr/0007-onboarding-state-local.md) |
 | **Sprint 6** | 2 weeks | Internationalization (`en`, `my`, `th`, `ja`, `zh-Hans`) | Planned *(New Session)* | [ADR-0006](../adr/0006-i18n-strategy.md) |
-| **Sprint 7** | 2 weeks | Commercial Readiness (ISP Spike, Hosting Migration, Object Storage & Legal) | Planned *(Pre-Launch Gate)* | [ADR-0009](../adr/0009-commercial-hosting-platform.md), [ADR-0008](../adr/0008-uploads-object-storage.md) |
+| **Sprint 7** | 2 weeks | Donations Mode, Legal & Optional Scale Gate | Planned | [ADR-0009](../adr/0009-commercial-hosting-platform.md), [ADR-0008](../adr/0008-uploads-object-storage.md) |
 | **Sprint 8** | 2 weeks | Aesthetics & Brand Polish (Deep Teal Color System) | Planned | [ADR-0005](../adr/0005-brand-deep-teal-color-system.md) |
 
 ---
 
 ## Sprint 0 — Documentation, Architecture & Capacity Audit *(Done)*
 
-- **Goal:** Establish architecture diagrams, ADRs, multi-user storage/deployment capacity verdict, brand color rules, sprint plan, and ready-to-run i18n session prompt.
+- **Goal:** Establish architecture diagrams, ADRs, hybrid Atlas + Turso capacity plan, pure donations hosting strategy, brand color rules, sprint plan, and ready-to-run i18n session prompt.
 - **Deliverables:** `docs/` hierarchy and `AGENTS.md` cross-references.
 
 ---
@@ -99,23 +99,28 @@
 
 ---
 
-## Sprint 4 — Storage Safety (Per-User Image Quota, Compression & Pool Tuning)
+## Sprint 4 — Hybrid Storage (Atlas + Turso), Image Quota & Admin 10m Auto-Save
 
 - **Duration:** 2 weeks
-- **Goal:** Protect MongoDB Atlas M0 and prevent single-user storage exhaustion immediately, before adding commercial traffic.
-- **Linked ADR:** [ADR-0010](../adr/0010-per-user-image-quota.md)
+- **Goal:** Split heavy map & image storage into Turso Free (5 GB) while keeping auth/vault/admin in Atlas M0 (512 MB), enforce a 3-image WebP quota, and move cloud auto-save to an Admin-controlled 10-minute (`600s`) interval.
+- **Linked ADRs:** [ADR-0010](../adr/0010-per-user-image-quota.md), [ADR-0011](../adr/0011-hybrid-atlas-turso-storage-and-autosave.md)
 
 ### User Stories & Acceptance Criteria
-1. **Per-User Image Quota (`POST /api/uploads`, `DELETE /api/uploads/:id`)**
-   - Enforce max **3 images** per Free signed-in user (`<= 3 MB` pre-compression), **30 images** default for Pro (configurable in `admin_config`), unlimited for Admins, and no server quota for Guests (local IndexedDB only).
-   - Track per-`uid` count + byte totals in MongoDB `uploads` (indexed by `uid`) and return HTTP `413` / `429` with clear `IMAGE_QUOTA_EXCEEDED` messaging.
-2. **Client-Side WebP Compression (`src/utils/storage.ts`)**
-   - Resize uploaded photos to `<= 1600 px` longest edge and compress to WebP (`<= 600 KB` target) before upload.
-3. **Serverless Pool & Rate-Limit Hardening**
+1. **Turso Adapter & Hybrid DB Router**
+   - Create `server/tursoDb.mjs` (`@libsql/client`) for `user_maps` (`listMaps`, `getMap`, `saveMap`, `deleteMap`) and `uploads` (`saveUploadedFile`, `getUploadedFile`, `deleteUploadedFile`, `getUserUploadStats`).
+   - Update `server/db.mjs` to route maps & uploads to `tursoDb.mjs` when `TURSO_DATABASE_URL` + `TURSO_AUTH_TOKEN` are set alongside `MONGODB_URI`, while keeping `users`, `byok_vault`, `trial_ledger`, `ai_usage_logs`, and `admin_config` in `server/mongoDb.mjs`.
+   - Document `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` in `.env.example`.
+2. **Per-User Image Quota & Client-Side WebP Compression**
+   - Compress photos on the client in `src/utils/storage.ts` (`<= 1600 px` longest edge, WebP `<= 600 KB` target; reject raw files `> 3 MB`).
+   - Enforce **3 images** max per signed-in user on `POST /api/uploads` (HTTP `413`/`429` with `IMAGE_QUOTA_EXCEEDED`), unlimited for Admins, and reclaim quota on `DELETE /api/uploads/:id` (Guests stay local in IndexedDB).
+3. **Admin-Only Cloud Auto-Save Interval (Default `600s` = 10 min)**
+   - Store `autoSaveIntervalSec` (default `600`) in `admin_config` (`server/mongoDb.mjs`), expose it in `server/api.mjs`, and add an Admin-only interval & image-cap editor in `src/components/AdminDashboardModal.tsx`.
+   - Remove the user-facing `Auto-save interval` `<select>` from `src/components/TopToolbar.tsx`; keep **4.5s debounce to local IndexedDB** in `src/App.tsx` so local edits never get lost, flushing cloud sync to Turso on the 10-min timer, manual `Ctrl+S`, or `visibilitychange`.
+4. **Serverless Pool & Rate-Limit Hardening**
    - Lower `maxPoolSize` to `3–5` when `VERCEL` env is active in `server/mongoDb.mjs`.
-   - Add per-`uid` / per-IP rate limiting on `/api/maps`, `/api/uploads`, and `/api/llm/*`, plus Atlas storage monitoring at 80%.
+   - Add per-`uid` / per-IP rate limiting on `/api/maps`, `/api/uploads`, and `/api/llm/*`, plus Atlas 80% storage monitoring alerts.
 
-- **Key Files:** `src/utils/storage.ts`, `server/api.mjs`, `server/mongoDb.mjs`, `src/__tests__/authBillingAdmin.test.ts`.
+- **Key Files:** `server/tursoDb.mjs` *(new)*, `server/db.mjs`, `server/mongoDb.mjs`, `server/api.mjs`, `src/utils/storage.ts`, `src/App.tsx`, `src/components/TopToolbar.tsx`, `src/components/AdminDashboardModal.tsx`, `.env.example`, `src/__tests__/authBillingAdmin.test.ts`.
 
 ---
 
@@ -148,25 +153,23 @@
 
 ---
 
-## Sprint 7 — Commercial Readiness (ISP Spike, Hosting Migration, Object Storage & Legal)
+## Sprint 7 — Donations Mode, Legal & Optional Scale Gate
 
 - **Duration:** 2 weeks
-- **Goal:** Complete the Myanmar ISP reachability gate, move to ToS-compliant commercial hosting and object storage, and ship Terms & Conditions / Privacy Policy before accepting public paid KBZPay traffic.
+- **Goal:** Align LazyMindmap cleanly with Vercel Hobby via **pure voluntary donations** (removing `payment_receipts` and paid unlocks), ship Terms & Conditions + Privacy Policy, and keep ISP spike / object storage ready as scale triggers.
 - **Linked ADRs:** [ADR-0009](../adr/0009-commercial-hosting-platform.md), [ADR-0008](../adr/0008-uploads-object-storage.md)
 
 ### User Stories & Acceptance Criteria
-1. **Myanmar Multi-ISP Reachability Spike**
-   - Deploy hello-world endpoints on `*.pages.dev`, Cloudflare custom domain, `web.app` + Cloud Run, and `*.vercel.app` and test without VPN across MPT, ATOM, Ooredoo/U9, and Mytel (mobile + fiber).
-2. **Hosting Migration & Budget Guardrails (`ADR-0009`)**
-   - Migrate to **Firebase Hosting + Cloud Run** (recommended if Google passes) or verified reachable alternative, configure Blaze/platform billing alerts, and move `GEMINI_MANAGED_API_KEY` to paid Gemini API billing.
-   - Upgrade Atlas M0 → Flex/M10 when active traffic warrants backups & > 100 ops/sec.
-3. **Object Storage Binary Offload (`ADR-0008`)**
-   - Move `uploads` and `payment_receipts` binaries out of MongoDB via presigned URLs (`POST /api/uploads/presign`) to the spike-verified object store (Firebase Storage/GCS, Backblaze B2, or Cloudflare R2), preserving legacy `mongo:` fallback reads.
-4. **Terms & Conditions + Privacy Policy + KBZPay Consent**
+1. **Convert Billing Modal to Pure Voluntary Donations (`ADR-0009`)**
+   - Update `SubscriptionModal.tsx` and `server/api.mjs` to show a voluntary support / KBZPay QR donation modal with **zero** unlocked features, **zero** Managed Pro quotas, **no** receipt file upload, and **no** `payment_receipts` storage.
+   - Ensure users rely on free core features + BYOK AI (9 providers) + optional limited trial, keeping Vercel Hobby (\$0) ToS-compliant.
+2. **Terms & Conditions + Privacy Policy**
    - Accessible native `<dialog>` / routes linked from Hamburger → **Tools & Help** and `AuthModal.tsx` sign-up checkbox.
-   - Covers local IndexedDB vs cloud MongoDB, external AI providers, BYOK vault vs RAM boundaries, KBZPay verification & refund policy, governing law placeholder, and a **"Draft template — not legal advice; review by counsel recommended prior to commercial launch"** notice.
+   - Covers local IndexedDB vs hybrid Atlas/Turso storage, external AI providers, BYOK vault vs RAM boundaries, voluntary non-refundable donations, governing law placeholder, and a **"Draft template — not legal advice; review by counsel recommended prior to launch"** notice.
+3. **Optional Scale Triggers (`ADR-0008`, `ADR-0009`)**
+   - Triggered only if Turso exceeds ~80% of 5 GB, Vercel Hobby bandwidth/invocation caps hit, Myanmar blocks `vercel.app`, or paid subscriptions return: run Myanmar multi-ISP spike (MPT, ATOM, Ooredoo/U9, Mytel) → migrate to Firebase Hosting + Cloud Run and/or offload `uploads` to GCS/B2/R2.
 
-- **Key Files:** `server/api.mjs`, `server/mongoDb.mjs`, `Dockerfile`, `firebase.json`, `src/components/AuthModal.tsx`, `src/components/Modals.tsx`, `src/components/TopToolbar.tsx`.
+- **Key Files:** `src/components/SubscriptionModal.tsx`, `src/components/AuthModal.tsx`, `src/components/Modals.tsx`, `src/components/TopToolbar.tsx`, `server/api.mjs`.
 
 ---
 
@@ -195,18 +198,18 @@ flowchart LR
   S0["Sprint 0: Docs & ADRs (Done)"] --> S1["Sprint 1: Tablet & Mobile UX"]
   S0 --> S2["Sprint 2: Search & Tidy Arrange"]
   S0 --> S3["Sprint 3: AI Overhaul"]
-  S0 --> S4["Sprint 4: Storage Safety & Image Quota"]
+  S0 --> S4["Sprint 4: Hybrid Atlas+Turso & 10m Auto-Save"]
   S0 --> S5["Sprint 5: Guest Onboarding"]
   S1 --> S6["Sprint 6: i18n (New Session)"]
   S2 --> S6
   S3 --> S6
   S4 --> S6
   S5 --> S6
-  S4 --> S7["Sprint 7: Commercial Readiness & Hosting Gate"]
+  S4 --> S7["Sprint 7: Donations Mode, Legal & Scale Gate"]
   S6 --> S8["Sprint 8: Deep Teal Aesthetics"]
 ```
 
-- **Sprints 1–5** deliver core UX, AI, storage safety, and onboarding independent of hosting migration.
-- **Sprint 6 (i18n)** runs after S1–S5 so UI copy across redesigned mobile, search, AI, and onboarding screens is settled before translation extraction.
-- **Sprint 7 (Commercial Readiness)** must pass the Myanmar ISP reachability spike and complete before public commercial KBZPay scaling.
-- **Sprint 8 (Aesthetics)** runs last as a clean token/theme pass without delaying core engineering milestones.
+- **Sprints 1–5** deliver core UX, AI, hybrid Turso+Atlas storage safety, and onboarding on the existing host.
+- **Sprint 6 (i18n)** runs after S1–S5 so UI copy across redesigned mobile, search, AI, storage, and onboarding screens is settled before translation extraction.
+- **Sprint 7 (Donations & Legal)** completes the pure-donations compliance pass and prepares optional scale triggers.
+- **Sprint 8 (Aesthetics)** runs last as a clean token/theme pass.

@@ -1,45 +1,45 @@
 # ADR-0010: Per-User Image Quota & Client-Side Compression
 
 - **Status:** Proposed
-- **Date:** 2026-12-04
+- **Date:** 2026-12-04 *(Revised for Uniform Free Quota + Turso Hybrid Storage)*
 - **Target Sprint:** Sprint 4
 
 ## Context
 
-Currently, `server/api.mjs` enforces a per-file upload limit (3 MB on Vercel, 25 MB self-hosted) but imposes **no per-user image count or total byte quota**. On MongoDB Atlas M0's **512 MB** limit (with ~450 MB usable after indexes, user profiles, trial ledgers, and AI logs):
-- A single user uploading unlimited 3 MB photos can exhaust the cluster for everyone.
-- Even at 3 images × 3 MB uncompressed (~9.1 MB/user with ~100 KB of mind map JSON), Atlas M0 fits only **~49 active image-uploading users**.
+Currently, `server/api.mjs` enforces a per-file upload limit (3 MB on Vercel, 25 MB self-hosted) but imposes **no per-user image count or total byte quota**. Under the hybrid Atlas M0 + Turso architecture ([ADR-0011](./0011-hybrid-atlas-turso-storage-and-autosave.md)):
+- Without a per-user cap, a single user uploading dozens of images can exhaust Turso's **5 GB** free pool (or Atlas M0's 512 MB fallback).
+- Turso/libSQL buffers inline BLOB payloads in memory over HTTP/Hrana, so large multi-megabyte image writes degrade edge latency and memory.
 
-Regardless of which hosting provider or object store is chosen in Sprint 7 ([ADR-0008](./0008-uploads-object-storage.md), [ADR-0009](./0009-commercial-hosting-platform.md)), client-side compression and per-user quotas are required early to protect the free database.
+Client-side compression and a strict per-user quota protect free-tier storage regardless of hosting platform.
 
 ## Decision
 
-Implement **per-user upload quotas** and **automatic client-side image compression** in Sprint 4:
+Implement **uniform per-user upload quotas** and **automatic client-side WebP compression** in Sprint 4:
 
-1. **Tier Quotas (Server-Enforced):**
+1. **Tier Quotas (Server-Enforced — Donations-Only Compatible):**
    - **Guests:** Local IndexedDB only — **0 bytes** on server, no server quota.
-   - **Free Signed-In Users:** Maximum **3 images** total, each `<= 3 MB` pre-compression (or `<= 1.8 MB` post-compression total per user).
-   - **Pro Users (KBZPay):** Default **30 images** total (configurable via `admin_config` in MongoDB).
+   - **Signed-In Users:** Maximum **3 images** total (`maxImagesPerUser`, configurable by Admin in `admin_config`), each `<= 3 MB` pre-compression (`<= 600 KB` post-compression target). *(No paid/donor higher quota tier while on Vercel Hobby per [ADR-0009](./0009-commercial-hosting-platform.md).)*
    - **Admin Accounts:** Unlimited.
 2. **Client-Side WebP Compression (`src/utils/storage.ts`):**
-   - Before uploading any photo (`image/*`, excluding animated GIFs/SVGs if preserved), resize longest edge to **`<= 1600 px`** and encode as **WebP** targeting **`<= 600 KB`** via offscreen `<canvas>`.
+   - Before uploading any photo (`image/*`, preserving SVGs/animated GIFs within raw byte limits), resize longest edge to **`<= 1600 px`** and encode as **WebP** targeting **`<= 600 KB`** via offscreen `<canvas>`.
    - Reject raw files exceeding **3 MB** (or configured server limit) with an inline validation message before network upload.
 3. **Server Enforcement (`POST /api/uploads` & `DELETE /api/uploads/:id`):**
-   - Maintain per-`uid` `uploadCount` and `uploadBytes` checks across `uploads` (indexed by `uid`) before persisting.
-   - Return **HTTP `413 Payload Too Large`** (single file too big) or **HTTP `429 Too Many Requests` / `403` quota-exceeded** with a clear machine-readable `code` (`IMAGE_QUOTA_EXCEEDED`) and human-readable explanation (`"Free accounts can store up to 3 cloud images. Delete an existing image or upgrade to Pro."`).
+   - Track per-`uid` `uploadCount` and `uploadBytes` via `getUserUploadStats(uid)` in `server/tursoDb.mjs` (or `mongoDb.mjs` fallback).
+   - Return **HTTP `413 Payload Too Large`** (single file too big) or **HTTP `429 Too Many Requests`** with machine-readable `code: "IMAGE_QUOTA_EXCEEDED"` and clear user guidance (`"Signed-in accounts can store up to 3 cloud images. Delete an existing image to upload a new one."`).
    - Decrement / reclaim quota cleanly when a user deletes an uploaded image.
 
 ## Consequences
 
 ### Positive
-- Raises realistic Atlas M0 capacity from **~49 users** (worst-case 3 × 3 MB) to **~280 users** (3 × ~500 KB compressed) while images remain in MongoDB, and **~4,500+ users** once binaries offload in Sprint 7.
+- With 3 compressed WebP images (~500 KB each) + ~100 KB maps (~1.6 MB/user), **Turso Free (5 GB)** fits **~3,125 signed-in image-uploading users** for **\$0** (and ~549 users worst-case at 3 × 3 MB).
+- Keeps individual Turso BLOBs compact (`<= 600 KB`) for fast Hrana HTTP reads/writes.
 - Eliminates single-user storage exhaustion / DoS risk immediately in Sprint 4.
 
 ### Negative / Trade-offs
-- Client-side `<canvas>` WebP re-encoding strips EXIF metadata (desirable for privacy) and adds ~100–300 ms per image upload on mobile devices.
-- Requires indexing `uploads` by `uid` and attributing ownership on existing `uploads` documents (`mongoDb.mjs`).
+- Client-side `<canvas>` WebP re-encoding strips EXIF metadata (desirable for privacy) and adds ~100–300 ms per upload on mobile devices.
+- Requires attributing `uid` ownership on all `uploads` rows/documents.
 
 ## Alternatives Considered
 
-- **Size limit per image only (no count cap):** Rejected because a user can still upload hundreds of 500 KB images and fill Atlas M0.
-- **Waiting until Sprint 7 (object storage offload):** Rejected because Atlas M0 remains vulnerable during beta testing in Sprints 4–6.
+- **Size limit per image only (no count cap):** Rejected because a user can still upload hundreds of 500 KB images and fill Turso's 5 GB limit.
+- **Waiting for external object storage (Sprint 7):** Rejected because free database storage remains exposed during Sprints 4–6.

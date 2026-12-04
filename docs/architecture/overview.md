@@ -51,6 +51,7 @@ flowchart LR
 
   subgraph Data["Persistence & External Services"]
     Atlas["MongoDB Atlas M0 (server/mongoDb.mjs)"]
+    Turso["Turso Free libSQL (Planned Sprint 4: server/tursoDb.mjs for maps & uploads)"]
     Providers["LLM APIs (Gemini, OpenAI, Anthropic, Custom)"]
   end
 
@@ -63,6 +64,7 @@ flowchart LR
   Router --> Crypto
   Router --> DBRouter
   DBRouter --> Atlas
+  DBRouter -.->|Sprint 4 Hybrid| Turso
   Router -->|Server-side fetch| Providers
 ```
 
@@ -108,9 +110,10 @@ Active proposals tracked in [docs/adr/](../adr/) and scheduled in the [Sprint Ro
 | :--- | :--- | :--- | :--- |
 | **Touch & Tablet Input** | Migrate mouse-only canvas/node listeners to Pointer Events + pinch zoom + long-press | [ADR-0003](../adr/0003-pointer-events-touch-input.md) | Sprint 1 |
 | **Multi-Provider AI & Live Models** | 8 major providers + custom; `GET/POST /api/llm/models` live fetch on drawer open | [ADR-0004](../adr/0004-multi-provider-llm-registry-live-models.md) | Sprint 3 |
-| **Per-User Image Quota** | Max 3 images Free (30 Pro) + client WebP compression + serverless pool tuning | [ADR-0010](../adr/0010-per-user-image-quota.md) | Sprint 4 |
+| **Hybrid Atlas + Turso & 10m Auto-Save** | Route `user_maps` & `uploads` to Turso (5 GB); keep auth/vault/admin in Atlas M0; Admin-only 10m cloud sync + 4.5s local IDB | [ADR-0011](../adr/0011-hybrid-atlas-turso-storage-and-autosave.md) | Sprint 4 |
+| **Per-User Image Quota** | Max 3 images per signed-in user + client WebP compression + serverless pool tuning | [ADR-0010](../adr/0010-per-user-image-quota.md) | Sprint 4 |
 | **Guest Onboarding State** | Single-key `lm_onboarding` bitmask in `localStorage` | [ADR-0007](../adr/0007-onboarding-state-local.md) | Sprint 5 |
 | **Internationalization** | Lazy JSON catalogs (`en`, `my`, `th`, `ja`, `zh-Hans`), `Intl.PluralRules`, Noto fonts | [ADR-0006](../adr/0006-i18n-strategy.md) | Sprint 6 |
-| **Commercial Hosting & ISP Gate** | Myanmar multi-ISP reachability spike; Firebase Hosting + Cloud Run vs Vercel Pro/CF | [ADR-0009](../adr/0009-commercial-hosting-platform.md) | Sprint 7 |
-| **Binary Upload Offloading** | Move images/receipts from MongoDB to spike-verified object storage (GCS/B2/R2) | [ADR-0008](../adr/0008-uploads-object-storage.md) | Sprint 7 |
+| **Donations Mode & Hosting Gate** | Pure voluntary donations on Vercel Hobby (\$0); Firebase Hosting + Cloud Run spike as scale trigger | [ADR-0009](../adr/0009-commercial-hosting-platform.md) | Sprint 7 |
+| **Binary Upload Offloading** | Optional scale trigger (> 5 GB Turso): offload images to GCS/B2/R2 | [ADR-0008](../adr/0008-uploads-object-storage.md) | Sprint 7 |
 | **Brand & Design Tokens** | Deep teal/sea-green accent system replacing vermilion | [ADR-0005](../adr/0005-brand-deep-teal-color-system.md) | Sprint 8 |
