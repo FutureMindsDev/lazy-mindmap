@@ -1,0 +1,156 @@
+import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import {
+  formatSearchIndexBadge,
+  paginateSearchResults,
+  SEARCH_PAGE_SIZE,
+  splitTextByQuery,
+  type SearchResultItem,
+} from "../utils/searchUtils";
+
+interface SearchResultsPanelProps {
+  query: string;
+  matches: SearchResultItem[];
+  activeIndex: number;
+  page: number;
+  onPageChange: (page: number) => void;
+  onSelectMatch: (globalIndex: number) => void;
+  onClose: () => void;
+}
+
+function HighlightedText({ text, query }: { text: string; query: string }) {
+  const segments = splitTextByQuery(text, query);
+  return (
+    <>
+      {segments.map((seg, idx) =>
+        seg.match ? (
+          <mark key={idx} className="mf-search-mark">
+            {seg.text}
+          </mark>
+        ) : (
+          <span key={idx}>{seg.text}</span>
+        )
+      )}
+    </>
+  );
+}
+
+export function SearchResultsPanel({
+  query,
+  matches,
+  activeIndex,
+  page,
+  onPageChange,
+  onSelectMatch,
+  onClose,
+}: SearchResultsPanelProps) {
+  const pageSlice = paginateSearchResults(matches, page, SEARCH_PAGE_SIZE);
+  const trimmedQuery = query.trim();
+
+  return (
+    <aside
+      className="mf-search-panel"
+      aria-label="Search results"
+      onMouseDown={(e) => e.stopPropagation()}
+    >
+      <div className="mf-search-panel-header">
+        <div className="mf-search-panel-title-wrap">
+          <h2 className="mf-search-panel-title">Search Results</h2>
+          <span className="mf-search-panel-count" aria-live="polite">
+            {formatSearchIndexBadge(activeIndex, matches.length)}
+          </span>
+        </div>
+        <button
+          type="button"
+          className="mf-btn mf-search-panel-close"
+          aria-label="Close search results panel"
+          title="Close search (Esc)"
+          onClick={onClose}
+        >
+          <X size={14} aria-hidden="true" />
+        </button>
+      </div>
+
+      {matches.length === 0 ? (
+        <div className="mf-search-panel-empty">
+          No matching nodes for “{trimmedQuery}”.
+        </div>
+      ) : (
+        <>
+          <div className="mf-search-panel-list" role="list">
+            {pageSlice.items.map((item, offset) => {
+              const globalIndex = pageSlice.startIndex + offset;
+              const isActive = globalIndex === activeIndex;
+              const breadcrumbText = item.breadcrumb.join(" › ");
+
+              return (
+                <button
+                  key={item.nodeId}
+                  type="button"
+                  role="listitem"
+                  aria-current={isActive ? "true" : undefined}
+                  className={`mf-search-result-card ${isActive ? "is-active" : ""}`}
+                  onClick={() => onSelectMatch(globalIndex)}
+                >
+                  <div className="mf-search-result-meta">
+                    <span className="mf-search-result-num">#{globalIndex + 1}</span>
+                    <span className="mf-search-result-breadcrumb" title={breadcrumbText}>
+                      {breadcrumbText}
+                    </span>
+                  </div>
+
+                  {(item.isHiddenByCollapse || (item.matchedInNotes && !item.matchedInText)) && (
+                    <div className="mf-search-result-badges">
+                      {item.isHiddenByCollapse && (
+                        <span className="mf-search-result-badge">Hidden branch</span>
+                      )}
+                      {item.matchedInNotes && !item.matchedInText && (
+                        <span className="mf-search-result-badge">In notes</span>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="mf-search-result-text">
+                    <HighlightedText text={item.node.text || "Untitled"} query={trimmedQuery} />
+                  </div>
+
+                  {item.matchedInNotes && item.node.notes && (
+                    <div className="mf-search-result-notes">
+                      <span className="mf-search-result-notes-label">Notes</span>
+                      <div className="mf-search-result-notes-body">
+                        <HighlightedText text={item.node.notes} query={trimmedQuery} />
+                      </div>
+                    </div>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="mf-search-pagination">
+            <button
+              type="button"
+              className="mf-chip-btn mf-search-page-btn"
+              disabled={!pageSlice.hasPrevPage}
+              onClick={() => onPageChange(pageSlice.page - 1)}
+            >
+              <ChevronLeft size={14} aria-hidden="true" />
+              <span>Prev</span>
+            </button>
+            <span className="mf-search-page-info">
+              Page {pageSlice.page} / {pageSlice.totalPages}
+            </span>
+            <button
+              type="button"
+              className="mf-chip-btn mf-search-page-btn"
+              disabled={!pageSlice.hasNextPage}
+              onClick={() => onPageChange(pageSlice.page + 1)}
+            >
+              <span>Next</span>
+              <ChevronRight size={14} aria-hidden="true" />
+            </button>
+          </div>
+        </>
+      )}
+    </aside>
+  );
+}

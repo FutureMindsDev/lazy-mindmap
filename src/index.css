@@ -968,6 +968,11 @@ button svg[class*="lucide-chevron"] {
   margin-top: 2px;
 }
 
+.mf-tidy-menu-btn {
+  width: 100%;
+  margin-top: 10px;
+}
+
 .mf-menu-chip-grid {
   display: flex;
   flex-wrap: wrap;
@@ -1165,6 +1170,32 @@ button svg[class*="lucide-chevron"] {
   will-change: transform;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .mf-canvas-world.is-smooth-pan {
+    transition: transform var(--dur-3) var(--ease-spring);
+  }
+
+  .mf-canvas-world.is-tidying .mf-node:not(.is-dragging) {
+    transition:
+      transform 380ms var(--ease-spring),
+      box-shadow var(--dur-1) var(--ease-spring),
+      border-color var(--dur-1) var(--ease-spring);
+  }
+
+  .mf-canvas-world.is-tidying .mf-svg-branches {
+    animation: mf-tidy-edge-settle 380ms var(--ease-spring);
+  }
+}
+
+@keyframes mf-tidy-edge-settle {
+  from {
+    opacity: 0.42;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 .mf-canvas-viewport.is-panning .mf-canvas-world {
   pointer-events: none;
 }
@@ -1304,6 +1335,16 @@ button svg[class*="lucide-chevron"] {
   box-shadow: 0 0 0 3px var(--info), 0 0 0 7px color-mix(in srgb, var(--info) 24%, transparent);
   outline: 2px dashed var(--info);
   outline-offset: 4px;
+}
+
+.mf-node.is-search-match:not(.is-selected):not(.is-editing) {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-color) 45%, transparent), var(--shadow-1);
+}
+
+.mf-node.is-search-active:not(.is-editing) {
+  box-shadow: 0 0 0 2px var(--bg-canvas), 0 0 0 4px var(--accent-color),
+    0 0 0 8px color-mix(in srgb, var(--accent-color) 20%, transparent), var(--shadow-2);
+  z-index: 16;
 }
 
 .mf-canvas-viewport.tool-crosslink .mf-node:not(.is-crosslink-source):hover {
@@ -1803,13 +1844,13 @@ button svg[class*="lucide-chevron"] {
   background: var(--bg-raised);
   border: 1px solid var(--border-color);
   border-radius: 10px;
-  padding: 7px 10px;
+  padding: 6px 8px 6px 10px;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   box-shadow: var(--shadow-3);
   z-index: 45;
-  min-width: min(440px, 92vw);
+  width: min(490px, 92vw);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -1818,8 +1859,14 @@ button svg[class*="lucide-chevron"] {
   }
 }
 
+.mf-search-icon {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
 .mf-search-bar input {
   flex: 1;
+  min-width: 120px;
   border: 1px solid var(--border-color);
   border-radius: 7px;
   padding: 5px 9px;
@@ -1834,6 +1881,271 @@ button svg[class*="lucide-chevron"] {
   border-color: var(--accent-color);
   box-shadow: 0 0 0 3px var(--accent-soft);
   outline: none;
+}
+
+.mf-search-index-badge {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  padding: 3px 7px;
+  border-radius: var(--r-sm);
+  background: var(--bg-inset);
+  border: 1px solid var(--border-color);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.mf-search-nav-btn {
+  min-width: 30px;
+  min-height: 30px;
+  padding: 4px 6px;
+  flex-shrink: 0;
+}
+
+.mf-search-nav-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+/* Paginated Side Search Results Panel */
+.mf-search-panel {
+  position: fixed;
+  left: 14px;
+  top: 68px;
+  width: min(350px, calc(100vw - 28px));
+  max-height: calc(100vh - 148px);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-3);
+  z-index: 44;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mf-search-panel {
+    animation: mf-fade-in var(--dur-1) var(--ease-spring);
+  }
+}
+
+.mf-search-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border-color);
+  background: var(--bg-raised);
+}
+
+.mf-search-panel-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mf-search-panel-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.12rem;
+  font-weight: 400;
+  color: var(--text-primary);
+  line-height: 1.1;
+}
+
+.mf-search-panel-count {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  padding: 2px 7px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border-color);
+  background: var(--bg-inset);
+}
+
+.mf-search-panel-close {
+  min-width: 28px;
+  min-height: 28px;
+  padding: 4px;
+}
+
+.mf-search-panel-empty {
+  padding: 18px 14px;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  text-align: center;
+  word-break: break-word;
+}
+
+.mf-search-panel-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mf-search-result-card {
+  width: 100%;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 11px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border-color);
+  background: var(--bg-raised);
+  color: var(--text-primary);
+  cursor: pointer;
+  transition:
+    border-color var(--dur-1) var(--ease-spring),
+    background-color var(--dur-1) var(--ease-spring),
+    box-shadow var(--dur-1) var(--ease-spring);
+}
+
+@media (hover: hover) {
+  .mf-search-result-card:hover {
+    border-color: var(--border-strong);
+    background: var(--bg-elevated);
+  }
+}
+
+.mf-search-result-card.is-active {
+  border-color: var(--accent-color);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.mf-search-result-card:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.mf-search-result-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.mf-search-result-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--accent-color);
+  flex-shrink: 0;
+}
+
+.mf-search-result-breadcrumb {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mf-search-result-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.mf-search-result-badge {
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  padding: 1px 6px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border-color);
+  background: var(--bg-inset);
+  color: var(--text-muted);
+}
+
+.mf-search-result-text {
+  font-family: var(--font-node);
+  font-size: 0.84rem;
+  line-height: 1.45;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.mf-search-result-notes {
+  border-top: 1px dashed var(--border-color);
+  padding-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.mf-search-result-notes-label {
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.mf-search-result-notes-body {
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: var(--text-muted);
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.mf-search-mark {
+  background: color-mix(in srgb, var(--accent-color) 22%, transparent);
+  color: var(--text-primary);
+  border-radius: 3px;
+  padding: 0 2px;
+  font-weight: 600;
+}
+
+.mf-search-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--border-color);
+  background: var(--bg-raised);
+}
+
+.mf-search-page-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 30px;
+  padding: 4px 9px;
+}
+
+.mf-search-page-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.mf-search-page-info {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+@media (max-width: 720px) {
+  .mf-search-panel {
+    top: 112px;
+    left: 10px;
+    width: calc(100vw - 20px);
+    max-height: calc(100vh - 196px);
+  }
 }
 
 /* Side Drawer (A shortcut) */

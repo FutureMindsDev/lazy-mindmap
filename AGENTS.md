@@ -112,6 +112,8 @@ Defined in `src/types/mindmap.ts` (`"contrast" | "colorful" | "custom"`):
 | `src/components/FloatingCrossLinkToolbar.tsx` | Contextual floating bar for a single selected cross-link |
 | `src/components/MindMapNodeCard.tsx` | Rich node card rendering, inline Markdown editor, resize handles, photo actions |
 | `src/components/NodeSideDrawer.tsx` | `A` shortcut side inspector for extended notes and file attachments |
+| `src/components/SearchResultsPanel.tsx` | Paginated (3 per page) side search results panel with full node text & breadcrumbs |
+| `src/utils/searchUtils.ts` | Pure DFS search matching, pagination, index cycling, and highlight splitting |
 | `src/components/LlmAssistantDrawer.tsx` | Bottom-right circular FAB + sliding AI chatbox with Managed/BYOK mode tabs, Encrypted Vault/RAM selector, and file uploads |
 | `src/components/AuthModal.tsx` | Email/Google sign-in/sign-up/reset (with required legal consent checkbox) & verified account profile modal |
 | `src/components/DonateModal.tsx` | Static voluntary KBZPay QR support modal (zero unlocked features/quotas or payment forms) |

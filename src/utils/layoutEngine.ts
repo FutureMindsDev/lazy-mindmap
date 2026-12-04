@@ -14,6 +14,8 @@ export const DEFAULT_HORIZONTAL_GAP = 80;
 export const MIN_HORIZONTAL_GAP = 36;
 export const MAX_HORIZONTAL_GAP = 260;
 export const ROOT_TREE_GAP = 64;
+export const TIDY_GRID_SIZE = 24;
+export const TIDY_ROOT_GAP = 72;
 const V_GAP = 22;
 const ROOT_GAP_Y = 96;
 
@@ -62,7 +64,7 @@ function getVisibleChildren(doc: MindMapDocument, node: MindMapNode): MindMapNod
     .filter((child): child is MindMapNode => Boolean(child));
 }
 
-function measureSubtreeSpanHorizontal(
+export function measureSubtreeSpanHorizontal(
   doc: MindMapDocument,
   nodeId: string,
   measuredSizes?: SizeMap
@@ -1068,4 +1070,237 @@ export function computeFitViewport(
     y: containerHeight / 2 - cy * scale,
     scale,
   };
+}
+
+function normalizeZero(n: number): number {
+  return Object.is(n, -0) ? 0 : n;
+}
+
+export function snapToGrid(value: number, gridSize = TIDY_GRID_SIZE): number {
+  const safe = Math.max(1, gridSize);
+  return normalizeZero(Math.round(value / safe) * safe);
+}
+
+export function snapUpToGrid(value: number, gridSize = TIDY_GRID_SIZE): number {
+  const safe = Math.max(1, gridSize);
+  return normalizeZero(Math.ceil((value - 1e-9) / safe) * safe);
+}
+
+export function hasLayoutOverlap(
+  layouts: Record<string, LayoutNodeInfo>,
+  minGap = 0
+): boolean {
+  const items = Object.values(layouts);
+  for (let i = 0; i < items.length; i++) {
+    const a = items[i];
+    const boxA: RectBox = {
+      minX: a.x,
+      minY: a.y,
+      maxX: a.x + a.width,
+      maxY: a.y + a.height,
+    };
+    for (let j = i + 1; j < items.length; j++) {
+      const b = items[j];
+      const boxB: RectBox = {
+        minX: b.x,
+        minY: b.y,
+        maxX: b.x + b.width,
+        maxY: b.y + b.height,
+      };
+      if (boxesOverlap(boxA, boxB, minGap)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Resolves pairwise bounding-box overlaps across layout nodes using monotone
+ * minimum-penetration grid shifts so no two nodes collide.
+ */
+export function resolveBoundingBoxOverlaps(
+  layouts: Record<string, LayoutNodeInfo>,
+  minGap = TIDY_GRID_SIZE,
+  gridSize = TIDY_GRID_SIZE
+): Record<string, LayoutNodeInfo> {
+  const next: Record<string, LayoutNodeInfo> = {};
+  for (const [id, info] of Object.entries(layouts)) {
+    next[id] = { ...info };
+  }
+
+  const orderedIds = Object.keys(next).sort((idA, idB) => {
+    const a = next[idA];
+    const b = next[idB];
+    if (a.y !== b.y) return a.y - b.y;
+    if (a.x !== b.x) return a.x - b.x;
+    return idA.localeCompare(idB);
+  });
+
+  for (let pass = 0; pass < 64; pass++) {
+    let moved = false;
+    for (let i = 0; i < orderedIds.length; i++) {
+      const a = next[orderedIds[i]];
+      for (let j = i + 1; j < orderedIds.length; j++) {
+        const b = next[orderedIds[j]];
+        const boxA: RectBox = {
+          minX: a.x,
+          minY: a.y,
+          maxX: a.x + a.width,
+          maxY: a.y + a.height,
+        };
+        const boxB: RectBox = {
+          minX: b.x,
+          minY: b.y,
+          maxX: b.x + b.width,
+          maxY: b.y + b.height,
+        };
+        if (!boxesOverlap(boxA, boxB, minGap)) continue;
+
+        const pushRight = boxA.maxX + minGap - boxB.minX;
+        const pushDown = boxA.maxY + minGap - boxB.minY;
+        if (pushRight > 0 && pushRight < pushDown) {
+          b.x = normalizeZero(b.x + snapUpToGrid(pushRight, gridSize));
+        } else if (pushDown > 0) {
+          b.y = normalizeZero(b.y + snapUpToGrid(pushDown, gridSize));
+        } else if (pushRight > 0) {
+          b.x = normalizeZero(b.x + snapUpToGrid(pushRight, gridSize));
+        }
+        moved = true;
+      }
+    }
+    if (!moved) break;
+  }
+
+  return next;
+}
+
+interface LocalRootMetrics {
+  rootId: string;
+  localMinX: number;
+  localMinY: number;
+  localMaxX: number;
+  localMaxY: number;
+}
+
+function measureLocalRootTrees(
+  doc: MindMapDocument,
+  measuredSizes?: SizeMap,
+  isDark = false
+): LocalRootMetrics[] {
+  const metrics: LocalRootMetrics[] = [];
+  for (const rootId of doc.rootIds) {
+    const root = doc.nodes[rootId];
+    if (!root) continue;
+    const isolatedDoc: MindMapDocument = {
+      ...doc,
+      rootIds: [rootId],
+      nodes: {
+        ...doc.nodes,
+        [rootId]: {
+          ...root,
+          position: { x: 0, y: 0 },
+        },
+      },
+    };
+    const localLayout = computeMindMapLayout(isolatedDoc, measuredSizes, isDark);
+    let localMinX = Infinity;
+    let localMinY = Infinity;
+    let localMaxX = -Infinity;
+    let localMaxY = -Infinity;
+    for (const info of Object.values(localLayout)) {
+      if (info.x < localMinX) localMinX = info.x;
+      if (info.y < localMinY) localMinY = info.y;
+      if (info.x + info.width > localMaxX) localMaxX = info.x + info.width;
+      if (info.y + info.height > localMaxY) localMaxY = info.y + info.height;
+    }
+    if (!Number.isFinite(localMinX)) {
+      localMinX = -70;
+      localMinY = -22;
+      localMaxX = 70;
+      localMaxY = 22;
+    }
+    metrics.push({ rootId, localMinX, localMinY, localMaxX, localMaxY });
+  }
+  return metrics;
+}
+
+/**
+ * Computes Mac Finder / Freeform-style grid-snapped, overlap-free root positions
+ * respecting `doc.layout` (`mindmap`, `tree-right`, `org-chart`).
+ */
+export function computeTidyRootPositions(
+  doc: MindMapDocument,
+  measuredSizes?: SizeMap,
+  isDark = false,
+  gridSize = TIDY_GRID_SIZE
+): Record<string, { x: number; y: number }> {
+  const roots = measureLocalRootTrees(doc, measuredSizes, isDark);
+  const positions: Record<string, { x: number; y: number }> = {};
+  if (roots.length === 0) return positions;
+
+  const first = roots[0];
+  const firstNode = doc.nodes[first.rootId];
+  const anchorX = snapToGrid(firstNode?.position?.x ?? 0, gridSize);
+  const anchorY = snapToGrid(firstNode?.position?.y ?? 0, gridSize);
+  positions[first.rootId] = { x: anchorX, y: anchorY };
+
+  if (roots.length === 1) {
+    return positions;
+  }
+
+  if (doc.layout === "org-chart") {
+    const cols = Math.max(2, Math.ceil(Math.sqrt(roots.length)));
+    let rowTopY = anchorY + first.localMinY;
+    let prevWorldMaxX = anchorX + first.localMaxX;
+    let rowMaxBottomY = anchorY + first.localMaxY;
+
+    for (let i = 1; i < roots.length; i++) {
+      const m = roots[i];
+      const colIdx = i % cols;
+      if (colIdx === 0) {
+        rowTopY = rowMaxBottomY + TIDY_ROOT_GAP;
+        const cx = anchorX;
+        const cy = snapUpToGrid(rowTopY - m.localMinY, gridSize);
+        positions[m.rootId] = { x: cx, y: cy };
+        prevWorldMaxX = cx + m.localMaxX;
+        rowMaxBottomY = cy + m.localMaxY;
+      } else {
+        const cx = snapUpToGrid(prevWorldMaxX + TIDY_ROOT_GAP - m.localMinX, gridSize);
+        const cy = snapUpToGrid(rowTopY - m.localMinY, gridSize);
+        positions[m.rootId] = { x: cx, y: cy };
+        prevWorldMaxX = cx + m.localMaxX;
+        rowMaxBottomY = Math.max(rowMaxBottomY, cy + m.localMaxY);
+      }
+    }
+    return positions;
+  }
+
+  // `mindmap` (center-axis aligned columns) & `tree-right` (left-aligned columns)
+  const rowsPerCol = roots.length <= 4 ? roots.length : Math.ceil(Math.sqrt(roots.length));
+  const topAlignY = anchorY + first.localMinY;
+  let colCx = anchorX;
+  let colMaxWorldX = anchorX + first.localMaxX;
+  let prevWorldMaxY = anchorY + first.localMaxY;
+
+  for (let i = 1; i < roots.length; i++) {
+    const m = roots[i];
+    const rowIdx = i % rowsPerCol;
+    if (rowIdx === 0) {
+      const nextColItems = roots.slice(i, i + rowsPerCol);
+      const nextColMinLocalMinX = Math.min(...nextColItems.map((item) => item.localMinX));
+      colCx = snapUpToGrid(colMaxWorldX + TIDY_ROOT_GAP - nextColMinLocalMinX, gridSize);
+      const cy = snapUpToGrid(topAlignY - m.localMinY, gridSize);
+      positions[m.rootId] = { x: colCx, y: cy };
+      colMaxWorldX = colCx + m.localMaxX;
+      prevWorldMaxY = cy + m.localMaxY;
+    } else {
+      const cy = snapUpToGrid(prevWorldMaxY + TIDY_ROOT_GAP - m.localMinY, gridSize);
+      positions[m.rootId] = { x: colCx, y: cy };
+      colMaxWorldX = Math.max(colMaxWorldX, colCx + m.localMaxX);
+      prevWorldMaxY = cy + m.localMaxY;
+    }
+  }
+
+  return positions;
 }
