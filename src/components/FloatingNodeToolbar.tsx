@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -50,6 +51,7 @@ import type {
   NodeImage,
   NodeShape,
 } from "../types/mindmap";
+import type { ViewportOverlayLock } from "../utils/layoutEngine";
 import { getContrastTextColor, NODE_PALETTE_SWATCHES } from "../utils/themes";
 import { getNodeFormattingState } from "../utils/treeOps";
 
@@ -100,6 +102,7 @@ interface FloatingNodeToolbarProps {
   onBatchCollapse: (collapsed: boolean) => void;
   onDuplicateNodes: () => void;
   onDeleteNodes: () => void;
+  onActivePopoverLockChange?: (lock: ViewportOverlayLock | null) => void;
 }
 
 export function FloatingNodeToolbar({
@@ -137,6 +140,7 @@ export function FloatingNodeToolbar({
   onBatchCollapse,
   onDuplicateNodes,
   onDeleteNodes,
+  onActivePopoverLockChange,
 }: FloatingNodeToolbarProps) {
   const [panel, setPanel] = useState<ActivePanel>(null);
   const barRef = useRef<HTMLDivElement>(null);
@@ -211,7 +215,55 @@ export function FloatingNodeToolbar({
     };
   }, [panel]);
 
+  useLayoutEffect(() => {
+    if (!panel || isMulti || !anchorLayout) {
+      onActivePopoverLockChange?.(null);
+      return;
+    }
+    const popoverEl = barRef.current?.querySelector<HTMLElement>(".mf-ctx-popover");
+    const measureAndReport = () => {
+      const toolbarEl = toolbarRef.current;
+      const currentPopoverEl = barRef.current?.querySelector<HTMLElement>(".mf-ctx-popover");
+      const toolbarH = toolbarEl ? Math.ceil(toolbarEl.getBoundingClientRect().height) : 44;
+      const toolbarW = toolbarEl ? Math.ceil(toolbarEl.getBoundingClientRect().width) : 390;
+      const popoverH = currentPopoverEl ? Math.ceil(currentPopoverEl.scrollHeight) : 0;
+      const popoverW = currentPopoverEl ? Math.ceil(currentPopoverEl.offsetWidth) : 0;
+      const topClearance = toolbarH + 12 + (popoverH > 0 ? popoverH + 8 : 0);
+      const halfWidth = Math.ceil(Math.max(toolbarW, popoverW) / 2);
+      onActivePopoverLockChange?.({
+        targetX: anchorLayout.x,
+        targetY: anchorLayout.y,
+        targetWidth: anchorLayout.width,
+        targetHeight: anchorLayout.height,
+        topClearance,
+        bottomClearance: 0,
+        halfWidth,
+      });
+    };
+
+    measureAndReport();
+    let ro: ResizeObserver | null = null;
+    if (popoverEl && typeof ResizeObserver !== "undefined") {
+      ro = new ResizeObserver(measureAndReport);
+      ro.observe(popoverEl);
+    }
+    return () => {
+      ro?.disconnect();
+      onActivePopoverLockChange?.(null);
+    };
+  }, [
+    panel,
+    isMulti,
+    anchorLayout?.x,
+    anchorLayout?.y,
+    anchorLayout?.width,
+    anchorLayout?.height,
+    onActivePopoverLockChange,
+  ]);
+
   if (!primary) return null;
+
+  const hasLockedSubPanel = Boolean(panel && !isMulti && anchorLayout);
 
   // Position toolbar cleanly above the selected node, or top-center when multiple nodes selected
   let leftPx = Math.max(16, containerRect.width / 2);
@@ -220,21 +272,32 @@ export function FloatingNodeToolbar({
   if (!isMulti && anchorLayout) {
     const screenCenterX = viewport.x + (anchorLayout.x + anchorLayout.width / 2) * viewport.scale;
     const screenTopY = viewport.y + anchorLayout.y * viewport.scale;
-    leftPx = Math.min(Math.max(220, screenCenterX), Math.max(220, containerRect.width - 220));
-    topPx = Math.max(60, Math.min(containerRect.height - 96, screenTopY - 56));
-    if (screenTopY < 110) {
-      toolbarBelowNode = true;
-      topPx = Math.min(
-        containerRect.height - 80,
-        viewport.y + (anchorLayout.y + anchorLayout.height) * viewport.scale + 16
-      );
+    if (hasLockedSubPanel) {
+      leftPx = Math.min(Math.max(16, screenCenterX), Math.max(16, containerRect.width - 16));
+      topPx = Math.max(12, screenTopY - 56);
+    } else {
+      leftPx = Math.min(Math.max(220, screenCenterX), Math.max(220, containerRect.width - 220));
+      topPx = Math.max(60, Math.min(containerRect.height - 96, screenTopY - 56));
+      if (screenTopY < 110) {
+        toolbarBelowNode = true;
+        topPx = Math.min(
+          containerRect.height - 80,
+          viewport.y + (anchorLayout.y + anchorLayout.height) * viewport.scale + 16
+        );
+      }
     }
   }
-  const popoverPlacement = isMulti || toolbarBelowNode || topPx < 110 ? "below" : "above";
-  const popoverMaxHeight = Math.max(
-    120,
-    Math.floor(popoverPlacement === "above" ? topPx - 14 : containerRect.height - topPx - 68)
-  );
+  const popoverPlacement = hasLockedSubPanel
+    ? "above"
+    : isMulti || toolbarBelowNode || topPx < 110
+    ? "below"
+    : "above";
+  const popoverMaxHeight = hasLockedSubPanel
+    ? Math.max(180, Math.floor(containerRect.height - 120))
+    : Math.max(
+        120,
+        Math.floor(popoverPlacement === "above" ? topPx - 14 : containerRect.height - topPx - 68)
+      );
 
   const togglePanel = (target: ActivePanel) => setPanel((p) => (p === target ? null : target));
 

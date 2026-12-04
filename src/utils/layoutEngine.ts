@@ -1036,6 +1036,93 @@ export function findArrowNavigationTarget(
   return bestId;
 }
 
+export interface ViewportOverlayLock {
+  targetX: number;
+  targetY: number;
+  targetWidth: number;
+  targetHeight: number;
+  topClearance: number;
+  bottomClearance: number;
+  halfWidth: number;
+}
+
+export function clampViewport<T extends { x: number; y: number; scale: number }>(
+  viewport: T,
+  layouts: Record<string, LayoutNodeInfo>,
+  containerWidth: number,
+  containerHeight: number,
+  overlayLock?: ViewportOverlayLock | null
+): T {
+  if (containerWidth <= 0 || containerHeight <= 0) return viewport;
+
+  const { scale } = viewport;
+  let x = viewport.x;
+  let y = viewport.y;
+
+  const items = Object.values(layouts);
+  if (items.length > 0) {
+    let mapMinX = Infinity;
+    let mapMinY = Infinity;
+    let mapMaxX = -Infinity;
+    let mapMaxY = -Infinity;
+    for (const item of items) {
+      mapMinX = Math.min(mapMinX, item.x);
+      mapMinY = Math.min(mapMinY, item.y);
+      mapMaxX = Math.max(mapMaxX, item.x + item.width);
+      mapMaxY = Math.max(mapMaxY, item.y + item.height);
+    }
+
+    const edgeKeepX = Math.min(260, containerWidth * 0.35);
+    const edgeKeepTop = Math.min(180, containerHeight * 0.3);
+    const edgeKeepBottom = Math.min(160, containerHeight * 0.25);
+
+    const mapMinBoundX = edgeKeepX - mapMaxX * scale;
+    const mapMaxBoundX = containerWidth - edgeKeepX - mapMinX * scale;
+    const mapMinBoundY = edgeKeepTop - mapMaxY * scale;
+    const mapMaxBoundY = containerHeight - edgeKeepBottom - mapMinY * scale;
+
+    x =
+      mapMinBoundX <= mapMaxBoundX
+        ? Math.min(mapMaxBoundX, Math.max(mapMinBoundX, x))
+        : (mapMinBoundX + mapMaxBoundX) / 2;
+    y =
+      mapMinBoundY <= mapMaxBoundY
+        ? Math.min(mapMaxBoundY, Math.max(mapMinBoundY, y))
+        : (mapMinBoundY + mapMaxBoundY) / 2;
+  }
+
+  if (overlayLock) {
+    const PAD_X = 16;
+    const PAD_TOP = 12;
+    const PAD_BOTTOM = 16;
+
+    const targetCenterX = overlayLock.targetX + overlayLock.targetWidth / 2;
+    const unitHalfW = Math.max(overlayLock.halfWidth, (overlayLock.targetWidth * scale) / 2);
+    const lockMinX = PAD_X + unitHalfW - targetCenterX * scale;
+    const lockMaxX = containerWidth - PAD_X - unitHalfW - targetCenterX * scale;
+    x =
+      lockMinX <= lockMaxX
+        ? Math.min(lockMaxX, Math.max(lockMinX, x))
+        : (lockMinX + lockMaxX) / 2;
+
+    const lockMinY = PAD_TOP + overlayLock.topClearance - overlayLock.targetY * scale;
+    const lockMaxY =
+      containerHeight -
+      PAD_BOTTOM -
+      overlayLock.bottomClearance -
+      (overlayLock.targetY + overlayLock.targetHeight) * scale;
+    y =
+      lockMinY <= lockMaxY
+        ? Math.min(lockMaxY, Math.max(lockMinY, y))
+        : lockMinY;
+  }
+
+  if (Math.abs(x - viewport.x) < 0.01 && Math.abs(y - viewport.y) < 0.01) {
+    return viewport;
+  }
+  return { ...viewport, x, y };
+}
+
 export function computeFitViewport(
   layouts: Record<string, LayoutNodeInfo>,
   containerWidth: number,
