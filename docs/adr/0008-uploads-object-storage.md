@@ -1,4 +1,4 @@
-# ADR-0008: Offload Binary Uploads to S3-Compatible Object Storage (Cloudflare R2)
+# ADR-0008: Offload Binary Uploads to S3-Compatible Object Storage
 
 - **Status:** Proposed
 - **Date:** 2026-12-04
@@ -6,39 +6,42 @@
 
 ## Context
 
-Currently, `server/api.mjs` and `server/mongoDb.mjs` store user-uploaded node images/attachments in the MongoDB `uploads` collection (`mongo:<filename>`) and KBZPay payment screenshots in `payment_receipts` (`mongo:<paymentId>`), serving them back through the Vercel serverless function `/uploads/*`.
+Currently, `server/api.mjs` and `server/mongoDb.mjs` store user-uploaded node images/attachments in the MongoDB `uploads` collection (`mongo:<filename>`) and KBZPay payment screenshots in `payment_receipts` (`mongo:<paymentId>`), serving them back through `/uploads/*`.
 
-As documented in the [Storage, Deployment & Capacity Report](../architecture/storage-and-deployment.md):
-- MongoDB Atlas M0 allows only **512 MB** total storage (~150 max-size 3 MB images fill the entire database).
-- Routing binary uploads and downloads through `api/index.mjs` subjects uploads to Vercel's **4.5 MB** request payload ceiling and consumes serverless invocations, active CPU, and Vercel fast data transfer bandwidth.
+As documented in [Storage, Deployment & Capacity Report](../architecture/storage-and-deployment.md):
+- MongoDB Atlas M0 allows only **512 MB** total storage (~49 users at 3 × 3 MB images, or ~280 users at 3 × 500 KB compressed images).
+- Routing binary uploads and downloads through serverless functions consumes payload headroom, invocations, and outbound bandwidth.
+- **Myanmar Reachability Caveat:** Because Myanmar ISPs have blocked Cloudflare developer domains (`*.r2.dev`, `*.pages.dev`, `*.workers.dev`) and have intermittently restricted Cloudflare IPs, the object-storage provider must pass a multi-ISP Myanmar reachability test (per [ADR-0009](./0009-commercial-hosting-platform.md)) before committing.
 
 ## Decision
 
-Offload binary storage from MongoDB (`uploads` and `payment_receipts`) to **Cloudflare R2** (S3-compatible object storage with 10 GB free storage and zero egress fees):
+Offload binary files (`uploads` and `payment_receipts`) out of MongoDB into dedicated **object storage**, keeping only lightweight metadata/pointers (`objectKey`, `mimeType`, `bytes`, `createdAt`) in MongoDB:
 
-1. **Direct Presigned Uploads (`POST /api/uploads/presign`):**
-   - Authenticated users request a short-lived (e.g., 60 s) presigned `PUT` URL from `/api/uploads/presign` with declared `contentType`, `byteLength`, and `purpose` (`node_asset` | `payment_receipt`).
-   - Server validates auth, file type allowlist, size limit, and per-`uid` quota before signing an object key (`users/<uid>/assets/<uuid>.<ext>` or `receipts/<uid>/<paymentId>.<ext>`).
-   - Client uploads the binary directly to R2 via `PUT`, bypassing Vercel's 4.5 MB request body limit and serverless execution time.
-2. **Delivery & Access Control:**
-   - **Public/semi-public node assets:** Served via a custom CDN domain / R2 public bucket with immutable `Cache-Control` headers.
-   - **Private KBZPay receipts:** Stored in a private R2 prefix/bucket and served only to the owning `uid` or `admin` via short-lived presigned `GET` URLs from `/api/admin/receipts/:id`.
-3. **Backward Compatibility & Fallback:**
-   - Keep `mongo:<id>` and local `data/uploads/` fallback paths readable so existing records continue working seamlessly during migration; run a one-time backfill script to move existing MongoDB `uploads` blobs to R2.
-   - Store only lightweight metadata (`objectKey`, `mimeType`, `bytes`, `createdAt`) in MongoDB.
+1. **Scope — Binaries Only:** Structured JSON (`users`, `user_maps`, `byok_vault`, `trial_ledger`, `payment_submissions`, `ai_usage_logs`, `admin_config`) remains in MongoDB. Only raw image/attachment blobs leave MongoDB.
+2. **Candidate Providers (Chosen After Sprint 7 Reachability Spike):**
+
+   | Provider | Free Allowance & Pricing | Pros | Cons / Myanmar Risk |
+   | :--- | :--- | :--- | :--- |
+   | **Firebase Storage / GCS** *(Preferred with Cloud Run route)* | ~5 GB no-cost in eligible US regions (requires Blaze plan); standard GCS egress beyond free tier | Same Google Cloud IAM/project as Firebase Auth & Cloud Run; direct signed URLs; no Cloudflare dependency | Requires Blaze billing account + budget alerts; egress charges beyond free quota |
+   | **Backblaze B2** | **10 GB free** storage, 1 GB/day free download (or free egress via partner CDNs), S3-compatible API | Simple S3 API, generous 10 GB free tier, independent of Cloudflare | Lower daily free download cap if served directly without CDN |
+   | **Cloudflare R2** | **10 GB free** storage, **$0 egress**, 1M Class A / 10M Class B ops/mo | Best economics at scale ($0 egress, S3-compatible) | **Myanmar Risk:** `*.r2.dev` blocked; custom domain behind Cloudflare may still hit IP/SNI blocks without VPN |
+
+3. **Direct Presigned Uploads (`POST /api/uploads/presign`):**
+   - Server verifies auth, per-user image quota ([ADR-0010](./0010-per-user-image-quota.md)), file type allowlist, and size limit before issuing a short-lived presigned `PUT` URL.
+   - Client uploads directly to object storage; private KBZPay receipts remain behind owner/admin presigned `GET` URLs (`/api/admin/receipts/:id`).
+4. **Backward Compatibility & Fallback:**
+   - Keep `mongo:<id>` and local `data/uploads/` fallback paths readable during migration, with a backfill script to migrate existing blobs.
 
 ## Consequences
 
 ### Positive
-- Frees ~90%+ of MongoDB Atlas storage so Atlas only holds small JSON maps, users, and indexes.
-- Eliminates Vercel 4.5 MB payload bottlenecks and serverless bandwidth burn for images/attachments.
-- Leverages Cloudflare R2's 10 GB free tier and **$0 egress** economics.
+- Frees ~90%+ of MongoDB Atlas M0 storage so Atlas holds only small JSON maps and records (~4,500+ users on M0).
+- Eliminates serverless 4.5 MB body bottlenecks and bandwidth waste for images.
 
 ### Negative / Trade-offs
-- Requires configuring R2 bucket CORS rules, S3 signing credentials (`R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`), and an orphan-cleanup job for deleted maps/attachments.
+- Requires bucket CORS setup, S3/GCS signing credentials, and orphan cleanup when nodes/maps are deleted.
 
 ## Alternatives Considered
 
-- **Firebase Cloud Storage:** Rejected because default buckets now require the Firebase Blaze plan and Google Cloud egress fees apply beyond small free allowances.
-- **Vercel Blob:** Rejected due to higher per-GB storage and bandwidth costs compared to R2's zero-egress pricing.
-- **Keeping binaries in MongoDB GridFS / Atlas Flex:** Rejected because storing static blobs inside operational database storage costs significantly more per GB and degrades backup/restore times.
+- **Committing unconditionally to Cloudflare R2:** Deferred until Myanmar ISP reachability without VPN is verified in Sprint 7.
+- **Keeping binaries in MongoDB GridFS / Atlas Flex:** Rejected because storing static blobs inside operational database storage costs more per GB and bloats backup/restore times.

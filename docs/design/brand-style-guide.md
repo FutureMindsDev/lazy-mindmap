@@ -1,34 +1,13 @@
-# LazyMindmap Brand & Style Guide ("Lazy Bear · Deep Teal")
+# LazyMindmap Brand & Style Guide (Deep Teal)
 
-> **Status:** Target specification for **Sprint 1** ([ADR-0005](../adr/0005-brand-lazy-bear-deep-teal.md)). Until Sprint 1 code lands, `src/index.css` and `AGENTS.md §2.7` continue using the legacy vermilion tokens.
+> **Status:** Target specification for **Sprint 8** ([ADR-0005](../adr/0005-brand-deep-teal-color-system.md)). Until Sprint 8 code lands, `src/index.css` and `AGENTS.md §2.7` continue using the legacy vermilion tokens.
 
 ---
 
-## 1. Brand Positioning & Mascot ("Lazy Bear")
+## 1. Brand Positioning
 
-- **Product Name:** **LazyMindmap** *(retained — "Lazy Bear" is the visual mascot, not a rename).*
+- **Product Name:** **LazyMindmap**
 - **Audience:** Universal, calm productivity — students, researchers, software engineers, writers, and visual thinkers.
-- **Mascot Concept:** A relaxed, slightly sleepy bear lounging comfortably across a clean mind-map branch (resting one paw under its chin or dangling lazily over the branch).
-- **Visual Style:**
-  - Rounded, friendly, flat vector shapes with clean geometric silhouettes.
-  - Minimal internal line detail so the mark remains legible down to **`16×16` px** favicon size.
-  - **Mascot Palette:**
-    - Cocoa-brown fur: `#8B6B4F` (subtle shadow `#72563E`)
-    - Cream muzzle & belly accent: `#F3E9DC`
-    - Deep Teal beanie/scarf & branch highlight: `#0F766E` (light) / `#2DD4BF` (dark)
-- **Required Asset Variants (Sprint 1):**
-  1. `logo-mark.svg` — Bear head / lounging silhouette for navbar (`24×24` / `28×28` px)
-  2. `logo-lockup.svg` — Lazy Bear mark + `LazyMindmap` wordmark (`Instrument Serif`)
-  3. `favicon.svg` & `favicon.ico` — Simplified `16×16` / `32×32` bear-in-teal badge
-  4. `apple-touch-icon.png` (`180×180`) & PWA icons (`192×192`, `512×512`)
-  5. `bear-loading.svg` — Gentle sleeping-bear breathing state
-  6. `bear-empty-state.svg` — Bear resting beside an empty node prompt
-  7. `bear-not-found.svg` — Bear looking up at a broken/missing branch (404 / missing map)
-
-### Google Flow / Image Generation Prompt
-Use this prompt to generate or refine the mascot in **Google Flow** (then vectorize/trace cleanly for SVGs):
-
-> *"Minimalist flat vector mascot logo of a cute relaxed sleepy brown bear lounging lazily on a simple curved mind-map branch, wearing a cozy deep teal beanie (#0F766E), cocoa-brown fur (#8B6B4F), cream muzzle (#F3E9DC), rounded friendly geometric shapes, clean bold silhouette, minimal detail, legible at 16px favicon size, centered on a solid warm off-white background (#FBFAF6), no text, no gradients, no orange or purple."*
 
 ---
 
@@ -106,6 +85,5 @@ Use this prompt to generate or refine the mascot in **Google Flow** (then vector
 | Do | Don't |
 | :--- | :--- |
 | Use `--accent-color` (`#0F766E` / `#2DD4BF`) for primary buttons, focus rings, and active tabs. | Introduce orange (`#b03a0a`, `#ff9a5c`) or violet (`#7c3aed`) anywhere in new brand chrome or default themes. |
-| Keep Lazy Bear mascot flat, rounded, and crisp down to `16px`. | Add photorealistic fur textures, drop-shadow clutter, or tiny facial details that blur at favicon size. |
 | Keep drawers and modals solid `--bg-surface` for readable Markdown/tables. | Apply `backdrop-filter: blur()` to full-height drawers, modals, or node cards. |
 | Use `light-dark()` / CSS custom properties for theme parity. | Hardcode hex colors in components or re-introduce `:root:has(> head > meta[name="color-scheme"])` hacks. |

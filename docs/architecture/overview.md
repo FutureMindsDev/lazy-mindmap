@@ -106,9 +106,11 @@ Active proposals tracked in [docs/adr/](../adr/) and scheduled in the [Sprint Ro
 
 | Area | Planned Change | ADR | Target Sprint |
 | :--- | :--- | :--- | :--- |
-| **Brand & Design Tokens** | Lazy Bear mascot + deep teal/sea-green accent system replacing vermilion | [ADR-0005](../adr/0005-brand-lazy-bear-deep-teal.md) | Sprint 1 |
-| **Touch & Tablet Input** | Migrate mouse-only canvas/node listeners to Pointer Events + pinch zoom + long-press | [ADR-0003](../adr/0003-pointer-events-touch-input.md) | Sprint 2 |
+| **Touch & Tablet Input** | Migrate mouse-only canvas/node listeners to Pointer Events + pinch zoom + long-press | [ADR-0003](../adr/0003-pointer-events-touch-input.md) | Sprint 1 |
 | **Multi-Provider AI & Live Models** | 8 major providers + custom; `GET/POST /api/llm/models` live fetch on drawer open | [ADR-0004](../adr/0004-multi-provider-llm-registry-live-models.md) | Sprint 3 |
+| **Per-User Image Quota** | Max 3 images Free (30 Pro) + client WebP compression + serverless pool tuning | [ADR-0010](../adr/0010-per-user-image-quota.md) | Sprint 4 |
 | **Guest Onboarding State** | Single-key `lm_onboarding` bitmask in `localStorage` | [ADR-0007](../adr/0007-onboarding-state-local.md) | Sprint 5 |
 | **Internationalization** | Lazy JSON catalogs (`en`, `my`, `th`, `ja`, `zh-Hans`), `Intl.PluralRules`, Noto fonts | [ADR-0006](../adr/0006-i18n-strategy.md) | Sprint 6 |
-| **Binary Upload Offloading** | Move images/uploads from MongoDB `uploads` to Cloudflare R2 presigned URLs | [ADR-0008](../adr/0008-uploads-object-storage.md) | Sprint 7 |
+| **Commercial Hosting & ISP Gate** | Myanmar multi-ISP reachability spike; Firebase Hosting + Cloud Run vs Vercel Pro/CF | [ADR-0009](../adr/0009-commercial-hosting-platform.md) | Sprint 7 |
+| **Binary Upload Offloading** | Move images/receipts from MongoDB to spike-verified object storage (GCS/B2/R2) | [ADR-0008](../adr/0008-uploads-object-storage.md) | Sprint 7 |
+| **Brand & Design Tokens** | Deep teal/sea-green accent system replacing vermilion | [ADR-0005](../adr/0005-brand-deep-teal-color-system.md) | Sprint 8 |
