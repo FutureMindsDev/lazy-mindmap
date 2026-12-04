@@ -1,6 +1,7 @@
 import { useEffect, useState, type ClipboardEvent } from "react";
 import type { NodeImage } from "../types/mindmap";
 import { extractMarkdownFromClipboard } from "../utils/llmMathNormalizer";
+import { LoadingSpinner } from "./LoadingSpinner";
 import { NativeDialog } from "./NativeDialog";
 
 export function ShortcutsModal({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -98,6 +99,11 @@ export function ImagePickerModal({
 }) {
   const [url, setUrl] = useState("");
   const [caption, setCaption] = useState("");
+  const [uploading, setUploading] = useState(false);
+
+  useEffect(() => {
+    if (!open) setUploading(false);
+  }, [open]);
 
   return (
     <NativeDialog open={open} onClose={onClose} title="Add Photo / Image to Node (I)" maxWidth="480px">
@@ -111,15 +117,27 @@ export function ImagePickerModal({
             type="file"
             accept="image/*"
             multiple
+            disabled={uploading}
             style={{ display: "block", marginTop: 8 }}
             onChange={async (e) => {
               if (e.target.files && e.target.files.length > 0) {
-                await onUploadFiles(e.target.files);
-                e.target.value = "";
-                onClose();
+                setUploading(true);
+                try {
+                  await onUploadFiles(e.target.files);
+                  e.target.value = "";
+                  onClose();
+                } finally {
+                  setUploading(false);
+                }
               }
             }}
           />
+          {uploading && (
+            <div className="mf-upload-status" role="status" aria-live="polite">
+              <LoadingSpinner size={16} />
+              <span>Uploading image…</span>
+            </div>
+          )}
           <p style={{ fontSize: "0.78rem", color: "var(--text-muted)", margin: "6px 0 0" }}>
             Tip: You can also drag &amp; drop an image onto any node or press Ctrl/Cmd+V with a screenshot on your clipboard.
           </p>
