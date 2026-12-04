@@ -10,7 +10,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | **Sprint 0** | Completed | Documentation, Architecture, ADRs & Capacity Audit | **Done** | [ADR-0001](../adr/0001-record-architecture-decisions.md), [ADR-0002](../adr/0002-mongodb-atlas-primary-store.md) |
 | **Sprint 1** | 2 weeks | Tablet & Mobile UX (Pointer Events, Pinch & Sheet) | Planned | [ADR-0003](../adr/0003-pointer-events-touch-input.md) |
-| **Sprint 2** | 2 weeks | Search Panel (Pagination + Index) & Mac-Style Tidy Arrange | Planned | — |
+| **Sprint 2** | 2 weeks | Search Panel (Pagination + Index) & Mac-Style Tidy Arrange | **Done** | — |
 | **Sprint 3** | 2 weeks | AI Overhaul (Bloat Removal, 9 Providers, Live Models) | Planned | [ADR-0004](../adr/0004-multi-provider-llm-registry-live-models.md), [ADR-0010](../adr/0010-per-user-image-quota.md) |
 | **Sprint 4** | 2 weeks | Hybrid Storage (Atlas + Turso), Quotas, 90d Cleanup & 10m Auto-Save | Planned | [ADR-0010](../adr/0010-per-user-image-quota.md), [ADR-0011](../adr/0011-hybrid-atlas-turso-storage-and-autosave.md), [ADR-0012](../adr/0012-inactivity-retention-and-cleanup.md) |
 | **Sprint 5** | 2 weeks | First-Time Guest Keyboard Onboarding & Retention Notice | Planned | [ADR-0007](../adr/0007-onboarding-state-local.md), [ADR-0012](../adr/0012-inactivity-retention-and-cleanup.md) |
@@ -52,7 +52,7 @@
 
 ---
 
-## Sprint 2 — Search Results Panel & Mac-Style "Tidy Up" Arrange
+## Sprint 2 — Search Results Panel & Mac-Style "Tidy Up" Arrange *(Done)*
 
 - **Duration:** 2 weeks
 - **Goal:** Upgrade `Ctrl+F` search into a full paginated navigation experience and add a one-click macOS Finder / Freeform-inspired "Tidy Up" node arrangement action.

@@ -7,9 +7,13 @@ import type {
   NodeShape,
 } from "../types/mindmap";
 import {
+  computeTidyRootPositions,
   DEFAULT_HORIZONTAL_GAP,
   MAX_HORIZONTAL_GAP,
+  measureSubtreeSpanHorizontal,
   MIN_HORIZONTAL_GAP,
+  TIDY_GRID_SIZE,
+  type SizeMap,
 } from "./layoutEngine";
 import type { SubtreeBranch } from "./markdownToSubtree";
 
@@ -1498,5 +1502,227 @@ export function duplicateNodes(
 
   next.updatedAt = new Date().toISOString();
   return { doc: next, newIds };
+}
+
+/**
+ * Uncollapses all collapsed ancestors of `nodeId` so a hidden search match becomes visible.
+ * Returns the original `doc` reference if no ancestor is collapsed.
+ */
+export function expandAncestors(doc: MindMapDocument, nodeId: string): MindMapDocument {
+  const start = doc.nodes[nodeId];
+  if (!start) return doc;
+
+  const toExpand: string[] = [];
+  const visited = new Set<string>([nodeId]);
+  let curParentId = start.parentId;
+  while (curParentId && !visited.has(curParentId)) {
+    visited.add(curParentId);
+    const parent = doc.nodes[curParentId];
+    if (!parent) break;
+    if (parent.collapsed) {
+      toExpand.push(curParentId);
+    }
+    curParentId = parent.parentId;
+  }
+
+  if (toExpand.length === 0) return doc;
+
+  const next = cloneDocument(doc);
+  for (const id of toExpand) {
+    if (next.nodes[id]) {
+      next.nodes[id].collapsed = false;
+    }
+  }
+  next.updatedAt = new Date().toISOString();
+  return next;
+}
+
+export interface TidyUpResult {
+  doc: MindMapDocument;
+  changed: boolean;
+  movedRoots: number;
+  rebalancedBranches: number;
+}
+
+function setSubtreeSideTracked(
+  doc: MindMapDocument,
+  rootId: string,
+  side: "left" | "right"
+): boolean {
+  let modified = false;
+  const walk = (id: string) => {
+    const n = doc.nodes[id];
+    if (!n) return;
+    if (n.side !== side) {
+      n.side = side;
+      modified = true;
+    }
+    for (const cid of n.childrenIds) walk(cid);
+  };
+  walk(rootId);
+  return modified;
+}
+
+/**
+ * Mac Finder / Freeform-inspired Tidy Up arrange:
+ * - Respects active `doc.layout` (`mindmap`, `tree-right`, `org-chart`)
+ * - Balances sibling distribution across left/right sides in radial mode
+ * - Snaps root coordinates to `gridSize` and resolves all bounding-box overlaps
+ * - Pure & idempotent: returns original `doc` with `changed: false` when already tidy
+ */
+export function tidyUpDocument(
+  doc: MindMapDocument,
+  measuredSizes?: SizeMap,
+  isDark = false,
+  gridSize = TIDY_GRID_SIZE
+): TidyUpResult {
+  const next = cloneDocument(doc);
+  let changed = false;
+  let movedRoots = 0;
+  let rebalancedBranches = 0;
+
+  // 1. Clear any stale manual positions on non-root nodes
+  for (const node of Object.values(next.nodes)) {
+    if (node.parentId !== null && node.position !== undefined) {
+      delete node.position;
+      changed = true;
+    }
+  }
+
+  // 2. Balance / normalize branch sides according to active layout mode
+  if (next.layout === "tree-right") {
+    for (const node of Object.values(next.nodes)) {
+      if (node.parentId !== null && node.side !== "right") {
+        node.side = "right";
+        changed = true;
+        rebalancedBranches++;
+      }
+    }
+  } else if (next.layout === "org-chart") {
+    for (const node of Object.values(next.nodes)) {
+      if (node.parentId !== null && node.side !== undefined) {
+        delete node.side;
+        changed = true;
+        rebalancedBranches++;
+      }
+    }
+  } else {
+    for (const rootId of next.rootIds) {
+      const root = next.nodes[rootId];
+      if (!root) continue;
+      const children = root.childrenIds
+        .map((cid) => next.nodes[cid])
+        .filter((n): n is MindMapNode => Boolean(n));
+      if (children.length === 0) continue;
+
+      if (children.length === 1) {
+        const targetSide = children[0].side === "left" ? "left" : "right";
+        if (setSubtreeSideTracked(next, children[0].id, targetSide)) {
+          changed = true;
+          rebalancedBranches++;
+        }
+        continue;
+      }
+
+      const targetRight = Math.ceil(children.length / 2);
+      const targetLeft = Math.floor(children.length / 2);
+      const spanById = new Map<string, number>();
+      for (const kid of children) {
+        spanById.set(kid.id, measureSubtreeSpanHorizontal(next, kid.id, measuredSizes));
+      }
+
+      const rightKids: MindMapNode[] = [];
+      const leftKids: MindMapNode[] = [];
+      const unsetKids: MindMapNode[] = [];
+      for (const kid of children) {
+        if (kid.side === "right") rightKids.push(kid);
+        else if (kid.side === "left") leftKids.push(kid);
+        else unsetKids.push(kid);
+      }
+
+      let rightSpan = rightKids.reduce((sum, k) => sum + (spanById.get(k.id) ?? 44), 0);
+      let leftSpan = leftKids.reduce((sum, k) => sum + (spanById.get(k.id) ?? 44), 0);
+
+      for (const kid of unsetKids) {
+        const span = spanById.get(kid.id) ?? 44;
+        const preferRight =
+          rightKids.length < targetRight &&
+          (leftKids.length >= targetLeft || rightSpan <= leftSpan);
+        if (preferRight) {
+          rightKids.push(kid);
+          rightSpan += span;
+        } else {
+          leftKids.push(kid);
+          leftSpan += span;
+        }
+      }
+
+      while (rightKids.length > targetRight) {
+        let pickIdx = rightKids.length - 1;
+        let minSpan = Infinity;
+        for (let i = 0; i < rightKids.length; i++) {
+          const s = spanById.get(rightKids[i].id) ?? 44;
+          if (s <= minSpan) {
+            minSpan = s;
+            pickIdx = i;
+          }
+        }
+        const [moved] = rightKids.splice(pickIdx, 1);
+        leftKids.push(moved);
+      }
+
+      while (leftKids.length > targetLeft) {
+        let pickIdx = leftKids.length - 1;
+        let minSpan = Infinity;
+        for (let i = 0; i < leftKids.length; i++) {
+          const s = spanById.get(leftKids[i].id) ?? 44;
+          if (s <= minSpan) {
+            minSpan = s;
+            pickIdx = i;
+          }
+        }
+        const [moved] = leftKids.splice(pickIdx, 1);
+        rightKids.push(moved);
+      }
+
+      for (const kid of rightKids) {
+        const prevSide = kid.side;
+        if (setSubtreeSideTracked(next, kid.id, "right")) {
+          changed = true;
+          if (prevSide !== "right") rebalancedBranches++;
+        }
+      }
+      for (const kid of leftKids) {
+        const prevSide = kid.side;
+        if (setSubtreeSideTracked(next, kid.id, "left")) {
+          changed = true;
+          if (prevSide !== "left") rebalancedBranches++;
+        }
+      }
+    }
+  }
+
+  // 3. Snap root positions to grid and resolve multi-root overlaps cleanly
+  const tidyPositions = computeTidyRootPositions(next, measuredSizes, isDark, gridSize);
+  for (const rootId of next.rootIds) {
+    const root = next.nodes[rootId];
+    const targetPos = tidyPositions[rootId];
+    if (!root || !targetPos) continue;
+    const origX = root.position?.x ?? 0;
+    const origY = root.position?.y ?? 0;
+    const needsExplicitMultiRoot = next.rootIds.length > 1 && !root.position;
+    if (origX !== targetPos.x || origY !== targetPos.y || needsExplicitMultiRoot) {
+      root.position = { x: targetPos.x, y: targetPos.y };
+      changed = true;
+      movedRoots++;
+    }
+  }
+
+  if (!changed) {
+    return { doc, changed: false, movedRoots: 0, rebalancedBranches: 0 };
+  }
+
+  next.updatedAt = new Date().toISOString();
+  return { doc: next, changed: true, movedRoots, rebalancedBranches };
 }
 

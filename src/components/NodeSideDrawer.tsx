@@ -1,10 +1,11 @@
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { FileUp, ImagePlus, Trash2, X } from "lucide-react";
 import type { MindMapNode } from "../types/mindmap";
 import { renderRichNodeContent } from "../utils/llmMathNormalizer";
 
 interface NodeSideDrawerProps {
   node: MindMapNode;
+  focusSection?: "notes" | "attachments" | null;
   onClose: () => void;
   onUpdateText: (id: string, text: string) => void;
   onUpdateNotes: (id: string, notes: string) => void;
@@ -16,6 +17,7 @@ interface NodeSideDrawerProps {
 
 export function NodeSideDrawer({
   node,
+  focusSection = null,
   onClose,
   onUpdateText,
   onUpdateNotes,
@@ -25,6 +27,18 @@ export function NodeSideDrawer({
   onOpenImagePicker,
 }: NodeSideDrawerProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const notesRef = useRef<HTMLTextAreaElement>(null);
+  const attachmentsSectionRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!focusSection) return;
+    if (focusSection === "notes" && notesRef.current) {
+      notesRef.current.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      notesRef.current.focus();
+    } else if (focusSection === "attachments" && attachmentsSectionRef.current) {
+      attachmentsSectionRef.current.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+  }, [focusSection, node.id]);
 
   return (
     <aside className="mf-side-drawer" aria-label="Node Notes and Attachments">
@@ -72,6 +86,7 @@ export function NodeSideDrawer({
             Extended Side Notes (Markdown &amp; LaTeX)
           </label>
           <textarea
+            ref={notesRef}
             id="drawer-node-notes"
             className="mf-drawer-textarea"
             style={{ marginTop: 6, minHeight: 96 }}
@@ -127,7 +142,7 @@ export function NodeSideDrawer({
           )}
         </div>
 
-        <div>
+        <div ref={attachmentsSectionRef}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <span style={{ fontWeight: 600, fontSize: "0.84rem" }}>
               File Attachments ({node.attachments?.length || 0})
