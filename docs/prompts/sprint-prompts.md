@@ -165,18 +165,32 @@ Create branch `feat/donations-and-legal` from `develop` and implement:
 4. Update `src/__tests__/authBillingAdmin.test.ts` cleanly for the removed billing routes, update `docs/adr/0009-commercial-hosting-platform.md` and `docs/adr/0012-inactivity-retention-and-cleanup.md` to `Accepted` and `docs/roadmap/sprints.md` Sprint 7 status, run `npm test && npm run build`, merge `--no-ff` into `develop` and `main` (stay on `develop`), and do NOT push.
 ```
 
-### Sprint 8 — Deep Teal Aesthetics (`feat/deep-teal-theme`, Solo Last)
+### Sprint 8 — Lazy Bear Mascot, Audio/Text AI Brand & Deep Teal (`feat/lazy-bear-deep-teal-brand`, Solo Last)
 ```markdown
-Implement Sprint 8 (Deep Teal Color System) for LazyMindmap.
+Implement Sprint 8 (Lazy Bear Mascot, Google Flow Asset Suite, Audio/Text AI Brand & Deep Teal Color System) for LazyMindmap.
 
 First read:
-1. `AGENTS.md` (§2.7, §2.8, §4, §5)
+1. `AGENTS.md` (§2.1, §2.7, §2.8, §4, §5)
 2. `docs/adr/0005-brand-deep-teal-color-system.md`
-3. `docs/design/brand-style-guide.md`
+3. `docs/design/brand-style-guide.md` (including §1.1 Google Flow prompts and §1.2 required asset deliverables)
+4. `docs/roadmap/sprints.md` (Sprint 8)
 
-Create branch `feat/deep-teal-theme` from `develop` and implement:
-1. Replace the vermilion accent tokens in `src/index.css` and `src/utils/exporters.ts` with Deep Teal (`#0F766E` light, `#115E59` hover, `#D5EFEA` soft, `#FFFFFF` on-accent; `#2DD4BF` dark, `#5EEAD4` hover, `rgba(45, 212, 191, 0.14)` soft, `#042F2E` on-accent), keeping all warm paper & obsidian surfaces intact.
-2. Audit `MIND_THEMES` and default palette swatches in `src/utils/themes.ts` so no default theme uses orange or violet as its primary root brand color.
-3. Verify WCAG AA (`>= 4.5:1`) contrast across interactive buttons, pills, focus rings, and alerts in both light and dark modes.
-4. Update `AGENTS.md §2.7` hex values to reflect the landed Deep Teal tokens, mark `docs/adr/0005-brand-deep-teal-color-system.md` as `Accepted`, update `docs/roadmap/sprints.md` Sprint 8 status, run `npm test && npm run build`, merge `--no-ff` into `develop` and `main` (stay on `develop`), and do NOT push.
+Create branch `feat/lazy-bear-deep-teal-brand` from `develop` and implement:
+1. **Lazy Bear Mascot & SVG/Favicon/PWA Suite:**
+   - Create crisp, flat-vector Lazy Bear SVGs embodying the core product idea ("a lazy mindmap maker powered by AI so you can lazily ask it with just audio or text"):
+     - `src/assets/lazy-bear-mark.svg` (navbar mark `24–28px`, clean at `16px`)
+     - `src/assets/lazy-bear-lockup.svg` (mark + `LazyMindmap` wordmark)
+     - `src/assets/lazy-bear-empty.svg` (empty canvas / AI welcome visual with audio-wave + text-prompt cues)
+     - `src/assets/lazy-bear-loading.svg` (AI thinking/loading state)
+     - `src/assets/lazy-bear-404.svg` (missing map / not-found state)
+   - Generate `public/favicon.svg`, `public/favicon.ico` (`16×16`/`32×32`), `public/apple-touch-icon.png` (`180×180`), `public/icon-192.png`, `public/icon-512.png`, and `public/site.webmanifest`, and wire them into `index.html`.
+   - Wire `lazy-bear-mark.svg` into `TopToolbar.tsx` without adding navbar clutter (`AGENTS.md §2.1`), and integrate the empty/loading visuals in empty canvas & AI assistant states (if the user supplies refined Google Flow PNG/SVG artwork, swap cleanly into these exact asset paths).
+2. **Audio + Text Lazy AI Input:**
+   - Check `LlmAssistantDrawer.tsx` / `src/components/ai/`: if voice/audio prompting isn't already present, add a clean microphone voice-to-text / audio input button beside the text prompt box (using browser Web Speech API with graceful fallback / audio file upload for multimodal providers like Gemini) so users can lazily ask AI with either audio or text.
+3. **Deep Teal Accent & Theme Audit:**
+   - Replace the vermilion accent tokens in `src/index.css` and `src/utils/exporters.ts` with Deep Teal (`#0F766E` light, `#115E59` hover, `#D5EFEA` soft, `#FFFFFF` on-accent; `#2DD4BF` dark, `#5EEAD4` hover, `rgba(45, 212, 191, 0.14)` soft, `#042F2E` on-accent), keeping all warm paper & obsidian surfaces intact.
+   - Audit `MIND_THEMES` and default palette swatches in `src/utils/themes.ts` so no default theme uses orange or violet as its primary root brand color.
+   - Verify WCAG AA (`>= 4.5:1`) contrast across interactive buttons, pills, focus rings, and alerts in both light and dark modes.
+4. **Docs, Verification & Git Flow:**
+   - Update `AGENTS.md §2.7` hex values to reflect the landed Deep Teal tokens, mark `docs/adr/0005-brand-deep-teal-color-system.md` as `Accepted`, update `docs/roadmap/sprints.md` Sprint 8 status, run `npm test && npm run build`, merge `--no-ff` into `develop` and `main` (stay on `develop`), and do NOT push.
 ```
