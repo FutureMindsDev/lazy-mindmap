@@ -953,7 +953,7 @@ export function LlmAssistantDrawer({
         className={`mf-llm-drawer ${open ? "is-open" : ""} ${dragActive ? "is-drag-over" : ""} ${
           isResizing ? "is-resizing" : ""
         }`}
-        style={{ width: `min(${drawerWidth}px, calc(100vw - 20px))` }}
+        style={{ "--llm-drawer-width": `${drawerWidth}px` } as React.CSSProperties}
         aria-label="AI Mind Map Assistant Chat"
         aria-hidden={!open}
         {...(!open ? ({ inert: "" } as Record<string, string>) : {})}
@@ -965,7 +965,7 @@ export function LlmAssistantDrawer({
           if (e.currentTarget === e.target) setDragActive(false);
         }}
         onDrop={(e) => void handleDrop(e)}
-        onMouseDown={(e) => e.stopPropagation()}
+        onPointerDown={(e) => e.stopPropagation()}
       >
         <button
           type="button"
@@ -1695,6 +1695,12 @@ export function LlmAssistantDrawer({
               value={prompt}
               onChange={(e) => updatePromptDraft(e.target.value)}
               onKeyDown={handleTextareaKeyDown}
+              onFocus={(e) => {
+                const target = e.currentTarget;
+                requestAnimationFrame(() => {
+                  target.scrollIntoView({ block: "nearest" });
+                });
+              }}
               onPaste={(e) => void handlePaste(e)}
             />
           </div>

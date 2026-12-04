@@ -52,6 +52,7 @@ import type {
   NodeShape,
 } from "../types/mindmap";
 import type { ViewportOverlayLock } from "../utils/layoutEngine";
+import { MOBILE_SHEET_BREAKPOINT_PX } from "../utils/pointerGestures";
 import { getContrastTextColor, NODE_PALETTE_SWATCHES } from "../utils/themes";
 import { getNodeFormattingState } from "../utils/treeOps";
 
@@ -215,8 +216,10 @@ export function FloatingNodeToolbar({
     };
   }, [panel]);
 
+  const isMobileSheet = containerRect.width > 0 && containerRect.width < MOBILE_SHEET_BREAKPOINT_PX;
+
   useLayoutEffect(() => {
-    if (!panel || isMulti || !anchorLayout) {
+    if (!panel || isMulti || !anchorLayout || isMobileSheet) {
       onActivePopoverLockChange?.(null);
       return;
     }
@@ -254,6 +257,7 @@ export function FloatingNodeToolbar({
   }, [
     panel,
     isMulti,
+    isMobileSheet,
     anchorLayout?.x,
     anchorLayout?.y,
     anchorLayout?.width,
@@ -263,7 +267,7 @@ export function FloatingNodeToolbar({
 
   if (!primary) return null;
 
-  const hasLockedSubPanel = Boolean(panel && !isMulti && anchorLayout);
+  const hasLockedSubPanel = Boolean(panel && !isMulti && anchorLayout && !isMobileSheet);
 
   // Position toolbar cleanly above the selected node, or top-center when multiple nodes selected
   let leftPx = Math.max(16, containerRect.width / 2);
@@ -348,16 +352,22 @@ export function FloatingNodeToolbar({
   return (
     <div
       ref={barRef}
-      className={`mf-context-toolbar-wrap mf-popover-${popoverPlacement}`}
-      style={
-        {
-          left: `${leftPx}px`,
-          top: `${topPx}px`,
-          transform: "translateX(-50%)",
-          "--popover-max-h": `${popoverMaxHeight}px`,
-        } as CSSProperties
+      className={
+        isMobileSheet
+          ? "mf-context-toolbar-wrap is-mobile-sheet"
+          : `mf-context-toolbar-wrap mf-popover-${popoverPlacement}`
       }
-      onMouseDown={(e) => e.stopPropagation()}
+      style={
+        isMobileSheet
+          ? undefined
+          : ({
+              left: `${leftPx}px`,
+              top: `${topPx}px`,
+              transform: "translateX(-50%)",
+              "--popover-max-h": `${popoverMaxHeight}px`,
+            } as CSSProperties)
+      }
+      onPointerDown={(e) => e.stopPropagation()}
     >
       {isMulti && (
         <div className="mf-selection-pill">

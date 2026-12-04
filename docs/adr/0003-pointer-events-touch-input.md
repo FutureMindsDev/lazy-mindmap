@@ -1,6 +1,6 @@
 # ADR-0003: Unified Pointer Events & Touch Input Architecture
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-04
 - **Target Sprint:** Sprint 1
 
@@ -34,3 +34,10 @@ Migrate all canvas and node direct-manipulation interactions to the **W3C Pointe
 
 - **Separate `onTouchStart`/`onTouchMove`/`onTouchEnd` handlers alongside mouse events:** Rejected because dual listeners create ghost-click bugs, duplicate drag state machines, and miss stylus tilt/pointer capture ergonomics.
 - **Third-party gesture library (e.g., `@use-gesture/react`):** Rejected to avoid extra bundle weight and preserve exact parity with LazyMindmap's `requestAnimationFrame` zoom/pan loop.
+
+## Implementation Notes
+
+- **Geometry & Keyboard Helpers (`src/utils/pointerGestures.ts`):** Pure helpers for 2-pointer midpoint/distance (`getTwoPointerMetrics`), damped `Math.exp` zoom (`computeDampedZoomFactor`), midpoint-anchored pinch + pan (`applyPinchAndPanTransform`), movement slop (`hasExceededSlop`), pointer type filtering (`isTouchOrPenPointer`), and `visualViewport` keyboard offsets (`computeKeyboardInset`, `computeNodeKeyboardPanOffset`).
+- **Visual Viewport Hook (`src/hooks/useVisualViewport.ts`):** Subscribes to `window.visualViewport` `resize`/`scroll` events and syncs `--vv-height`, `--vv-offset-top`, and `--vv-keyboard-inset` CSS custom properties so mobile soft keyboards never cover active inline node editors or AI chat inputs.
+- **Unified Pointer State Machine (`src/App.tsx`, `src/components/MindMapNodeCard.tsx`):** Migrated canvas pan/marquee, root and subtree node dragging, node/image resize handles, and cross-link selection to Pointer Events with `setPointerCapture`/`releasePointerCapture`, seamless 1-finger pan ↔ 2-pointer pinch-zoom transitions, 450 ms touch/pen long-press selection (cancelled above 6 px slop), and touch double-tap editing while preserving native text selection when `editingId` is active.
+- **Responsive Mobile Chrome (`src/components/FloatingNodeToolbar.tsx`, `src/components/FloatingCrossLinkToolbar.tsx`, `src/components/TopToolbar.tsx`, `src/index.css`):** Docks `.mf-context-toolbar` as a scrollable bottom sheet below `768px`, enforces `>= 44px` touch targets (including extended `::after` hit areas on node resize, quick-add, and fold badges), compacts the topbar cleanly across `375px–768px`, and uses `touch-action: none` on the canvas alongside `touch-action: pan-y` inside scrollable editors, drawers, and dialogs.
