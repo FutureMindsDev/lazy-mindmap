@@ -16,7 +16,6 @@ import {
   ChevronDown,
   ChevronRight,
   Cpu,
-  Crown,
   Eye,
   EyeOff,
   FileText,
@@ -88,7 +87,6 @@ interface LlmAssistantDrawerProps {
   onFocusNode: (nodeId: string) => void;
   onOpenClassicMarkdownPaste: () => void;
   onOpenAuth: () => void;
-  onOpenSubscription: () => void;
   onRefreshAccount: () => Promise<unknown>;
   onAnnounce: (msg: string) => void;
 }
@@ -174,7 +172,6 @@ export function LlmAssistantDrawer({
   onFocusNode,
   onOpenClassicMarkdownPaste,
   onOpenAuth,
-  onOpenSubscription,
   onRefreshAccount,
   onAnnounce,
 }: LlmAssistantDrawerProps) {
@@ -241,16 +238,14 @@ export function LlmAssistantDrawer({
 
   const isUsingByok = config.mode === "byok_vault" || config.mode === "byok_session";
   const isDraftByok = draftConfig.mode === "byok_vault" || draftConfig.mode === "byok_session";
-  const isProActive = Boolean(
-    account.authenticated && (account.isAdmin || account.subscription?.status === "active")
-  );
+  const isAdminManaged = Boolean(account.authenticated && account.isAdmin);
 
   const effectiveRunMode: AiAccessMode = useMemo(() => {
     if (isUsingByok) {
       return config.byokStorage === "session" ? "byok_session" : "byok_vault";
     }
-    return isProActive ? "managed" : "trial";
-  }, [isUsingByok, config.byokStorage, isProActive]);
+    return isAdminManaged ? "managed" : "trial";
+  }, [isUsingByok, config.byokStorage, isAdminManaged]);
 
   const isAiReady = useMemo(() => {
     if (effectiveRunMode === "byok_session") return Boolean(config.apiKey.trim());
@@ -258,13 +253,7 @@ export function LlmAssistantDrawer({
       return Boolean(account.authenticated && account.byok?.configured);
     }
     if (effectiveRunMode === "managed") {
-      return Boolean(
-        account.authenticated &&
-          (account.isAdmin ||
-            (account.subscription?.status === "active" &&
-              (account.quota?.monthlyRemaining ?? 0) > 0 &&
-              (account.quota?.dailyRemaining ?? 0) > 0))
-      );
+      return Boolean(account.authenticated && account.isAdmin);
     }
     return Boolean(
       account.authenticated &&
@@ -294,17 +283,17 @@ export function LlmAssistantDrawer({
     }
     if (effectiveRunMode === "managed") {
       return {
-        activeModelName: account.billing.managedModel,
-        activeModeBadge: account.isAdmin ? "Admin · Unlimited" : "Pro",
+        activeModelName: account.aiLimits.managedModel,
+        activeModeBadge: "Admin · Unlimited",
       };
     }
     return {
-      activeModelName: account.billing.trialModel,
+      activeModelName: account.aiLimits.trialModel,
       activeModeBadge: !account.authenticated
-        ? `Trial (${account.billing.maxTrialCount} Free)`
+        ? `Trial (${account.aiLimits.maxTrialCount} Free)`
         : account.isAdmin
         ? "Admin · Unlimited"
-        : `Trial (${account.trial?.remaining ?? 0}/${account.billing.maxTrialCount})`,
+        : `Trial (${account.trial?.remaining ?? 0}/${account.aiLimits.maxTrialCount})`,
     };
   }, [effectiveRunMode, config.provider, config.model, account]);
 
@@ -551,7 +540,7 @@ export function LlmAssistantDrawer({
         ? draftConfig.byokStorage === "session"
           ? "byok_session"
           : "byok_vault"
-        : isProActive
+        : isAdminManaged
         ? "managed"
         : "trial";
     const nextCfg: LlmConfig = { ...config, mode: resolvedMode };
@@ -827,7 +816,7 @@ export function LlmAssistantDrawer({
       if (!account.authenticated) {
         pushPreflightError(
           convId,
-          `Sign in (Email or Google) to use your ${account.billing.maxTrialCount} free AI trials — or switch to BYOK for free.`,
+          `Sign in (Email or Google) to use your ${account.aiLimits.maxTrialCount} free AI trials — or switch to BYOK for free.`,
           "AUTH_REQUIRED"
         );
         return false;
@@ -843,7 +832,7 @@ export function LlmAssistantDrawer({
       if (!account.isAdmin && (account.trial?.remaining ?? 0) <= 0) {
         pushPreflightError(
           convId,
-          `You have used all ${account.billing.maxTrialCount} free AI trials. Upgrade via KBZPay (${account.billing.monthlyPriceMmk.toLocaleString()} MMK/mo) or switch to free BYOK.`,
+          `You have used all ${account.aiLimits.maxTrialCount} free AI trials. Switch to free BYOK to continue using AI with your own API key.`,
           "TRIAL_EXHAUSTED"
         );
         return false;
@@ -1057,7 +1046,7 @@ export function LlmAssistantDrawer({
               className={`mf-chip-btn ${!isUsingByok ? "is-active" : ""}`}
               onClick={() => handleSwitchMode("managed")}
             >
-              <Crown size={14} aria-hidden="true" /> Managed AI
+              <Sparkles size={14} aria-hidden="true" /> {account.isAdmin ? "Admin AI" : "Free Trial"}
             </button>
             <button
               type="button"
@@ -1073,24 +1062,26 @@ export function LlmAssistantDrawer({
           {!isUsingByok ? (
             !account.authenticated ? (
               <button type="button" className="mf-chip-btn" onClick={onOpenAuth}>
-                <UserCheck size={14} aria-hidden="true" /> Sign in for {account.billing.maxTrialCount} Free Tries
+                <UserCheck size={14} aria-hidden="true" /> Sign in for {account.aiLimits.maxTrialCount} Free Tries
               </button>
-            ) : isProActive ? (
-              account.isAdmin ? (
-                <button type="button" className="mf-chip-btn" onClick={() => setSettingsOpen((o) => !o)}>
-                  <ShieldCheck size={14} aria-hidden="true" /> Unlimited · Admin
-                </button>
-              ) : (
-                <button type="button" className="mf-chip-btn" onClick={onOpenSubscription}>
-                  {account.quota?.monthlyRemaining ?? 0}/{account.quota?.monthlyLimit ?? 150} left · Pro
-                </button>
-              )
+            ) : isAdminManaged ? (
+              <button type="button" className="mf-chip-btn" onClick={() => setSettingsOpen((o) => !o)}>
+                <ShieldCheck size={14} aria-hidden="true" /> Unlimited · Admin
+              </button>
+            ) : (account.trial?.remaining ?? 0) > 0 ? (
+              <button type="button" className="mf-chip-btn" onClick={() => setSettingsOpen((o) => !o)}>
+                <Sparkles size={14} aria-hidden="true" /> {account.trial?.remaining} tries left
+              </button>
             ) : (
-              <button type="button" className="mf-chip-btn" onClick={onOpenSubscription}>
-                <Crown size={14} aria-hidden="true" />{" "}
-                {(account.trial?.remaining ?? 0) > 0
-                  ? `${account.trial?.remaining} tries left · Upgrade`
-                  : "Upgrade (1,000 MMK/mo)"}
+              <button
+                type="button"
+                className="mf-chip-btn"
+                onClick={() => {
+                  handleSwitchMode("byok");
+                  setSettingsOpen(true);
+                }}
+              >
+                <KeyRound size={14} aria-hidden="true" /> Trials used · Use BYOK (Free)
               </button>
             )
           ) : (
@@ -1118,7 +1109,7 @@ export function LlmAssistantDrawer({
               <div className="mf-llm-key-title">
                 <Lock size={14} aria-hidden="true" />
                 <span>
-                  {isDraftByok ? "BYOK Security & Provider Settings" : "Managed AI Plan Settings"}
+                  {isDraftByok ? "BYOK Security & Provider Settings" : "Free Trial & AI Settings"}
                 </span>
               </div>
               <button
@@ -1136,7 +1127,7 @@ export function LlmAssistantDrawer({
                   <>
                     <p className="mf-llm-key-notice">
                       Guests get unlimited free mind mapping. Sign in (Email or Google)
-                      to try AI {account.billing.maxTrialCount} times for free, or switch to{" "}
+                      to try AI {account.aiLimits.maxTrialCount} times for free, or switch to{" "}
                       <strong>BYOK</strong> to use your own API key.
                     </p>
                     <div className="mf-inline-actions">
@@ -1152,49 +1143,28 @@ export function LlmAssistantDrawer({
                       </button>
                     </div>
                   </>
-                ) : isProActive ? (
-                  account.isAdmin ? (
-                    <p className="mf-llm-key-notice">
-                      <strong>Admin · Unlimited</strong> · Model:{" "}
-                      <code>{account.billing.managedModel}</code> · Unlimited AI usage (no daily or
-                      monthly limits).
-                    </p>
-                  ) : (
-                    <>
-                      <p className="mf-llm-key-notice">
-                        <strong>Pro Active</strong> ({account.subscription?.plan}) · Model:{" "}
-                        <code>{account.billing.managedModel}</code> · Quota:{" "}
-                        {account.quota?.dailyRemaining}/{account.quota?.dailyLimit} today,{" "}
-                        {account.quota?.monthlyRemaining}/{account.quota?.monthlyLimit} this month.
-                      </p>
-                      <button type="button" className="mf-chip-btn" onClick={onOpenSubscription}>
-                        Manage Subscription / Receipt History
-                      </button>
-                    </>
-                  )
+                ) : isAdminManaged ? (
+                  <p className="mf-llm-key-notice">
+                    <strong>Admin · Unlimited</strong> · Model:{" "}
+                    <code>{account.aiLimits.managedModel}</code> · Unlimited AI usage (no daily or
+                    monthly limits).
+                  </p>
                 ) : (
                   <>
                     <p className="mf-llm-key-notice">
                       Free trial: <strong>{account.trial?.remaining ?? 0}</strong> of{" "}
-                      {account.billing.maxTrialCount} left (Model:{" "}
-                      <code>{account.billing.trialModel}</code>). Upgrade via KBZPay for{" "}
-                      <strong>{account.billing.monthlyPriceMmk.toLocaleString()} MMK/mo</strong> or{" "}
-                      <strong>{account.billing.yearlyPriceMmk.toLocaleString()} MMK/yr</strong>.
+                      {account.aiLimits.maxTrialCount} left (Model:{" "}
+                      <code>{account.aiLimits.trialModel}</code>). Switch to free{" "}
+                      <strong>BYOK</strong> anytime to use your own API key with no limits from
+                      LazyMindmap.
                     </p>
                     <div className="mf-inline-actions">
                       <button
                         type="button"
                         className="mf-btn mf-btn-primary"
-                        onClick={onOpenSubscription}
-                      >
-                        <Crown size={14} aria-hidden="true" /> Upgrade via KBZPay
-                      </button>
-                      <button
-                        type="button"
-                        className="mf-chip-btn"
                         onClick={() => handleSwitchMode("byok")}
                       >
-                        Switch to Free BYOK
+                        <KeyRound size={14} aria-hidden="true" /> Switch to Free BYOK
                       </button>
                     </div>
                   </>
@@ -1537,28 +1507,19 @@ export function LlmAssistantDrawer({
                           </button>
                         )}
                         {(errorCodes[msg.id] === "TRIAL_EXHAUSTED" ||
-                          errorCodes[msg.id] === "SUBSCRIPTION_REQUIRED" ||
+                          errorCodes[msg.id] === "MANAGED_ADMIN_ONLY" ||
                           errorCodes[msg.id] === "QUOTA_EXCEEDED" ||
                           errorCodes[msg.id]?.startsWith("TRIAL_ABUSE_")) && (
-                          <>
-                            <button
-                              type="button"
-                              className="mf-chip-btn"
-                              onClick={onOpenSubscription}
-                            >
-                              <Crown size={12} aria-hidden="true" /> Upgrade KBZPay
-                            </button>
-                            <button
-                              type="button"
-                              className="mf-chip-btn"
-                              onClick={() => {
-                                handleSwitchMode("byok");
-                                setSettingsOpen(true);
-                              }}
-                            >
-                              <KeyRound size={12} aria-hidden="true" /> Use BYOK (Free)
-                            </button>
-                          </>
+                          <button
+                            type="button"
+                            className="mf-chip-btn"
+                            onClick={() => {
+                              handleSwitchMode("byok");
+                              setSettingsOpen(true);
+                            }}
+                          >
+                            <KeyRound size={12} aria-hidden="true" /> Use BYOK (Free)
+                          </button>
                         )}
                         <button
                           type="button"

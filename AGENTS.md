@@ -75,14 +75,15 @@ Defined in `src/types/mindmap.ts` (`"contrast" | "colorful" | "custom"`):
   - Native selects (`.mf-select`, `.mf-map-select`) use `appearance: none` with a custom SVG chevron at `background-position: right 10px center` and `padding-right: 30px`.
   - Lucide Chevron icons inside buttons get `margin-right: 4px`.
 
-### 2.6 Multi-User Auth, MongoDB Atlas, BYOK Security, KBZPay & Admin Dashboard
+### 2.6 Multi-User Auth, MongoDB Atlas, BYOK Security, Voluntary Donations, Legal & Admin Dashboard
 - **Auth & Cloud Storage:** Firebase Auth (free Spark, project `lazy-mindmap`, Email/Password + Google) paired with MongoDB Atlas (`MONGODB_URI`, free M0 tier) via `server/mongoDb.mjs` (falls back to Cloud Firestore or local `data/db/` JSON in `server/db.mjs`). `FIREBASE_PROJECT_ID=lazy-mindmap` suffices on the server to verify Firebase ID tokens when using MongoDB.
-- **Free Forever Core:** Mind mapping and exports are 100% free. Guests store maps locally in IndexedDB; signed-in users get free per-user cloud sync (`/api/maps` scoped by `uid`) + user-scoped IndexedDB databases (`lazymindmap_db_<uid>`).
+- **Free Forever Core & Voluntary Donations:** Mind mapping, exports, and BYOK AI are 100% free. Guests store maps locally in IndexedDB; signed-in users get free per-user cloud sync (`/api/maps` scoped by `uid`) + user-scoped IndexedDB databases (`lazymindmap_db_<uid>`). `DonateModal.tsx` renders only a static KBZPay QR (`src/assets/kbzpay_qr.jpg`, SHA-256 verified, payee `Arkar Chan Myae (*******4519)`) with zero unlocked features, quotas, or server-side payment/receipt forms so Vercel Hobby (`$0`) remains ToS-compliant.
+- **Legal & 90-Day Inactivity Retention:** `LegalModals.tsx` provides accessible Terms & Conditions and Privacy Policy dialogs (linked from Hamburger → Tools & Help and a required sign-up checkbox in `AuthModal.tsx`), documenting local IndexedDB vs. hybrid cloud storage, external AI providers, BYOK vault vs. RAM boundaries, voluntary non-refundable donations, and **90-day inactivity data deletion for both guest and logged-in users (with advance reminder emails sent to logged-in users' registered email addresses prior to deletion)**.
 - **AI Access Modes (`POST /api/llm/chat`):**
   - **Free Trial (`trial`):** 3 tries for verified non-guest accounts using server-side `GEMINI_TRIAL_API_KEY` (default `gemini-3.1-flash-lite`), protected against multi-account abuse via normalized Gmail/alias email hashes, disposable-domain rejection, SHA-256 device fingerprint (`X-Device-Fingerprint`), signed `HttpOnly` `lm_device_id` cookie, and hashed IP/geo windows (`trial_ledger`).
-  - **Managed Pro (`managed`):** Activated via KBZPay (`src/assets/kbzpay_qr.jpg`, SHA-256 verified, payee `Arkar Chan Myae (*******4519)`, `1,000 MMK/mo` & `10,000 MMK/yr`, `150 msgs/mo` & `15/day` fair-use cap). Duplicate Transaction IDs return `409`; receipt binaries are stored in MongoDB `payment_receipts` (`mongo:<paymentId>`, 180-day TTL).
+  - **Admin Managed (`managed`):** Strictly restricted to `role === "admin"` accounts (bypassing trial and daily/monthly limits). Non-admin users use free trials or BYOK.
   - **Hybrid BYOK (`byok_vault` / `byok_session`):** Users choose **Encrypted Cloud Vault** (AES-256-GCM on server with AAD `byok:<uid>`, only masked hints returned) OR **Session-Only (RAM)** (`X-BYOK-Key` header, wiped on tab close/sign-out). Plaintext `apiKey` is **never** written to `localStorage`, and `custom` `baseUrl` is SSRF-checked (`validateExternalBaseUrl`).
-- **Admin Dashboard:** Restricted to `role === "admin"` / `ADMIN_EMAILS`. Provides server-side paginated Users & KBZPay Payments tables, private receipt preview (`/api/admin/receipts/:id`), and encrypted AI key/model/quota configuration. Admin accounts also bypass all AI trial, subscription, and daily/monthly quota limits.
+- **Admin Dashboard:** Restricted to `role === "admin"` / `ADMIN_EMAILS`. Provides server-side paginated Users table and encrypted AI key/model/quota configuration.
 - **Credentials Hygiene:** `.gitignore` ignores `*.env` and `atlas-credentials.env` while keeping `!.env.example` tracked.
 
 ### 2.7 Visual Design System ("Tactile Cartography / Drafting-Studio HUD")
@@ -105,20 +106,21 @@ Defined in `src/types/mindmap.ts` (`"contrast" | "colorful" | "custom"`):
 | File | Responsibility |
 | :--- | :--- |
 | `src/App.tsx` | Application state, auto-save loop, undo/redo, pan/zoom, SVG layers, modal & toolbar wiring |
-| `src/types/mindmap.ts` | Core TypeScript types (`MindMapDocument`, `MindMapNode`, `CrossLink`, `ColorMode`, `SaveState`, Auth/Billing/Admin types) |
+| `src/types/mindmap.ts` | Core TypeScript types (`MindMapDocument`, `MindMapNode`, `CrossLink`, `ColorMode`, `SaveState`, Auth/Admin types) |
 | `src/components/TopToolbar.tsx` | Minimal navbar, save status pill, Account/Sign-In pill, and top-right categorized hamburger menu |
 | `src/components/FloatingNodeToolbar.tsx` | Contextual floating bar for selected node(s) |
 | `src/components/FloatingCrossLinkToolbar.tsx` | Contextual floating bar for a single selected cross-link |
 | `src/components/MindMapNodeCard.tsx` | Rich node card rendering, inline Markdown editor, resize handles, photo actions |
 | `src/components/NodeSideDrawer.tsx` | `A` shortcut side inspector for extended notes and file attachments |
 | `src/components/LlmAssistantDrawer.tsx` | Bottom-right circular FAB + sliding AI chatbox with Managed/BYOK mode tabs, Encrypted Vault/RAM selector, and file uploads |
-| `src/components/AuthModal.tsx` | Email/Google sign-in/sign-up/reset & verified account profile modal |
-| `src/components/SubscriptionModal.tsx` | KBZPay QR, plan selector, file/webcam receipt capture, and submission history |
-| `src/components/AdminDashboardModal.tsx` | Server-side paginated Admin Dashboard (Users, KBZPay Payments, AI Keys & Models) |
+| `src/components/AuthModal.tsx` | Email/Google sign-in/sign-up/reset (with required legal consent checkbox) & verified account profile modal |
+| `src/components/DonateModal.tsx` | Static voluntary KBZPay QR support modal (zero unlocked features/quotas or payment forms) |
+| `src/components/LegalModals.tsx` | Accessible Terms & Conditions and Privacy Policy `<dialog>` modals (incl. 90-day inactivity retention) |
+| `src/components/AdminDashboardModal.tsx` | Server-side paginated Admin Dashboard (Users, AI Keys & Models) |
 | `src/components/Modals.tsx` | Shortcuts cheat sheet, Image picker, LLM Subtree paste modal, Lightbox |
 | `src/hooks/useAccount.ts` | Firebase/dev auth state sync with `/api/auth/me` and per-user storage scoping |
 | `src/utils/firebaseClient.ts` | Firebase Web SDK auth helpers (Email, Google, password reset, verification) |
-| `src/utils/accountApi.ts` | Authenticated JSON/blob client for `/api/auth/*`, `/api/ai/byok`, `/api/billing/*`, `/api/admin/*` |
+| `src/utils/accountApi.ts` | Authenticated JSON client for `/api/auth/*`, `/api/ai/byok`, `/api/admin/*` |
 | `src/utils/deviceFingerprint.ts` | Persistent IndexedDB device token + SHA-256 browser fingerprint generator |
 | `src/utils/layoutEngine.ts` | Radial, right-tree, and org-chart positioning + connector/cross-link path math |
 | `src/utils/llmMathNormalizer.ts` | Universal LLM KaTeX/Markdown/code/Mermaid/task-list HTML renderer and clipboard extractor |
@@ -127,9 +129,9 @@ Defined in `src/types/mindmap.ts` (`"contrast" | "colorful" | "custom"`):
 | `src/utils/storage.ts` | Dual persistence (user-scoped `IndexedDB`/`localStorage` + `/api/maps` & `/api/uploads`) |
 | `src/utils/themes.ts` | Theme palettes, color swatches, font presets, contrast foreground helper |
 | `src/utils/exporters.ts` | Export/import for JSON, Markdown, MindMup `.mup`, FreeMind `.mm`, SVG, PNG |
-| `server/api.mjs` | Backend REST middleware for maps, uploads, auth, BYOK vault, trials, KBZPay billing, LLM proxy, and admin APIs |
+| `server/api.mjs` | Backend REST middleware for maps, uploads, auth, BYOK vault, trials, LLM proxy, and admin APIs |
 | `server/db.mjs` | Unified DB router (`MONGODB_URI` → MongoDB Atlas, Firebase Admin → Firestore, else local `data/db/`) |
-| `server/mongoDb.mjs` | MongoDB Atlas adapter (users, maps, BYOK vault, trials, payments, `payment_receipts` & `uploads` binary storage, pagination) |
+| `server/mongoDb.mjs` | MongoDB Atlas adapter (users, maps, BYOK vault, trials, `uploads` binary storage, pagination) |
 | `server/auth.mjs` | Firebase ID token verification, proxy IP/geo extraction, and signed `HttpOnly` device cookie checks |
 | `server/crypto.mjs` | AES-256-GCM encryption with AAD, key masking, HMAC hashing, email normalization, and SSRF validation |
 | `server/env.mjs` | Zero-dependency `.env` / `.env.local` loader |
@@ -137,7 +139,7 @@ Defined in `src/types/mindmap.ts` (`"contrast" | "colorful" | "custom"`):
 | `api/index.mjs` | Vercel Serverless Function catch-all entry point for `/api/*` and `/uploads/*` |
 | `vercel.json` | Vercel build, `maxDuration: 60`, API/upload rewrites, and SPA routing configuration |
 | `src/__tests__/lazymindmap.test.ts` | Core Vitest unit test suite |
-| `src/__tests__/authBillingAdmin.test.ts` | Security, encryption, SSRF, anti-abuse, KBZPay, admin pagination & MongoDB adapter tests |
+| `src/__tests__/authBillingAdmin.test.ts` | Security, encryption, SSRF, anti-abuse, donations-mode 404 guards, admin pagination & MongoDB adapter tests |
 
 ---
 

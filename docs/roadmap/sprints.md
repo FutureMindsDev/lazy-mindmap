@@ -15,7 +15,7 @@
 | **Sprint 4** | 2 weeks | Hybrid Storage (Atlas + Turso), Quotas, 90d Cleanup & 10m Auto-Save | Planned | [ADR-0010](../adr/0010-per-user-image-quota.md), [ADR-0011](../adr/0011-hybrid-atlas-turso-storage-and-autosave.md), [ADR-0012](../adr/0012-inactivity-retention-and-cleanup.md) |
 | **Sprint 5** | 2 weeks | First-Time Guest Keyboard Onboarding & Retention Notice | Planned | [ADR-0007](../adr/0007-onboarding-state-local.md), [ADR-0012](../adr/0012-inactivity-retention-and-cleanup.md) |
 | **Sprint 6** | 2 weeks | Internationalization (`en`, `my`, `th`, `ja`, `zh-Hans`) | Planned *(New Session)* | [ADR-0006](../adr/0006-i18n-strategy.md) |
-| **Sprint 7** | 2 weeks | Donations Mode, Legal (incl. 90d Retention) & Optional Scale Gate | Planned | [ADR-0009](../adr/0009-commercial-hosting-platform.md), [ADR-0008](../adr/0008-uploads-object-storage.md), [ADR-0012](../adr/0012-inactivity-retention-and-cleanup.md) |
+| **Sprint 7** | 2 weeks | Donations Mode, Legal (incl. 90d Retention) & Optional Scale Gate | **Done** | [ADR-0009](../adr/0009-commercial-hosting-platform.md), [ADR-0008](../adr/0008-uploads-object-storage.md), [ADR-0012](../adr/0012-inactivity-retention-and-cleanup.md) |
 | **Sprint 8** | 2 weeks | Aesthetics & Brand Polish (Deep Teal Color System) | Planned | [ADR-0005](../adr/0005-brand-deep-teal-color-system.md) |
 
 ---
@@ -161,7 +161,7 @@
 
 ---
 
-## Sprint 7 — Donations Mode, Legal & Optional Scale Gate
+## Sprint 7 — Donations Mode, Legal & Optional Scale Gate *(Done)*
 
 - **Duration:** 2 weeks
 - **Goal:** Align LazyMindmap cleanly with Vercel Hobby via **pure voluntary donations** (removing `payment_receipts` and paid unlocks), ship Terms & Conditions + Privacy Policy, and keep ISP spike / object storage ready as scale triggers.
@@ -170,7 +170,7 @@
 ### User Stories & Acceptance Criteria
 1. **Static Donate Modal & Full Removal of Billing / Receipt Forms (`ADR-0009`)**
    - Strip out **all** payment and donation-request forms, plan labels (`1,000 MMK/mo`, `10,000 MMK/yr`), Transaction ID inputs, receipt file/webcam uploads, submission history lists, `/api/billing/status`, `/api/billing/kbzpay`, `/api/admin/payments*`, `/api/admin/receipts/*`, `payment_submissions` / `payment_receipts` logic, and the Admin Dashboard **KBZPay Payments** tab.
-   - Keep a clean static **Donate** modal (`SubscriptionModal.tsx` simplified or renamed) showing **only** the existing `src/assets/kbzpay_qr.jpg` QR code, payee label (`Arkar Chan Myae (*******4519)`), and a brief voluntary support message — **zero** unlocked features or quotas.
+   - Keep a clean static **Donate** modal (`DonateModal.tsx`) showing **only** the existing `src/assets/kbzpay_qr.jpg` QR code, payee label (`Arkar Chan Myae (*******4519)`), and a brief voluntary support message — **zero** unlocked features or quotas.
    - Ensure users rely on free core features + BYOK AI (9 providers) + optional limited trial, keeping Vercel Hobby (\$0) ToS-compliant.
 2. **Terms & Conditions + Privacy Policy (Including 90-Day Retention)**
    - Accessible native `<dialog>` / routes linked from Hamburger → **Tools & Help** and `AuthModal.tsx` sign-up checkbox.
@@ -178,7 +178,7 @@
 3. **Optional Scale Triggers (`ADR-0008`, `ADR-0009`)**
    - Triggered only if Turso exceeds ~80% of 5 GB, Vercel Hobby bandwidth/invocation caps hit, Myanmar blocks `vercel.app`, or paid subscriptions return: run Myanmar multi-ISP spike (MPT, ATOM, Ooredoo/U9, Mytel) → migrate to Firebase Hosting + Cloud Run and/or offload `uploads` to GCS/B2/R2.
 
-- **Key Files:** `src/components/SubscriptionModal.tsx`, `src/components/AdminDashboardModal.tsx`, `src/components/AuthModal.tsx`, `src/components/Modals.tsx`, `src/components/TopToolbar.tsx`, `src/utils/accountApi.ts`, `src/types/mindmap.ts`, `server/api.mjs`, `server/mongoDb.mjs`, `server/db.mjs`.
+- **Key Files:** `src/components/DonateModal.tsx`, `src/components/LegalModals.tsx`, `src/components/AdminDashboardModal.tsx`, `src/components/AuthModal.tsx`, `src/components/TopToolbar.tsx`, `src/utils/accountApi.ts`, `src/types/mindmap.ts`, `server/api.mjs`, `server/mongoDb.mjs`, `server/db.mjs`.
 
 ---
 

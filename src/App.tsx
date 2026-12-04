@@ -9,13 +9,14 @@ import {
 import { AlertTriangle, Crosshair, Maximize2, Minimize2, ZoomIn, ZoomOut } from "lucide-react";
 import { AdminDashboardModal } from "./components/AdminDashboardModal";
 import { AuthModal } from "./components/AuthModal";
+import { DonateModal } from "./components/DonateModal";
 import { FloatingCrossLinkToolbar } from "./components/FloatingCrossLinkToolbar";
 import { FloatingNodeToolbar } from "./components/FloatingNodeToolbar";
+import { PrivacyModal, TermsModal } from "./components/LegalModals";
 import { LlmAssistantDrawer } from "./components/LlmAssistantDrawer";
 import { ImageLightboxModal, ImagePickerModal, ShortcutsModal, SubtreePasteModal } from "./components/Modals";
 import { MindMapNodeCard } from "./components/MindMapNodeCard";
 import { NodeSideDrawer } from "./components/NodeSideDrawer";
-import { SubscriptionModal } from "./components/SubscriptionModal";
 import { TopToolbar } from "./components/TopToolbar";
 import { useAccount } from "./hooks/useAccount";
 import { useColorScheme } from "./hooks/useColorScheme";
@@ -145,7 +146,9 @@ export function App() {
   const [subtreePrefill, setSubtreePrefill] = useState("");
   const [lightboxImage, setLightboxImage] = useState<NodeImage | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [subscriptionModalOpen, setSubscriptionModalOpen] = useState(false);
+  const [donateModalOpen, setDonateModalOpen] = useState(false);
+  const [termsModalOpen, setTermsModalOpen] = useState(false);
+  const [privacyModalOpen, setPrivacyModalOpen] = useState(false);
   const [adminModalOpen, setAdminModalOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [llmChatOpen, setLlmChatOpen] = useState(false);
@@ -611,7 +614,18 @@ export function App() {
   // Global canvas Paste handler (Ctrl/Cmd+V outside editor)
   useEffect(() => {
     const onPaste = async (e: ClipboardEvent) => {
-      if (editingId || shortcutsOpen || imageModalOpen || subtreeModalOpen) return;
+      if (
+        editingId ||
+        shortcutsOpen ||
+        imageModalOpen ||
+        subtreeModalOpen ||
+        authModalOpen ||
+        donateModalOpen ||
+        termsModalOpen ||
+        privacyModalOpen ||
+        adminModalOpen
+      )
+        return;
       const activeEl = document.activeElement as HTMLElement | null;
       const activeTag = activeEl?.tagName;
       if (
@@ -688,6 +702,11 @@ export function App() {
     shortcutsOpen,
     imageModalOpen,
     subtreeModalOpen,
+    authModalOpen,
+    donateModalOpen,
+    termsModalOpen,
+    privacyModalOpen,
+    adminModalOpen,
     doc,
     primarySelectedId,
     attachFilesToNode,
@@ -936,7 +955,15 @@ export function App() {
   }, [hasSelection, selectedIds.length, doc, primarySelectedId]);
 
   const anyDialogOpen =
-    shortcutsOpen || imageModalOpen || subtreeModalOpen || Boolean(lightboxImage);
+    shortcutsOpen ||
+    imageModalOpen ||
+    subtreeModalOpen ||
+    authModalOpen ||
+    donateModalOpen ||
+    termsModalOpen ||
+    privacyModalOpen ||
+    adminModalOpen ||
+    Boolean(lightboxImage);
 
   useMindMupShortcuts({
     doc,
@@ -2173,7 +2200,9 @@ export function App() {
         onImportFile={() => importInputRef.current?.click()}
         onOpenShortcuts={() => setShortcutsOpen(true)}
         onOpenAuth={() => setAuthModalOpen(true)}
-        onOpenSubscription={() => setSubscriptionModalOpen(true)}
+        onOpenDonate={() => setDonateModalOpen(true)}
+        onOpenTerms={() => setTermsModalOpen(true)}
+        onOpenPrivacy={() => setPrivacyModalOpen(true)}
         onOpenAdmin={() => setAdminModalOpen(true)}
       />
 
@@ -2446,7 +2475,6 @@ export function App() {
           }}
           onOpenClassicMarkdownPaste={handleTriggerSubtreeModal}
           onOpenAuth={() => setAuthModalOpen(true)}
-          onOpenSubscription={() => setSubscriptionModalOpen(true)}
           onRefreshAccount={refreshAccount}
           onAnnounce={announce}
         />
@@ -2767,17 +2795,31 @@ export function App() {
         onRefreshAccount={refreshAccount}
         onSignInDevUser={signInDevUser}
         onSignOut={signOut}
-        onOpenSubscription={() => setSubscriptionModalOpen(true)}
+        onOpenDonate={() => setDonateModalOpen(true)}
+        onOpenTerms={() => setTermsModalOpen(true)}
+        onOpenPrivacy={() => setPrivacyModalOpen(true)}
         onOpenAdmin={() => setAdminModalOpen(true)}
         onAnnounce={announce}
       />
-      <SubscriptionModal
-        open={subscriptionModalOpen}
-        onClose={() => setSubscriptionModalOpen(false)}
-        account={account}
-        onOpenAuth={() => setAuthModalOpen(true)}
-        onRefreshAccount={refreshAccount}
-        onAnnounce={announce}
+      <DonateModal
+        open={donateModalOpen}
+        onClose={() => setDonateModalOpen(false)}
+      />
+      <TermsModal
+        open={termsModalOpen}
+        onClose={() => setTermsModalOpen(false)}
+        onOpenPrivacy={() => {
+          setTermsModalOpen(false);
+          setPrivacyModalOpen(true);
+        }}
+      />
+      <PrivacyModal
+        open={privacyModalOpen}
+        onClose={() => setPrivacyModalOpen(false)}
+        onOpenTerms={() => {
+          setPrivacyModalOpen(false);
+          setTermsModalOpen(true);
+        }}
       />
       {account.isAdmin && (
         <AdminDashboardModal

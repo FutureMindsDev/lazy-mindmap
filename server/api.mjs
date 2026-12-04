@@ -5,7 +5,6 @@ import { loadServerEnv } from "./env.mjs";
 import {
   decryptSecret,
   encryptSecret,
-  generatePaymentRefCode,
   hmacHash,
   isDisposableEmail,
   maskApiKey,
@@ -23,10 +22,7 @@ const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 const VERCEL_MAX_UPLOAD_BYTES = 3 * 1024 * 1024; // ~3 MB binary fits within 4.5 MB base64 JSON payload
 const MAX_MANAGED_ATTACHMENT_BYTES = 5 * 1024 * 1024;
 const VERCEL_MAX_MANAGED_ATTACHMENT_BYTES = 3 * 1024 * 1024;
-const MAX_RECEIPT_BYTES = 5 * 1024 * 1024;
-const VERCEL_MAX_RECEIPT_BYTES = 3 * 1024 * 1024;
 const ALLOWED_PROVIDERS = new Set(["openai", "gemini", "anthropic", "custom"]);
-const ALLOWED_RECEIPT_MIMES = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp"]);
 
 function isVercelRuntime() {
   return Boolean(process.env.VERCEL);
@@ -38,10 +34,6 @@ function getMaxBodyBytes() {
 
 function getMaxUploadBytes() {
   return isVercelRuntime() ? VERCEL_MAX_UPLOAD_BYTES : MAX_UPLOAD_BYTES;
-}
-
-function getMaxReceiptBytes() {
-  return isVercelRuntime() ? VERCEL_MAX_RECEIPT_BYTES : MAX_RECEIPT_BYTES;
 }
 
 function getMaxManagedAttachmentBytes() {
@@ -250,18 +242,9 @@ function getEffectiveQuotaUsage(user, aiConfig, nowIso = new Date().toISOString(
   };
 }
 
-function getEffectiveSubscriptionStatus(user, nowIso = new Date().toISOString()) {
-  const sub = user.subscription || { plan: "free", status: "none", startedAt: null, expiresAt: null };
-  if (sub.status === "active" && sub.expiresAt && sub.expiresAt <= nowIso) {
-    return "expired";
-  }
-  return sub.status || "none";
-}
-
 function buildPublicAccountState(auth, aiConfig, byokVault, db) {
   const nowIso = new Date().toISOString();
   const user = auth.user;
-  const subStatus = getEffectiveSubscriptionStatus(user, nowIso);
   const quota = getEffectiveQuotaUsage(user, aiConfig, nowIso);
   const trialUsed = user.trial?.used || 0;
   const trialLimit = aiConfig.maxTrialCount || 3;
@@ -281,12 +264,6 @@ function buildPublicAccountState(auth, aiConfig, byokVault, db) {
       status: user.status,
       createdAt: user.createdAt,
     },
-    subscription: {
-      plan: user.subscription?.plan || "free",
-      status: subStatus,
-      startedAt: user.subscription?.startedAt || null,
-      expiresAt: user.subscription?.expiresAt || null,
-    },
     trial: {
       used: trialUsed,
       limit: trialLimit,
@@ -304,10 +281,7 @@ function buildPublicAccountState(auth, aiConfig, byokVault, db) {
           updatedAt: byokVault.updatedAt || null,
         }
       : { configured: false },
-    billing: {
-      referenceCode: generatePaymentRefCode(user.uid),
-      monthlyPriceMmk: aiConfig.monthlyPriceMmk,
-      yearlyPriceMmk: aiConfig.yearlyPriceMmk,
+    aiLimits: {
       managedModel: aiConfig.managedModel,
       trialModel: aiConfig.trialModel,
       dailyQuota: aiConfig.dailyQuota,
@@ -315,30 +289,6 @@ function buildPublicAccountState(auth, aiConfig, byokVault, db) {
       maxTrialCount: trialLimit,
     },
   };
-}
-
-function sanitizePaymentSubmission(sub, includeAdminFields = false) {
-  const base = {
-    id: sub.id,
-    uid: sub.uid,
-    userEmail: sub.userEmail || "",
-    userDisplayName: sub.userDisplayName || "",
-    plan: sub.plan,
-    amountMmk: sub.amountMmk,
-    transactionId: sub.transactionId,
-    referenceCode: sub.referenceCode,
-    note: sub.note || "",
-    status: sub.status,
-    createdAt: sub.createdAt,
-    reviewedAt: sub.reviewedAt || null,
-    reviewNote: sub.reviewNote || "",
-    hasReceipt: Boolean(sub.storagePath),
-  };
-  if (includeAdminFields) {
-    base.reviewedBy = sub.reviewedBy || null;
-    base.receiptUrl = sub.storagePath ? `/api/admin/receipts/${encodeURIComponent(sub.id)}` : null;
-  }
-  return base;
 }
 
 function sanitizeAdminUserRow(u, aiConfig) {
@@ -352,12 +302,6 @@ function sanitizeAdminUserRow(u, aiConfig) {
     providers: u.providers || [],
     role: u.role,
     status: u.status,
-    subscription: {
-      plan: u.subscription?.plan || "free",
-      status: getEffectiveSubscriptionStatus(u, nowIso),
-      startedAt: u.subscription?.startedAt || null,
-      expiresAt: u.subscription?.expiresAt || null,
-    },
     trial: {
       used: u.trial?.used || 0,
       limit: aiConfig.maxTrialCount || 3,
@@ -425,8 +369,6 @@ function buildAdminAiConfigResponse(aiConfig) {
     trialModel: aiConfig.trialModel || "gemini-3.1-flash-lite",
     monthlyQuota: aiConfig.monthlyQuota,
     dailyQuota: aiConfig.dailyQuota,
-    monthlyPriceMmk: aiConfig.monthlyPriceMmk,
-    yearlyPriceMmk: aiConfig.yearlyPriceMmk,
     maxTrialCount: aiConfig.maxTrialCount,
     hasManagedKey: Boolean(aiConfig.managedApiKeyEnc || managedEnvSet),
     managedKeyHint: aiConfig.managedKeyHint || managedEnvHint,
@@ -694,7 +636,7 @@ async function callUpstreamLlm({
  * - Cloud-synced per-user mind maps (plus local fallback for single-user Docker mode)
  * - Hybrid BYOK security (AES-256-GCM Encrypted Cloud Vault & Session-only RAM proxy)
  * - 3-try Free AI Trial with anti-abuse (normalized email, disposable block, device FP + cookie, IP/geo)
- * - KBZPay subscription submissions, receipt storage, and fair-use managed quotas
+ * - Admin-managed unlimited AI access
  * - Server-side paginated Admin Dashboard API
  */
 export function createApiMiddleware(
@@ -791,9 +733,7 @@ export function createApiMiddleware(
               authenticated: false,
               firebaseConfigured: db.isFirebaseEnabled,
               isAdmin: false,
-              billing: {
-                monthlyPriceMmk: aiConfig.monthlyPriceMmk,
-                yearlyPriceMmk: aiConfig.yearlyPriceMmk,
+              aiLimits: {
                 managedModel: aiConfig.managedModel,
                 trialModel: aiConfig.trialModel,
                 dailyQuota: aiConfig.dailyQuota,
@@ -911,117 +851,6 @@ export function createApiMiddleware(
       }
 
       // -----------------------------------------------------------------------
-      // KBZPay Billing & Subscription Endpoints
-      // -----------------------------------------------------------------------
-      if (req.method === "GET" && pathname === "/api/billing/status") {
-        const auth = await requireAuth();
-        const [aiConfig, submissions] = await Promise.all([
-          db.getAdminAiConfig(),
-          db.listUserPayments(auth.uid),
-        ]);
-        const state = buildPublicAccountState(auth, aiConfig, null, db);
-        return sendJson(res, 200, {
-          subscription: state.subscription,
-          trial: state.trial,
-          quota: state.quota,
-          billing: state.billing,
-          submissions: submissions.map((s) => sanitizePaymentSubmission(s, false)),
-        });
-      }
-
-      if (req.method === "POST" && pathname === "/api/billing/kbzpay") {
-        const auth = await requireAuth();
-        const body = await readJsonBody(req);
-        const plan = body.plan === "yearly" ? "yearly" : body.plan === "monthly" ? "monthly" : "";
-        if (!plan) {
-          return sendJson(res, 400, { error: "Plan must be 'monthly' or 'yearly'." });
-        }
-
-        const transactionId = String(body.transactionId || "").trim();
-        if (!/^[A-Za-z0-9_-]{6,40}$/.test(transactionId)) {
-          return sendJson(res, 400, {
-            error: "Please enter a valid KBZPay Transaction ID (6–40 letters or digits).",
-          });
-        }
-
-        const txIdNorm = transactionId.toUpperCase();
-        const existingTx = await db.findPaymentByTransactionId(txIdNorm);
-        if (existingTx) {
-          return sendJson(res, 409, {
-            error: "This KBZPay Transaction ID has already been submitted.",
-          });
-        }
-
-        const parsedScreenshot = extractBase64FromDataUrl(body.screenshotDataUrl);
-        if (!parsedScreenshot || !parsedScreenshot.base64) {
-          return sendJson(res, 400, {
-            error: "Please attach or capture your KBZPay payment screenshot.",
-          });
-        }
-        const mime = String(parsedScreenshot.mimeType || "").toLowerCase();
-        if (!ALLOWED_RECEIPT_MIMES.has(mime)) {
-          return sendJson(res, 400, {
-            error: "Receipt screenshot must be a PNG, JPEG, or WebP image.",
-          });
-        }
-        const buffer = Buffer.from(parsedScreenshot.base64, "base64");
-        const maxReceiptBytes = getMaxReceiptBytes();
-        if (buffer.length === 0 || buffer.length > maxReceiptBytes) {
-          return sendJson(res, 413, {
-            error: isVercelRuntime()
-              ? "Receipt screenshot must be under 3 MB on Vercel (4.5 MB serverless payload limit)."
-              : "Receipt screenshot must be under 5 MB.",
-          });
-        }
-
-        const aiConfig = await db.getAdminAiConfig();
-        const amountMmk = plan === "yearly" ? aiConfig.yearlyPriceMmk : aiConfig.monthlyPriceMmk;
-        const paymentId = `pay_${crypto.randomUUID().slice(0, 12)}`;
-        const storedReceipt = await db.saveReceiptImage(paymentId, buffer, mime);
-        const nowIso = new Date().toISOString();
-
-        const record = {
-          id: paymentId,
-          uid: auth.uid,
-          userEmail: auth.user.email,
-          userDisplayName: auth.user.displayName,
-          plan,
-          amountMmk,
-          transactionId,
-          transactionIdNorm: txIdNorm,
-          referenceCode: generatePaymentRefCode(auth.uid),
-          note: String(body.note || "").trim().slice(0, 300),
-          storagePath: storedReceipt.storagePath,
-          receiptMimeType: mime,
-          receiptSize: storedReceipt.size,
-          status: "pending",
-          ipHash: signals.ipHash,
-          geo: signals.geo,
-          createdAt: nowIso,
-          reviewedAt: null,
-          reviewedBy: null,
-          reviewNote: "",
-        };
-
-        await db.createPaymentSubmission(record);
-
-        if (getEffectiveSubscriptionStatus(auth.user, nowIso) !== "active") {
-          await db.upsertUser(auth.uid, {
-            subscription: {
-              ...auth.user.subscription,
-              plan,
-              status: "pending",
-            },
-          });
-        }
-
-        return sendJson(res, 201, {
-          ok: true,
-          submission: sanitizePaymentSubmission(record, false),
-        });
-      }
-
-      // -----------------------------------------------------------------------
       // Admin Dashboard Endpoints (Strictly Admin-Only, Server-Side Paginated)
       // -----------------------------------------------------------------------
       if (req.method === "GET" && pathname === "/api/admin/overview") {
@@ -1035,6 +864,7 @@ export function createApiMiddleware(
         const page = Number(reqUrl.searchParams.get("page") || "1");
         const pageSize = Number(reqUrl.searchParams.get("pageSize") || "20");
         const search = reqUrl.searchParams.get("search") || "";
+        const roleFilter = reqUrl.searchParams.get("role") || "all";
         const planFilter = reqUrl.searchParams.get("plan") || "all";
         const statusFilter = reqUrl.searchParams.get("status") || "all";
         const sortBy = reqUrl.searchParams.get("sortBy") || "updatedAt";
@@ -1045,6 +875,7 @@ export function createApiMiddleware(
             page,
             pageSize,
             search,
+            roleFilter,
             planFilter,
             statusFilter,
             sortBy,
@@ -1060,7 +891,7 @@ export function createApiMiddleware(
       }
 
       if (req.method === "PATCH" && pathname.startsWith("/api/admin/users/")) {
-        const adminAuth = await requireAdmin();
+        await requireAdmin();
         const targetUid = decodeURIComponent(pathname.slice("/api/admin/users/".length));
         const existing = await db.getUser(targetUid);
         if (!existing) {
@@ -1069,8 +900,7 @@ export function createApiMiddleware(
 
         const body = await readJsonBody(req);
         const patch = {};
-        const now = new Date();
-        const nowIso = now.toISOString();
+        const nowIso = new Date().toISOString();
 
         if (body.role === "admin" || body.role === "user") {
           patch.role = body.role;
@@ -1089,25 +919,6 @@ export function createApiMiddleware(
             monthlyResetKey: nowIso.slice(0, 7),
           };
         }
-        if (body.grantPlan === "monthly" || body.grantPlan === "yearly") {
-          const days = body.grantPlan === "yearly" ? 365 : 30;
-          const existingEnd = existing.subscription?.expiresAt
-            ? new Date(existing.subscription.expiresAt).getTime()
-            : 0;
-          const baseMs = Math.max(now.getTime(), Number.isFinite(existingEnd) ? existingEnd : 0);
-          patch.subscription = {
-            plan: body.grantPlan,
-            status: "active",
-            startedAt: existing.subscription?.startedAt || nowIso,
-            expiresAt: new Date(baseMs + days * 24 * 60 * 60 * 1000).toISOString(),
-            paymentId: `admin:${adminAuth.uid}`,
-          };
-        } else if (body.revokeSubscription === true) {
-          patch.subscription = {
-            ...existing.subscription,
-            status: "revoked",
-          };
-        }
 
         const updated = await db.updateUserAdmin(targetUid, patch);
         const aiConfig = await db.getAdminAiConfig();
@@ -1115,80 +926,6 @@ export function createApiMiddleware(
           ok: true,
           user: sanitizeAdminUserRow(updated, aiConfig),
         });
-      }
-
-      if (req.method === "GET" && pathname === "/api/admin/payments") {
-        await requireAdmin();
-        const page = Number(reqUrl.searchParams.get("page") || "1");
-        const pageSize = Number(reqUrl.searchParams.get("pageSize") || "20");
-        const statusFilter = reqUrl.searchParams.get("status") || "all";
-        const search = reqUrl.searchParams.get("search") || "";
-
-        const result = await db.listPaymentsPaginated({
-          page,
-          pageSize,
-          statusFilter,
-          search,
-        });
-        return sendJson(res, 200, {
-          ...result,
-          items: result.items.map((p) => sanitizePaymentSubmission(p, true)),
-        });
-      }
-
-      if (
-        req.method === "POST" &&
-        pathname.startsWith("/api/admin/payments/") &&
-        pathname.endsWith("/review")
-      ) {
-        const adminAuth = await requireAdmin();
-        const paymentId = decodeURIComponent(
-          pathname.slice("/api/admin/payments/".length, -"/review".length)
-        );
-        const body = await readJsonBody(req);
-        const action = body.action === "approve" ? "approve" : body.action === "reject" ? "reject" : "";
-        if (!action) {
-          return sendJson(res, 400, { error: "Action must be 'approve' or 'reject'." });
-        }
-
-        const result = await db.reviewPaymentSubmission(paymentId, {
-          action,
-          reviewedBy: adminAuth.user.email || adminAuth.uid,
-          reviewNote: String(body.reviewNote || "").slice(0, 300),
-        });
-
-        if (result.error === "not_found") {
-          return sendJson(res, 404, { error: "Payment submission not found." });
-        }
-        if (result.error === "already_reviewed") {
-          return sendJson(res, 409, { error: "Payment submission has already been reviewed." });
-        }
-
-        const aiConfig = await db.getAdminAiConfig();
-        return sendJson(res, 200, {
-          ok: true,
-          payment: sanitizePaymentSubmission(result.payment, true),
-          user: result.user ? sanitizeAdminUserRow(result.user, aiConfig) : null,
-        });
-      }
-
-      if (req.method === "GET" && pathname.startsWith("/api/admin/receipts/")) {
-        await requireAdmin();
-        const paymentId = decodeURIComponent(pathname.slice("/api/admin/receipts/".length));
-        const sub = await db.getPaymentSubmission(paymentId);
-        if (!sub || !sub.storagePath) {
-          return sendJson(res, 404, { error: "Receipt not found." });
-        }
-        const img = await db.readReceiptImage(sub.storagePath);
-        if (!img) {
-          return sendJson(res, 404, { error: "Receipt image missing from storage." });
-        }
-        res.writeHead(200, {
-          "Content-Type": img.mimeType || sub.receiptMimeType || "image/jpeg",
-          "Content-Length": img.buffer.length,
-          "Cache-Control": "private, no-store",
-        });
-        return res.end(img.buffer);
       }
 
       if (pathname === "/api/admin/ai-config") {
@@ -1216,12 +953,6 @@ export function createApiMiddleware(
           }
           if (body.dailyQuota !== undefined) {
             patch.dailyQuota = Math.max(1, Math.min(2000, Math.round(Number(body.dailyQuota) || 15)));
-          }
-          if (body.monthlyPriceMmk !== undefined) {
-            patch.monthlyPriceMmk = Math.max(100, Math.round(Number(body.monthlyPriceMmk) || 1000));
-          }
-          if (body.yearlyPriceMmk !== undefined) {
-            patch.yearlyPriceMmk = Math.max(100, Math.round(Number(body.yearlyPriceMmk) || 10000));
           }
           if (body.maxTrialCount !== undefined) {
             patch.maxTrialCount = Math.max(0, Math.min(20, Math.round(Number(body.maxTrialCount) || 3)));
@@ -1609,7 +1340,7 @@ export function createApiMiddleware(
                 res,
                 403,
                 {
-                  error: `You have used all ${maxTrials} free AI trials. Subscribe with KBZPay (${aiConfig.monthlyPriceMmk.toLocaleString()} MMK/mo) or switch to free BYOK.`,
+                  error: `You have used all ${maxTrials} free AI trials. Switch to free BYOK to continue using AI with your own API key.`,
                   code: "TRIAL_EXHAUSTED",
                 },
                 cookieHeaderObj
@@ -1622,7 +1353,7 @@ export function createApiMiddleware(
                 403,
                 {
                   error:
-                    "Free trial limit reached for this email address. Please subscribe or use your own BYOK key.",
+                    "Free trial limit reached for this email address. Please use your own BYOK API key.",
                   code: "TRIAL_ABUSE_EMAIL",
                 },
                 cookieHeaderObj
@@ -1638,7 +1369,7 @@ export function createApiMiddleware(
                 403,
                 {
                   error:
-                    "Free trial limit reached on this device. Multi-account trial reuse is blocked; subscribe with KBZPay or use BYOK.",
+                    "Free trial limit reached on this device. Multi-account trial reuse is blocked; please use free BYOK with your own API key.",
                   code: "TRIAL_ABUSE_DEVICE",
                 },
                 cookieHeaderObj
@@ -1651,7 +1382,7 @@ export function createApiMiddleware(
                 429,
                 {
                   error:
-                    "Too many free trial requests from this network/IP. Please subscribe with KBZPay or use BYOK.",
+                    "Too many free trial requests from this network/IP. Please switch to free BYOK with your own API key.",
                   code: "TRIAL_ABUSE_IP",
                 },
                 cookieHeaderObj
@@ -1747,35 +1478,11 @@ export function createApiMiddleware(
           const quota = getEffectiveQuotaUsage(auth.user, aiConfig, nowIso);
 
           if (!auth.isAdmin) {
-            const effectiveSubStatus = getEffectiveSubscriptionStatus(auth.user, nowIso);
-            if (effectiveSubStatus !== "active") {
-              return sendJson(res, 402, {
-                error:
-                  "Active AI subscription required. Upgrade via KBZPay or use your 3 free trials / BYOK.",
-                code: "SUBSCRIPTION_REQUIRED",
-              });
-            }
-
-            if (quota.dailyUsed >= quota.dailyLimit) {
-              return sendJson(res, 429, {
-                error: `Daily fair-use limit reached (${quota.dailyLimit} messages/day). Resets at 00:00 UTC, or switch to BYOK.`,
-                code: "QUOTA_EXCEEDED",
-              });
-            }
-            if (quota.monthlyUsed >= quota.monthlyLimit) {
-              return sendJson(res, 429, {
-                error: `Monthly fair-use limit reached (${quota.monthlyLimit} messages/month). Switch to BYOK until next cycle.`,
-                code: "QUOTA_EXCEEDED",
-              });
-            }
-
-            if (estimateAttachmentBytes(conversation) > getMaxManagedAttachmentBytes()) {
-              return sendJson(res, 413, {
-                error: isVercelRuntime()
-                  ? "Attachments exceed the 3 MB limit for managed AI requests on Vercel (4.5 MB payload limit)."
-                  : "Attachments exceed the 5 MB limit for managed AI requests.",
-              });
-            }
+            return sendJson(res, 403, {
+              error:
+                "Server-managed AI is restricted to administrators. Use your free AI trials or switch to free BYOK with your own API key.",
+              code: "MANAGED_ADMIN_ONLY",
+            });
           }
 
           apiKey = resolveAdminSecretKey(aiConfig, "managed");

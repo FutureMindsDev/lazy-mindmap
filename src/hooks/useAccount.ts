@@ -15,9 +15,7 @@ const DEFAULT_GUEST_ACCOUNT: UserAccountState = {
   authenticated: false,
   firebaseConfigured: isFirebaseWebConfigured(),
   isAdmin: false,
-  billing: {
-    monthlyPriceMmk: 1000,
-    yearlyPriceMmk: 10000,
+  aiLimits: {
     managedModel: "gemini-3.1-flash-lite",
     trialModel: "gemini-3.1-flash-lite",
     dailyQuota: 15,

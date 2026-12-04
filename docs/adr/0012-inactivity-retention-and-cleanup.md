@@ -1,6 +1,6 @@
 # ADR-0012: 90-Day Inactivity Data Retention, Email Reminders & Automated Cleanup
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-04
 - **Target Sprint:** Sprint 4 *(cleanup & cron logic)*, Sprint 5 *(onboarding notice)*, Sprint 7 *(Terms & Conditions clause)*
 
