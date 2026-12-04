@@ -11,11 +11,11 @@
 | **Sprint 0** | Completed | Documentation, Architecture, ADRs & Capacity Audit | **Done** | [ADR-0001](../adr/0001-record-architecture-decisions.md), [ADR-0002](../adr/0002-mongodb-atlas-primary-store.md) |
 | **Sprint 1** | 2 weeks | Tablet & Mobile UX (Pointer Events, Pinch & Sheet) | Planned | [ADR-0003](../adr/0003-pointer-events-touch-input.md) |
 | **Sprint 2** | 2 weeks | Search Panel (Pagination + Index) & Mac-Style Tidy Arrange | Planned | — |
-| **Sprint 3** | 2 weeks | AI Overhaul (Bloat Removal, 9 Providers, Live Models) | Planned | [ADR-0004](../adr/0004-multi-provider-llm-registry-live-models.md) |
-| **Sprint 4** | 2 weeks | Hybrid Storage (Atlas + Turso), Image Quota & Admin 10m Auto-Save | Planned | [ADR-0010](../adr/0010-per-user-image-quota.md), [ADR-0011](../adr/0011-hybrid-atlas-turso-storage-and-autosave.md) |
-| **Sprint 5** | 2 weeks | First-Time Guest Keyboard Onboarding | Planned | [ADR-0007](../adr/0007-onboarding-state-local.md) |
+| **Sprint 3** | 2 weeks | AI Overhaul (Bloat Removal, 9 Providers, Live Models) | Planned | [ADR-0004](../adr/0004-multi-provider-llm-registry-live-models.md), [ADR-0010](../adr/0010-per-user-image-quota.md) |
+| **Sprint 4** | 2 weeks | Hybrid Storage (Atlas + Turso), Quotas, 90d Cleanup & 10m Auto-Save | Planned | [ADR-0010](../adr/0010-per-user-image-quota.md), [ADR-0011](../adr/0011-hybrid-atlas-turso-storage-and-autosave.md), [ADR-0012](../adr/0012-inactivity-retention-and-cleanup.md) |
+| **Sprint 5** | 2 weeks | First-Time Guest Keyboard Onboarding & Retention Notice | Planned | [ADR-0007](../adr/0007-onboarding-state-local.md), [ADR-0012](../adr/0012-inactivity-retention-and-cleanup.md) |
 | **Sprint 6** | 2 weeks | Internationalization (`en`, `my`, `th`, `ja`, `zh-Hans`) | Planned *(New Session)* | [ADR-0006](../adr/0006-i18n-strategy.md) |
-| **Sprint 7** | 2 weeks | Donations Mode, Legal & Optional Scale Gate | Planned | [ADR-0009](../adr/0009-commercial-hosting-platform.md), [ADR-0008](../adr/0008-uploads-object-storage.md) |
+| **Sprint 7** | 2 weeks | Donations Mode, Legal (incl. 90d Retention) & Optional Scale Gate | Planned | [ADR-0009](../adr/0009-commercial-hosting-platform.md), [ADR-0008](../adr/0008-uploads-object-storage.md), [ADR-0012](../adr/0012-inactivity-retention-and-cleanup.md) |
 | **Sprint 8** | 2 weeks | Aesthetics & Brand Polish (Deep Teal Color System) | Planned | [ADR-0005](../adr/0005-brand-deep-teal-color-system.md) |
 
 ---
@@ -79,16 +79,17 @@
 
 - **Duration:** 2 weeks
 - **Goal:** Declutter the AI Assistant drawer into focused subcomponents, add all 8 major AI providers + custom OpenAI-compatible, and replace stale hardcoded model lists with live-fetched searchable dropdowns.
-- **Linked ADR:** [ADR-0004](../adr/0004-multi-provider-llm-registry-live-models.md)
+- **Linked ADRs:** [ADR-0004](../adr/0004-multi-provider-llm-registry-live-models.md), [ADR-0010](../adr/0010-per-user-image-quota.md)
 
 ### User Stories & Acceptance Criteria
 1. **AI Drawer Redesign & Bloat Removal**
    - Audit `src/components/LlmAssistantDrawer.tsx` (~1,820 lines) and split into clean subcomponents (`Chat`, `Settings`, `History`).
    - Remove redundant controls and move advanced parameters (temperature, system prompt overrides, custom base URL) behind progressive disclosure.
    - Keep the bottom-right FAB, chat history, universal file uploads, and modified/created node tracking (`Ctrl+Shift+V`).
-2. **9-Provider Unified Registry**
+2. **9-Provider Unified Registry & Quota Callback Hook**
    - Support Gemini, OpenAI, Anthropic, OpenRouter, DeepSeek, Groq, Mistral, xAI, and Custom OpenAI-compatible (SSRF-checked via `validateExternalBaseUrl`).
    - Normalize backend chat adapters in `server/api.mjs` cleanly by provider family.
+   - Wire `AI_QUOTA_EXCEEDED` responses in `LlmAssistantDrawer.tsx` to invoke the shared `onRequestQuotaIncrease("ai")` callback (connected to the unified `QuotaRequestDialog` in Sprint 4).
 3. **Live Model Discovery & Searchable Dropdown**
    - Implement `GET`/`POST /api/llm/models` proxying each provider's model-list endpoint using active BYOK vault, RAM session key, or managed credentials.
    - Fetch fresh models **every time the AI settings screen opens**, display them in a searchable `<select>`/combobox dropdown with a manual refresh trigger, cache in memory only, and fall back gracefully to last-known/default model IDs on error.
@@ -99,30 +100,34 @@
 
 ---
 
-## Sprint 4 — Hybrid Storage (Atlas + Turso), Image Quota & Admin 10m Auto-Save
+## Sprint 4 — Hybrid Storage (Atlas + Turso), Quotas, 90d Cleanup & Admin 10m Auto-Save
 
 - **Duration:** 2 weeks
-- **Goal:** Split heavy map & image storage into Turso Free (5 GB) while keeping auth/vault/admin in Atlas M0 (512 MB), enforce a 3-image WebP quota, and move cloud auto-save to an Admin-controlled 10-minute (`600s`) interval.
-- **Linked ADRs:** [ADR-0010](../adr/0010-per-user-image-quota.md), [ADR-0011](../adr/0011-hybrid-atlas-turso-storage-and-autosave.md)
+- **Goal:** Split heavy map & image storage into Turso Free (5 GB) while keeping auth/vault/admin in Atlas M0 (512 MB), enforce a 3-image WebP quota with a unified Photo + AI `QuotaRequestDialog`, add 90-day inactivity retention + email warnings, and move cloud auto-save to an Admin-controlled 10-minute (`600s`) interval.
+- **Linked ADRs:** [ADR-0010](../adr/0010-per-user-image-quota.md), [ADR-0011](../adr/0011-hybrid-atlas-turso-storage-and-autosave.md), [ADR-0012](../adr/0012-inactivity-retention-and-cleanup.md)
 
 ### User Stories & Acceptance Criteria
 1. **Turso Adapter & Hybrid DB Router**
    - Create `server/tursoDb.mjs` (`@libsql/client`) for `user_maps` (`listMaps`, `getMap`, `saveMap`, `deleteMap`) and `uploads` (`saveUploadedFile`, `getUploadedFile`, `deleteUploadedFile`, `getUserUploadStats`).
-   - Update `server/db.mjs` to route maps & uploads to `tursoDb.mjs` when `TURSO_DATABASE_URL` + `TURSO_AUTH_TOKEN` are set alongside `MONGODB_URI`, while keeping `users`, `byok_vault`, `trial_ledger`, `ai_usage_logs`, and `admin_config` in `server/mongoDb.mjs`.
-   - Document `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` in `.env.example`.
-2. **Per-User Image Quota, Contact Dialog & Client-Side WebP Compression**
+   - Update `server/db.mjs` to route maps & uploads to `tursoDb.mjs` when `TURSO_DATABASE_URL` + `TURSO_AUTH_TOKEN` are set alongside `MONGODB_URI`, while keeping `users`, `byok_vault`, `trial_ledger`, `quota_requests`, `ai_usage_logs`, and `admin_config` in `server/mongoDb.mjs`.
+   - Document `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `CRON_SECRET`, `RESEND_API_KEY` / `SMTP_URL`, and `MAIL_FROM` in `.env.example`.
+2. **Per-User Image Quota, Unified `QuotaRequestDialog` (Photo Upload/Paste & AI) & WebP Compression**
    - Compress photos on the client in `src/utils/storage.ts` (`<= 1600 px` longest edge, WebP `<= 600 KB` target; reject raw files `> 3 MB`).
    - Enforce **3 images** max per signed-in user on `POST /api/uploads` (HTTP `413`/`429` with `IMAGE_QUOTA_EXCEEDED`), checking `user.imageQuotaOverride ?? admin_config.maxImagesPerUser ?? 3` (unlimited for Admins; Guests stay local in IndexedDB), and reclaim quota on `DELETE /api/uploads/:id`.
-   - Add a **Photo Upload Limit-Increase Contact Dialog** (`NativeDialog.tsx`): triggered when hitting the cap or clicking *"Request more photo storage"*, displaying current usage (e.g., `3 / 3 cloud images used`) and owner contact info (`admin_config.supportContact` / `VITE_SUPPORT_CONTACT`) to request a free quota bump.
-   - Add Admin per-user `imageQuotaOverride` & global `supportContact` editor in `src/components/AdminDashboardModal.tsx` (free request, no payment tied, keeping Vercel Hobby compliant).
+   - Implement a **single shared `QuotaRequestDialog`** (`NativeDialog.tsx`) triggered whenever **either** the photo limit is hit (file picker, drag-drop, **pasting a photo directly into a node**, or clicking *"Request more quota"*) **or** the **AI usage limit** is hit (`AI_QUOTA_EXCEEDED`).
+   - Inside `QuotaRequestDialog`: ask the user for their **contact information**, explicitly display that **their registered email address (`user.email`) will be included in the request and an admin will contact them to increase their quota**, and submit `POST /api/quota-requests` (stored in MongoDB `quota_requests`, rate-limited per `uid`).
+   - In `src/components/AdminDashboardModal.tsx`, display pending `quota_requests` and allow Admins to approve by setting per-user `imageQuotaOverride` and `aiQuotaOverride` (strictly free, no payment tied).
 3. **Admin-Only Cloud Auto-Save Interval (Default `600s` = 10 min)**
    - Store `autoSaveIntervalSec` (default `600`) in `admin_config` (`server/mongoDb.mjs`), expose it in `server/api.mjs`, and add an Admin-only interval & image-cap editor in `src/components/AdminDashboardModal.tsx`.
    - Remove the user-facing `Auto-save interval` `<select>` from `src/components/TopToolbar.tsx`; keep **4.5s debounce to local IndexedDB** in `src/App.tsx` so local edits never get lost, flushing cloud sync to Turso on the 10-min timer, manual `Ctrl+S`, or `visibilitychange`.
 4. **Serverless Pool & Rate-Limit Hardening**
    - Lower `maxPoolSize` to `3–5` when `VERCEL` env is active in `server/mongoDb.mjs`.
-   - Add per-`uid` / per-IP rate limiting on `/api/maps`, `/api/uploads`, and `/api/llm/*`, plus Atlas 80% storage monitoring alerts.
+   - Add per-`uid` / per-IP rate limiting on `/api/maps`, `/api/uploads`, `/api/quota-requests`, and `/api/llm/*`, plus Atlas 80% storage monitoring alerts.
+5. **90-Day Inactivity Retention, Email Reminders & Cleanup (`ADR-0012`)**
+   - **Guests:** Track `lm_last_active_at` in `localStorage` (throttled); on boot, if `>= 90 days` inactive, purge guest IndexedDB (`lazymindmap_db_guest`) and show a non-blocking notice.
+   - **Logged-in Users:** Track throttled `lastActiveAt` + `inactivityWarnStage` / `inactivityWarnedAt` on MongoDB `users`; add `server/mailer.mjs` (Resend/SMTP) and daily cron `POST /api/cron/inactivity-cleanup` (`CRON_SECRET` via Vercel Cron / GitHub Actions) sending reminder emails at **Day 75** and **Day 83** to `user.email`, then purging Turso `user_maps`/`uploads` + Atlas `byok_vault`/`quota_requests`/`users` at **Day 90+** (only when warned `>= 7 days` prior; `role === "admin"` exempt).
 
-- **Key Files:** `server/tursoDb.mjs` *(new)*, `server/db.mjs`, `server/mongoDb.mjs`, `server/api.mjs`, `src/utils/storage.ts`, `src/App.tsx`, `src/components/TopToolbar.tsx`, `src/components/AdminDashboardModal.tsx`, `.env.example`, `src/__tests__/authBillingAdmin.test.ts`.
+- **Key Files:** `server/tursoDb.mjs` *(new)*, `server/mailer.mjs` *(new)*, `server/db.mjs`, `server/mongoDb.mjs`, `server/api.mjs`, `src/utils/storage.ts`, `src/App.tsx`, `src/components/MindMapNodeCard.tsx`, `src/components/LlmAssistantDrawer.tsx`, `src/components/NativeDialog.tsx`, `src/components/TopToolbar.tsx`, `src/components/AdminDashboardModal.tsx`, `.env.example`, `src/__tests__/authBillingAdmin.test.ts`.
 
 ---
 
@@ -130,11 +135,12 @@
 
 - **Duration:** 2 weeks
 - **Goal:** Help first-time guests master keyboard shortcuts without adding server calls or IndexedDB schema overhead.
-- **Linked ADR:** [ADR-0007](../adr/0007-onboarding-state-local.md)
+- **Linked ADRs:** [ADR-0007](../adr/0007-onboarding-state-local.md), [ADR-0012](../adr/0012-inactivity-retention-and-cleanup.md)
 
 ### User Stories & Acceptance Criteria
-1. **Low-Resource Guest Keyboard Onboarding**
+1. **Low-Resource Guest Keyboard Onboarding & 90-Day Retention Notice**
    - Show concise, dismissible coach marks on first visit highlighting core shortcuts (`Tab` child, `Enter` sibling, `Shift+Tab` parent, `I` edit, `Ctrl+F` search, `Ctrl+/` all shortcuts).
+   - Explicitly display inside the onboarding dialog that **data inactive for 90 days is deleted for both guest and logged-in users**, and that **logged-in users receive reminder emails at their registered email address before deletion**.
    - Persist state in a single `localStorage` bitmask (`lm_onboarding`: `{ v: 1, seen, ts }`) with zero backend calls.
    - Replayable anytime via Hamburger → **Tools & Help** → **Shortcuts** (`Ctrl+/`).
 
@@ -159,16 +165,16 @@
 
 - **Duration:** 2 weeks
 - **Goal:** Align LazyMindmap cleanly with Vercel Hobby via **pure voluntary donations** (removing `payment_receipts` and paid unlocks), ship Terms & Conditions + Privacy Policy, and keep ISP spike / object storage ready as scale triggers.
-- **Linked ADRs:** [ADR-0009](../adr/0009-commercial-hosting-platform.md), [ADR-0008](../adr/0008-uploads-object-storage.md)
+- **Linked ADRs:** [ADR-0009](../adr/0009-commercial-hosting-platform.md), [ADR-0008](../adr/0008-uploads-object-storage.md), [ADR-0012](../adr/0012-inactivity-retention-and-cleanup.md)
 
 ### User Stories & Acceptance Criteria
 1. **Static Donate Modal & Full Removal of Billing / Receipt Forms (`ADR-0009`)**
    - Strip out **all** payment and donation-request forms, plan labels (`1,000 MMK/mo`, `10,000 MMK/yr`), Transaction ID inputs, receipt file/webcam uploads, submission history lists, `/api/billing/status`, `/api/billing/kbzpay`, `/api/admin/payments*`, `/api/admin/receipts/*`, `payment_submissions` / `payment_receipts` logic, and the Admin Dashboard **KBZPay Payments** tab.
    - Keep a clean static **Donate** modal (`SubscriptionModal.tsx` simplified or renamed) showing **only** the existing `src/assets/kbzpay_qr.jpg` QR code, payee label (`Arkar Chan Myae (*******4519)`), and a brief voluntary support message — **zero** unlocked features or quotas.
    - Ensure users rely on free core features + BYOK AI (9 providers) + optional limited trial, keeping Vercel Hobby (\$0) ToS-compliant.
-2. **Terms & Conditions + Privacy Policy**
+2. **Terms & Conditions + Privacy Policy (Including 90-Day Retention)**
    - Accessible native `<dialog>` / routes linked from Hamburger → **Tools & Help** and `AuthModal.tsx` sign-up checkbox.
-   - Covers local IndexedDB vs hybrid Atlas/Turso storage, external AI providers, BYOK vault vs RAM boundaries, voluntary non-refundable donations, governing law placeholder, and a **"Draft template — not legal advice; review by counsel recommended prior to launch"** notice.
+   - Covers local IndexedDB vs hybrid Atlas/Turso storage, external AI providers, BYOK vault vs RAM boundaries, voluntary non-refundable donations, **90-day inactivity data deletion for both guest and logged-in users (with registered-email reminders before deletion for logged-in users per `ADR-0012`)**, governing law placeholder, and a **"Draft template — not legal advice; review by counsel recommended prior to launch"** notice.
 3. **Optional Scale Triggers (`ADR-0008`, `ADR-0009`)**
    - Triggered only if Turso exceeds ~80% of 5 GB, Vercel Hobby bandwidth/invocation caps hit, Myanmar blocks `vercel.app`, or paid subscriptions return: run Myanmar multi-ISP spike (MPT, ATOM, Ooredoo/U9, Mytel) → migrate to Firebase Hosting + Cloud Run and/or offload `uploads` to GCS/B2/R2.
 
