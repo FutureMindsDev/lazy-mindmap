@@ -15,9 +15,10 @@ LazyMindmap currently deploys on **Vercel Hobby** (`vercel.json` + `api/index.mj
 
 **Keep Vercel Hobby (\$0) under a Pure Voluntary Donations model** as the baseline hosting platform, and treat hosting migration as a **conditional scale/reachability trigger** rather than a mandatory upfront rewrite:
 
-1. **Baseline (Sprint 7 Donations Mode):**
-   - Convert `SubscriptionModal.tsx` to a **100% voluntary donations** UI (no paid plans, no feature unlocks, no receipt uploads, no `payment_receipts` storage).
-   - Remain on **Vercel Hobby (\$0)** provided voluntary donations carry zero commercial perks.
+1. **Baseline (Sprint 7 Static Donate Mode):**
+   - Strip out **all** payment and donation-request forms, labels, plan pickers (`1,000 MMK/mo`, `10,000 MMK/yr`), Transaction ID inputs, receipt file/webcam upload inputs, submission history lists, `SubscriptionModal.tsx` billing state, `/api/billing/status`, `/api/billing/kbzpay`, `/api/admin/payments*`, `/api/admin/receipts/*`, `payment_submissions` / `payment_receipts` logic, and the Admin Dashboard **KBZPay Payments** tab.
+   - Replace `SubscriptionModal.tsx` (or rename to a clean `DonateModal`) with a **static Donate modal** showing only the existing KBZPay QR image (`src/assets/kbzpay_qr.jpg`), payee label (`Arkar Chan Myae (*******4519)`), and a brief voluntary support message.
+   - Remain on **Vercel Hobby (\$0)** provided voluntary donations carry zero unlocked perks or commercial exchange.
 2. **When the Migration Trigger Fires (Re-introducing Paid Plans, Hitting Hobby Bandwidth/CPU Limits, or Myanmar `vercel.app` Blocking):**
    Run a **Myanmar Multi-ISP Reachability Spike** (without VPN across **MPT, ATOM, Ooredoo/U9, and Mytel**, mobile + fiber) testing `*.pages.dev`, Cloudflare-proxied custom domain, `*.web.app` + Google Cloud Run, and `*.vercel.app`:
 

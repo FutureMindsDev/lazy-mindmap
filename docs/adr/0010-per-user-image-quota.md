@@ -18,14 +18,17 @@ Implement **uniform per-user upload quotas** and **automatic client-side WebP co
 
 1. **Tier Quotas (Server-Enforced — Donations-Only Compatible):**
    - **Guests:** Local IndexedDB only — **0 bytes** on server, no server quota.
-   - **Signed-In Users:** Maximum **3 images** total (`maxImagesPerUser`, configurable by Admin in `admin_config`), each `<= 3 MB` pre-compression (`<= 600 KB` post-compression target). *(No paid/donor higher quota tier while on Vercel Hobby per [ADR-0009](./0009-commercial-hosting-platform.md).)*
+   - **Signed-In Users:** Maximum **3 images** total (`maxImagesPerUser`, configurable globally in `admin_config`), each `<= 3 MB` pre-compression (`<= 600 KB` post-compression target), unless granted a per-user `imageQuotaOverride` by an Admin. *(Limit increases are completely free — never tied to payments or donations — to preserve Vercel Hobby ToS compliance per [ADR-0009](./0009-commercial-hosting-platform.md).)*
    - **Admin Accounts:** Unlimited.
-2. **Client-Side WebP Compression (`src/utils/storage.ts`):**
+2. **Limit-Increase Request Contact Dialog (`NativeDialog.tsx`) & Admin Override:**
+   - When a signed-in user hits their image cap (`IMAGE_QUOTA_EXCEEDED`) or clicks *"Request more photo storage"*, display a clean native `<dialog>` (`NativeDialog.tsx`) showing their current usage (e.g., `3 / 3 cloud images used`) and the owner's contact details (`admin_config.supportContact` / `VITE_SUPPORT_CONTACT`) so they can message the owner to request a free quota bump.
+   - Store optional per-user `imageQuotaOverride` on the `users` collection in `server/mongoDb.mjs`, editable from the Users table in `AdminDashboardModal.tsx`, so the owner can approve extra photo capacity per account.
+3. **Client-Side WebP Compression (`src/utils/storage.ts`):**
    - Before uploading any photo (`image/*`, preserving SVGs/animated GIFs within raw byte limits), resize longest edge to **`<= 1600 px`** and encode as **WebP** targeting **`<= 600 KB`** via offscreen `<canvas>`.
    - Reject raw files exceeding **3 MB** (or configured server limit) with an inline validation message before network upload.
-3. **Server Enforcement (`POST /api/uploads` & `DELETE /api/uploads/:id`):**
-   - Track per-`uid` `uploadCount` and `uploadBytes` via `getUserUploadStats(uid)` in `server/tursoDb.mjs` (or `mongoDb.mjs` fallback).
-   - Return **HTTP `413 Payload Too Large`** (single file too big) or **HTTP `429 Too Many Requests`** with machine-readable `code: "IMAGE_QUOTA_EXCEEDED"` and clear user guidance (`"Signed-in accounts can store up to 3 cloud images. Delete an existing image to upload a new one."`).
+4. **Server Enforcement (`POST /api/uploads` & `DELETE /api/uploads/:id`):**
+   - Track per-`uid` `uploadCount` and `uploadBytes` via `getUserUploadStats(uid)` in `server/tursoDb.mjs` (or `mongoDb.mjs` fallback), comparing against `user.imageQuotaOverride ?? admin_config.maxImagesPerUser ?? 3`.
+   - Return **HTTP `413 Payload Too Large`** (single file too big) or **HTTP `429 Too Many Requests`** with machine-readable `code: "IMAGE_QUOTA_EXCEEDED"` and clear user guidance (`"Signed-in accounts can store up to 3 cloud images. Delete an existing image or contact us to request more space."`).
    - Decrement / reclaim quota cleanly when a user deletes an uploaded image.
 
 ## Consequences

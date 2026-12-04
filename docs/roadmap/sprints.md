@@ -110,9 +110,11 @@
    - Create `server/tursoDb.mjs` (`@libsql/client`) for `user_maps` (`listMaps`, `getMap`, `saveMap`, `deleteMap`) and `uploads` (`saveUploadedFile`, `getUploadedFile`, `deleteUploadedFile`, `getUserUploadStats`).
    - Update `server/db.mjs` to route maps & uploads to `tursoDb.mjs` when `TURSO_DATABASE_URL` + `TURSO_AUTH_TOKEN` are set alongside `MONGODB_URI`, while keeping `users`, `byok_vault`, `trial_ledger`, `ai_usage_logs`, and `admin_config` in `server/mongoDb.mjs`.
    - Document `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` in `.env.example`.
-2. **Per-User Image Quota & Client-Side WebP Compression**
+2. **Per-User Image Quota, Contact Dialog & Client-Side WebP Compression**
    - Compress photos on the client in `src/utils/storage.ts` (`<= 1600 px` longest edge, WebP `<= 600 KB` target; reject raw files `> 3 MB`).
-   - Enforce **3 images** max per signed-in user on `POST /api/uploads` (HTTP `413`/`429` with `IMAGE_QUOTA_EXCEEDED`), unlimited for Admins, and reclaim quota on `DELETE /api/uploads/:id` (Guests stay local in IndexedDB).
+   - Enforce **3 images** max per signed-in user on `POST /api/uploads` (HTTP `413`/`429` with `IMAGE_QUOTA_EXCEEDED`), checking `user.imageQuotaOverride ?? admin_config.maxImagesPerUser ?? 3` (unlimited for Admins; Guests stay local in IndexedDB), and reclaim quota on `DELETE /api/uploads/:id`.
+   - Add a **Photo Upload Limit-Increase Contact Dialog** (`NativeDialog.tsx`): triggered when hitting the cap or clicking *"Request more photo storage"*, displaying current usage (e.g., `3 / 3 cloud images used`) and owner contact info (`admin_config.supportContact` / `VITE_SUPPORT_CONTACT`) to request a free quota bump.
+   - Add Admin per-user `imageQuotaOverride` & global `supportContact` editor in `src/components/AdminDashboardModal.tsx` (free request, no payment tied, keeping Vercel Hobby compliant).
 3. **Admin-Only Cloud Auto-Save Interval (Default `600s` = 10 min)**
    - Store `autoSaveIntervalSec` (default `600`) in `admin_config` (`server/mongoDb.mjs`), expose it in `server/api.mjs`, and add an Admin-only interval & image-cap editor in `src/components/AdminDashboardModal.tsx`.
    - Remove the user-facing `Auto-save interval` `<select>` from `src/components/TopToolbar.tsx`; keep **4.5s debounce to local IndexedDB** in `src/App.tsx` so local edits never get lost, flushing cloud sync to Turso on the 10-min timer, manual `Ctrl+S`, or `visibilitychange`.
@@ -160,8 +162,9 @@
 - **Linked ADRs:** [ADR-0009](../adr/0009-commercial-hosting-platform.md), [ADR-0008](../adr/0008-uploads-object-storage.md)
 
 ### User Stories & Acceptance Criteria
-1. **Convert Billing Modal to Pure Voluntary Donations (`ADR-0009`)**
-   - Update `SubscriptionModal.tsx` and `server/api.mjs` to show a voluntary support / KBZPay QR donation modal with **zero** unlocked features, **zero** Managed Pro quotas, **no** receipt file upload, and **no** `payment_receipts` storage.
+1. **Static Donate Modal & Full Removal of Billing / Receipt Forms (`ADR-0009`)**
+   - Strip out **all** payment and donation-request forms, plan labels (`1,000 MMK/mo`, `10,000 MMK/yr`), Transaction ID inputs, receipt file/webcam uploads, submission history lists, `/api/billing/status`, `/api/billing/kbzpay`, `/api/admin/payments*`, `/api/admin/receipts/*`, `payment_submissions` / `payment_receipts` logic, and the Admin Dashboard **KBZPay Payments** tab.
+   - Keep a clean static **Donate** modal (`SubscriptionModal.tsx` simplified or renamed) showing **only** the existing `src/assets/kbzpay_qr.jpg` QR code, payee label (`Arkar Chan Myae (*******4519)`), and a brief voluntary support message — **zero** unlocked features or quotas.
    - Ensure users rely on free core features + BYOK AI (9 providers) + optional limited trial, keeping Vercel Hobby (\$0) ToS-compliant.
 2. **Terms & Conditions + Privacy Policy**
    - Accessible native `<dialog>` / routes linked from Hamburger → **Tools & Help** and `AuthModal.tsx` sign-up checkbox.
@@ -169,7 +172,7 @@
 3. **Optional Scale Triggers (`ADR-0008`, `ADR-0009`)**
    - Triggered only if Turso exceeds ~80% of 5 GB, Vercel Hobby bandwidth/invocation caps hit, Myanmar blocks `vercel.app`, or paid subscriptions return: run Myanmar multi-ISP spike (MPT, ATOM, Ooredoo/U9, Mytel) → migrate to Firebase Hosting + Cloud Run and/or offload `uploads` to GCS/B2/R2.
 
-- **Key Files:** `src/components/SubscriptionModal.tsx`, `src/components/AuthModal.tsx`, `src/components/Modals.tsx`, `src/components/TopToolbar.tsx`, `server/api.mjs`.
+- **Key Files:** `src/components/SubscriptionModal.tsx`, `src/components/AdminDashboardModal.tsx`, `src/components/AuthModal.tsx`, `src/components/Modals.tsx`, `src/components/TopToolbar.tsx`, `src/utils/accountApi.ts`, `src/types/mindmap.ts`, `server/api.mjs`, `server/mongoDb.mjs`, `server/db.mjs`.
 
 ---
 
@@ -210,6 +213,5 @@ flowchart LR
 ```
 
 - **Sprints 1–5** deliver core UX, AI, hybrid Turso+Atlas storage safety, and onboarding on the existing host.
-- **Sprint 6 (i18n)** runs after S1–S5 so UI copy across redesigned mobile, search, AI, storage, and onboarding screens is settled before translation extraction.
-- **Sprint 7 (Donations & Legal)** completes the pure-donations compliance pass and prepares optional scale triggers.
-- **Sprint 8 (Aesthetics)** runs last as a clean token/theme pass.
+- **Recommended Execution Order:** `S1 → S2 → S3 → S4 → S5 → S7 → S6 (i18n) → S8` (running **Sprint 7 before Sprint 6** or running `S5 || S7` in Wave 3 lets Sprint 6 localize all Donation & Legal strings in one pass; **Sprint 8** runs last across final tokens).
+- **Parallel Execution & Ready-to-Paste Prompts:** See [Sprint Implementation Prompts & Parallelism Guide](../prompts/sprint-prompts.md) for the 5-wave parallel schedule (`S1 || S3`, `S2 || S4`, `S5 || S7`, `S6`, `S8`) and copy-paste prompts.
