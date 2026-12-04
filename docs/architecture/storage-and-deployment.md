@@ -25,7 +25,7 @@ To stay **$0/month** while scaling cleanly to thousands of users without rewriti
 
 | Store | Collections / Tables Owned | Why Here | Sprint 4 Files Involved |
 | :--- | :--- | :--- | :--- |
-| **MongoDB Atlas M0 (512 MB)** | `users`, `byok_vault`, `trial_ledger`, `ai_usage_logs` (90d TTL), `admin_config` (`autoSaveIntervalSec: 600`) | Tiny operational/auth docs (~2–5 KB/user); zero rewrite of security/vault/trial code | `server/mongoDb.mjs` (`maxPoolSize: 3–5`, `admin_config`), `server/db.mjs`, `server/api.mjs`, `src/components/AdminDashboardModal.tsx` |
+| **MongoDB Atlas M0 (512 MB)** | `users` (incl. `lastActiveAt`, `inactivityWarnStage`), `byok_vault`, `trial_ledger`, `quota_requests`, `ai_usage_logs` (90d TTL), `admin_config` (`autoSaveIntervalSec: 600`) | Tiny operational/auth docs (~2–5 KB/user); zero rewrite of security/vault/trial code | `server/mongoDb.mjs` (`maxPoolSize: 3–5`, `admin_config`), `server/db.mjs`, `server/api.mjs`, `server/mailer.mjs`, `src/components/AdminDashboardModal.tsx` |
 | **Turso Free (5 GB, libSQL HTTP)** | `user_maps` (JSON mind maps ~20–200 KB), `uploads` (max 3 compressed WebP images/user, `<= 600 KB` each) | 10× more free storage (5 GB); stateless HTTP (`@libsql/client`) avoids serverless TCP connection limits; no 7-day pause | `server/tursoDb.mjs` *(new)*, `server/db.mjs` (hybrid router), `server/api.mjs` (quota check), `src/utils/storage.ts` (WebP compression), `.env.example` |
 | **Browser IndexedDB (Local)** | Guest maps + signed-in local working cache (`lazymindmap_db_<uid>`) | Instant 4.5s local crash-safety; decouples data safety from 10-min (`600s`) cloud sync | `src/App.tsx` (10-min admin cloud interval + 4.5s local save), `src/components/TopToolbar.tsx` (remove user dropdown), `src/utils/storage.ts` |
 | **Removed (`payment_receipts`)** | *(None — dropped in Sprint 7)* | Pure voluntary donations require no receipt uploads or verification storage | `src/components/SubscriptionModal.tsx`, `server/api.mjs` |
@@ -42,7 +42,8 @@ To stay **$0/month** while scaling cleanly to thousands of users without rewriti
 | **Turso Row Writes** | **10M writes / month** | Admin **10-min (`600s`)** cloud interval (~12 saves/day for 2h active editing = **~360 writes/mo/user**) | **~27,700 daily active users** *(~13× fewer writes than 45s auto-save)* |
 | **Turso Row Reads** | **500M reads / month** | Map loads + `/uploads/*` reads | **Tens of thousands of active users** |
 | **Atlas M0 Storage** | **512 MB** | `users`, `byok_vault`, `trial_ledger`, `admin_config`, 90d `ai_usage_logs` (~2–5 KB/user) | **100,000+ registered accounts** |
-| **Guest Users** | Browser IndexedDB | 0 bytes & 0 writes on Turso/Atlas | **Unlimited** |
+- **Guest Users:** Browser IndexedDB (**0 bytes & 0 writes** on Turso/Atlas; auto-purged locally after **90 days** of inactivity per [ADR-0012](../adr/0012-inactivity-retention-and-cleanup.md)).
+- **90-Day Cloud Retention ([ADR-0012](../adr/0012-inactivity-retention-and-cleanup.md)):** Daily cron sends email reminders at Day 75 and Day 83 before purging inactive logged-in accounts at Day 90+ (Admin accounts exempt), automatically reclaiming Turso and Atlas space over time.
 
 ---
 
