@@ -11,10 +11,11 @@ import {
   normalizeEmailForAntiAbuse,
   validateExternalBaseUrl,
 } from "./crypto.mjs";
-import { createDatabase, CURATED_GEMINI_MODELS, getDefaultDataDir } from "./db.mjs";
+import { createDatabase, getDefaultDataDir } from "./db.mjs";
 import { extractRequestSignals, verifyAuthRequest } from "./auth.mjs";
 import {
   ALLOWED_PROVIDERS,
+  PROVIDER_REGISTRY,
   callUpstreamLlm,
   fetchUpstreamModels,
 } from "./llmProviders.mjs";
@@ -256,7 +257,9 @@ function buildPublicAccountState(auth, aiConfig, byokVault, db) {
         }
       : { configured: false },
     aiLimits: {
+      managedProvider: aiConfig.managedProvider || "gemini",
       managedModel: aiConfig.managedModel,
+      trialProvider: aiConfig.trialProvider || "gemini",
       trialModel: aiConfig.trialModel,
       dailyQuota: aiConfig.dailyQuota,
       monthlyQuota: aiConfig.monthlyQuota,
@@ -297,6 +300,8 @@ function sanitizeAdminUserRow(u, aiConfig) {
 }
 
 function resolveAdminSecretKey(aiConfig, kind) {
+  const managedProvider = String(aiConfig.managedProvider || "gemini").toLowerCase().trim();
+  const trialProvider = String(aiConfig.trialProvider || "gemini").toLowerCase().trim();
   const enc = kind === "trial" ? aiConfig.trialApiKeyEnc : aiConfig.managedApiKeyEnc;
   const aad = kind === "trial" ? "admin:trial" : "admin:managed";
   if (enc) {
@@ -308,39 +313,72 @@ function resolveAdminSecretKey(aiConfig, kind) {
     }
   }
   if (kind === "trial") {
-    const envTrial = String(process.env.GEMINI_TRIAL_API_KEY || "").trim();
-    if (envTrial) return envTrial;
-    if (aiConfig.managedApiKeyEnc) {
+    if (trialProvider === "gemini") {
+      const envTrial = String(process.env.GEMINI_TRIAL_API_KEY || "").trim();
+      if (envTrial) return envTrial;
+    }
+    if (trialProvider === managedProvider && aiConfig.managedApiKeyEnc) {
       try {
         const fallbackManaged = decryptSecret(aiConfig.managedApiKeyEnc, "admin:managed");
         if (fallbackManaged) return fallbackManaged;
       } catch {}
     }
-    return String(process.env.GEMINI_MANAGED_API_KEY || "").trim();
+    if (trialProvider === "gemini") {
+      return String(process.env.GEMINI_MANAGED_API_KEY || "").trim();
+    }
+    return "";
   }
-  const envManaged = String(process.env.GEMINI_MANAGED_API_KEY || "").trim();
-  if (envManaged) return envManaged;
-  if (aiConfig.trialApiKeyEnc) {
+  if (managedProvider === "gemini") {
+    const envManaged = String(process.env.GEMINI_MANAGED_API_KEY || "").trim();
+    if (envManaged) return envManaged;
+  }
+  if (managedProvider === trialProvider && aiConfig.trialApiKeyEnc) {
     try {
       const fallbackTrial = decryptSecret(aiConfig.trialApiKeyEnc, "admin:trial");
       if (fallbackTrial) return fallbackTrial;
     } catch {}
   }
-  return String(process.env.GEMINI_TRIAL_API_KEY || "").trim();
+  if (managedProvider === "gemini") {
+    return String(process.env.GEMINI_TRIAL_API_KEY || "").trim();
+  }
+  return "";
 }
 
 function buildAdminAiConfigResponse(aiConfig) {
-  const managedEnvSet = Boolean(String(process.env.GEMINI_MANAGED_API_KEY || "").trim());
-  const trialEnvSet = Boolean(String(process.env.GEMINI_TRIAL_API_KEY || "").trim());
+  const managedProvider = String(aiConfig.managedProvider || "gemini").toLowerCase().trim();
+  const trialProvider = String(aiConfig.trialProvider || "gemini").toLowerCase().trim();
+  const managedEnvSet =
+    managedProvider === "gemini" && Boolean(String(process.env.GEMINI_MANAGED_API_KEY || "").trim());
+  const trialEnvSet =
+    trialProvider === "gemini" && Boolean(String(process.env.GEMINI_TRIAL_API_KEY || "").trim());
   const managedEnvHint = managedEnvSet
     ? maskApiKey(process.env.GEMINI_MANAGED_API_KEY)
     : "";
   const trialEnvHint = trialEnvSet ? maskApiKey(process.env.GEMINI_TRIAL_API_KEY) : "";
 
   return {
-    managedProvider: aiConfig.managedProvider || "gemini",
-    managedModel: aiConfig.managedModel || "gemini-3.1-flash-lite",
-    trialModel: aiConfig.trialModel || "gemini-3.1-flash-lite",
+    managedProvider,
+    managedModel:
+      aiConfig.managedModel ||
+      PROVIDER_REGISTRY[managedProvider]?.defaultModel ||
+      "gemini-3.1-flash-lite",
+    managedBaseUrl: aiConfig.managedBaseUrl || "",
+    managedTemperature:
+      typeof aiConfig.managedTemperature === "number" && Number.isFinite(aiConfig.managedTemperature)
+        ? aiConfig.managedTemperature
+        : 0.2,
+    managedSystemPromptOverride: aiConfig.managedSystemPromptOverride || "",
+    trialProvider,
+    trialModel:
+      aiConfig.trialModel ||
+      PROVIDER_REGISTRY[trialProvider]?.defaultModel ||
+      "gemini-3.1-flash-lite",
+    trialBaseUrl: aiConfig.trialBaseUrl || "",
+    trialTemperature:
+      typeof aiConfig.trialTemperature === "number" && Number.isFinite(aiConfig.trialTemperature)
+        ? aiConfig.trialTemperature
+        : 0.2,
+    trialSystemPromptOverride: aiConfig.trialSystemPromptOverride || "",
     monthlyQuota: aiConfig.monthlyQuota,
     dailyQuota: aiConfig.dailyQuota,
     maxTrialCount: aiConfig.maxTrialCount,
@@ -354,7 +392,6 @@ function buildAdminAiConfigResponse(aiConfig) {
     hasTrialKey: Boolean(aiConfig.trialApiKeyEnc || trialEnvSet),
     trialKeyHint: aiConfig.trialKeyHint || trialEnvHint,
     trialKeySource: aiConfig.trialApiKeyEnc ? "vault" : trialEnvSet ? "env" : "none",
-    curatedModels: CURATED_GEMINI_MODELS,
     updatedAt: aiConfig.updatedAt || null,
     updatedBy: aiConfig.updatedBy || null,
   };
@@ -464,7 +501,9 @@ export function createApiMiddleware(
               firebaseConfigured: db.isFirebaseEnabled,
               isAdmin: false,
               aiLimits: {
+                managedProvider: aiConfig.managedProvider || "gemini",
                 managedModel: aiConfig.managedModel,
+                trialProvider: aiConfig.trialProvider || "gemini",
                 trialModel: aiConfig.trialModel,
                 dailyQuota: aiConfig.dailyQuota,
                 monthlyQuota: aiConfig.monthlyQuota,
@@ -668,15 +707,74 @@ export function createApiMiddleware(
 
         if (req.method === "PUT") {
           const body = await readJsonBody(req);
+          const current = await db.getAdminAiConfig();
           const patch = {
             updatedBy: adminAuth.user.email || adminAuth.uid,
           };
+
+          if (typeof body.managedProvider === "string" && body.managedProvider.trim()) {
+            const p = body.managedProvider.toLowerCase().trim();
+            if (!ALLOWED_PROVIDERS.has(p)) {
+              return sendJson(res, 400, {
+                error: "Unsupported managed LLM provider.",
+                code: "UNSUPPORTED_PROVIDER",
+              });
+            }
+            patch.managedProvider = p;
+          }
+          if (typeof body.trialProvider === "string" && body.trialProvider.trim()) {
+            const p = body.trialProvider.toLowerCase().trim();
+            if (!ALLOWED_PROVIDERS.has(p)) {
+              return sendJson(res, 400, {
+                error: "Unsupported trial LLM provider.",
+                code: "UNSUPPORTED_PROVIDER",
+              });
+            }
+            patch.trialProvider = p;
+          }
+
+          const effectiveManagedProvider = patch.managedProvider || current.managedProvider || "gemini";
+          const effectiveTrialProvider = patch.trialProvider || current.trialProvider || "gemini";
+
+          if (effectiveManagedProvider === "custom") {
+            const rawUrl =
+              body.managedBaseUrl !== undefined ? body.managedBaseUrl : current.managedBaseUrl;
+            patch.managedBaseUrl = validateExternalBaseUrl(rawUrl);
+          } else if (body.managedProvider !== undefined || body.managedBaseUrl !== undefined) {
+            patch.managedBaseUrl = "";
+          }
+
+          if (effectiveTrialProvider === "custom") {
+            const rawUrl =
+              body.trialBaseUrl !== undefined ? body.trialBaseUrl : current.trialBaseUrl;
+            patch.trialBaseUrl = validateExternalBaseUrl(rawUrl);
+          } else if (body.trialProvider !== undefined || body.trialBaseUrl !== undefined) {
+            patch.trialBaseUrl = "";
+          }
 
           if (typeof body.managedModel === "string" && body.managedModel.trim()) {
             patch.managedModel = body.managedModel.trim().slice(0, 120);
           }
           if (typeof body.trialModel === "string" && body.trialModel.trim()) {
             patch.trialModel = body.trialModel.trim().slice(0, 120);
+          }
+          if (body.managedTemperature !== undefined) {
+            const t = Number(body.managedTemperature);
+            if (Number.isFinite(t)) {
+              patch.managedTemperature = Math.max(0, Math.min(2, Math.round(t * 100) / 100));
+            }
+          }
+          if (body.trialTemperature !== undefined) {
+            const t = Number(body.trialTemperature);
+            if (Number.isFinite(t)) {
+              patch.trialTemperature = Math.max(0, Math.min(2, Math.round(t * 100) / 100));
+            }
+          }
+          if (typeof body.managedSystemPromptOverride === "string") {
+            patch.managedSystemPromptOverride = body.managedSystemPromptOverride.trim().slice(0, 4000);
+          }
+          if (typeof body.trialSystemPromptOverride === "string") {
+            patch.trialSystemPromptOverride = body.trialSystemPromptOverride.trim().slice(0, 4000);
           }
           if (body.monthlyQuota !== undefined) {
             patch.monthlyQuota = Math.max(1, Math.min(10000, Math.round(Number(body.monthlyQuota) || 150)));
@@ -719,28 +817,54 @@ export function createApiMiddleware(
         const body = await readJsonBody(req);
         const target = body.target === "trial" ? "trial" : "managed";
         const aiConfig = await db.getAdminAiConfig();
+        const defaultProvider =
+          (target === "trial" ? aiConfig.trialProvider : aiConfig.managedProvider) || "gemini";
+        const provider = String(body.provider || defaultProvider).toLowerCase().trim();
+        if (!ALLOWED_PROVIDERS.has(provider)) {
+          return sendJson(res, 400, {
+            error: "Unsupported LLM provider.",
+            code: "UNSUPPORTED_PROVIDER",
+          });
+        }
+        let baseUrl = "";
+        if (provider === "custom") {
+          const rawUrl =
+            body.baseUrl !== undefined
+              ? body.baseUrl
+              : target === "trial"
+              ? aiConfig.trialBaseUrl
+              : aiConfig.managedBaseUrl;
+          baseUrl = validateExternalBaseUrl(rawUrl);
+        }
+
+        const effectiveConfigForKey = {
+          ...aiConfig,
+          ...(target === "trial" ? { trialProvider: provider } : { managedProvider: provider }),
+        };
         const apiKey =
           (typeof body.apiKey === "string" && body.apiKey.trim()) ||
-          resolveAdminSecretKey(aiConfig, target);
+          resolveAdminSecretKey(effectiveConfigForKey, target);
         const model =
           (typeof body.model === "string" && body.model.trim()) ||
           (target === "trial" ? aiConfig.trialModel : aiConfig.managedModel) ||
+          PROVIDER_REGISTRY[provider]?.defaultModel ||
           "gemini-3.1-flash-lite";
 
         if (!apiKey) {
           return sendJson(res, 400, {
-            error: `No ${target} Gemini API key configured yet.`,
+            error: `No ${target} ${PROVIDER_REGISTRY[provider]?.label || provider} API key configured yet.`,
           });
         }
 
         const result = await callUpstreamLlm({
-          provider: "gemini",
+          provider,
           apiKey,
           model,
-          baseUrl: "",
+          baseUrl,
           systemPrompt: "Respond with OK.",
           conversation: [{ role: "user", content: "Ping" }],
           maxOutputTokens: 32,
+          temperature: body.temperature,
           fetchImpl: llmFetch,
         });
         if (!result.ok) {
@@ -751,6 +875,7 @@ export function createApiMiddleware(
         }
         return sendJson(res, 200, {
           ok: true,
+          provider,
           model,
           target,
           reply: result.text || "OK",
@@ -1025,12 +1150,29 @@ export function createApiMiddleware(
             });
           }
           const aiConfig = await db.getAdminAiConfig();
-          provider = String(aiConfig.managedProvider || "gemini").toLowerCase().trim();
-          baseUrl = "";
-          apiKey = resolveAdminSecretKey(aiConfig, "managed");
+          const adminTarget =
+            String(body.adminTarget || reqUrl.searchParams.get("adminTarget") || "")
+              .trim()
+              .toLowerCase() === "trial"
+              ? "trial"
+              : "managed";
+          const savedProvider =
+            (adminTarget === "trial" ? aiConfig.trialProvider : aiConfig.managedProvider) ||
+            "gemini";
+          provider = requestedProvider || String(savedProvider).toLowerCase().trim();
+          const savedBaseUrl =
+            adminTarget === "trial" ? aiConfig.trialBaseUrl : aiConfig.managedBaseUrl;
+          baseUrl = provider === "custom" ? validateExternalBaseUrl(requestedBaseUrl || savedBaseUrl) : "";
+          const effectiveForKey = {
+            ...aiConfig,
+            ...(adminTarget === "trial"
+              ? { trialProvider: provider }
+              : { managedProvider: provider }),
+          };
+          apiKey = headerByokKey || bodyApiKey || resolveAdminSecretKey(effectiveForKey, adminTarget);
           if (!apiKey) {
             return sendJson(res, 503, {
-              error: "Managed AI service key is not configured by the administrator yet.",
+              error: `No ${adminTarget} ${PROVIDER_REGISTRY[provider]?.label || provider} API key is configured yet.`,
               code: "SERVER_AI_NOT_CONFIGURED",
             });
           }
@@ -1038,13 +1180,17 @@ export function createApiMiddleware(
           // trial mode: return configured trial model without exposing server credentials
           await requireAuth();
           const aiConfig = await db.getAdminAiConfig();
-          const trialModel = aiConfig.trialModel || "gemini-3.1-flash-lite";
+          const trialProvider = String(aiConfig.trialProvider || "gemini").toLowerCase().trim();
+          const trialModel =
+            aiConfig.trialModel ||
+            PROVIDER_REGISTRY[trialProvider]?.defaultModel ||
+            "gemini-3.1-flash-lite";
           return sendJson(
             res,
             200,
             {
               ok: true,
-              provider: "gemini",
+              provider: trialProvider,
               models: [{ id: trialModel, label: trialModel }],
               fetchedAt: new Date().toISOString(),
             },
@@ -1287,28 +1433,36 @@ export function createApiMiddleware(
             }
           }
 
+          provider = String(aiConfig.trialProvider || "gemini").toLowerCase().trim();
           apiKey = resolveAdminSecretKey(aiConfig, "trial");
           if (!apiKey) {
+            const label = PROVIDER_REGISTRY[provider]?.label || provider;
             return sendJson(res, 503, {
-              error:
-                "Free trial AI is temporarily unavailable (server Gemini key not configured yet). You can still use BYOK for free!",
+              error: `Free trial AI is temporarily unavailable (server ${label} key not configured yet). You can still use BYOK for free!`,
               code: "SERVER_AI_NOT_CONFIGURED",
             });
           }
-
-          provider = "gemini";
-          model = aiConfig.trialModel || "gemini-3.1-flash-lite";
+          model =
+            aiConfig.trialModel ||
+            PROVIDER_REGISTRY[provider]?.defaultModel ||
+            "gemini-3.1-flash-lite";
+          baseUrl = provider === "custom" ? aiConfig.trialBaseUrl || "" : "";
+          const trialTemperature =
+            temperature !== undefined ? temperature : aiConfig.trialTemperature;
+          const trialSystemPrompt = aiConfig.trialSystemPromptOverride
+            ? `${systemPrompt}\n\nCUSTOM TRIAL INSTRUCTIONS:\n${aiConfig.trialSystemPromptOverride}`
+            : systemPrompt;
           maxOutputTokens = 16384;
 
           const upstreamResult = await callUpstreamLlm({
             provider,
             apiKey,
             model,
-            baseUrl: "",
-            systemPrompt,
+            baseUrl,
+            systemPrompt: trialSystemPrompt,
             conversation,
             maxOutputTokens,
-            temperature,
+            temperature: trialTemperature,
             fetchImpl: llmFetch,
           });
           if (!upstreamResult.ok) {
@@ -1391,19 +1545,28 @@ export function createApiMiddleware(
             });
           }
 
-          provider = aiConfig.managedProvider || "gemini";
-          model = aiConfig.managedModel || "gemini-3.1-flash-lite";
+          provider = String(aiConfig.managedProvider || "gemini").toLowerCase().trim();
+          model =
+            aiConfig.managedModel ||
+            PROVIDER_REGISTRY[provider]?.defaultModel ||
+            "gemini-3.1-flash-lite";
+          baseUrl = provider === "custom" ? aiConfig.managedBaseUrl || "" : "";
+          const managedTemperature =
+            temperature !== undefined ? temperature : aiConfig.managedTemperature;
+          const managedSystemPrompt = aiConfig.managedSystemPromptOverride
+            ? `${systemPrompt}\n\nCUSTOM ADMIN INSTRUCTIONS:\n${aiConfig.managedSystemPromptOverride}`
+            : systemPrompt;
           maxOutputTokens = 32768;
 
           const upstreamResult = await callUpstreamLlm({
             provider,
             apiKey,
             model,
-            baseUrl: "",
-            systemPrompt,
+            baseUrl,
+            systemPrompt: managedSystemPrompt,
             conversation,
             maxOutputTokens,
-            temperature,
+            temperature: managedTemperature,
             fetchImpl: llmFetch,
           });
           if (!upstreamResult.ok) {
