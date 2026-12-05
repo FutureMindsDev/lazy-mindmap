@@ -229,18 +229,22 @@ export function LlmAssistantDrawer({
       };
     }
     if (effectiveRunMode === "managed") {
+      const mp = account.aiLimits.managedProvider || "gemini";
+      const label = LLM_PROVIDER_META[mp]?.label || mp;
       return {
         activeModelName: account.aiLimits.managedModel,
-        activeModeBadge: "Admin · Unlimited",
+        activeModeBadge: `Admin · ${label} · Unlimited`,
       };
     }
+    const tp = account.aiLimits.trialProvider || "gemini";
+    const tLabel = LLM_PROVIDER_META[tp]?.label || tp;
     return {
       activeModelName: account.aiLimits.trialModel,
       activeModeBadge: !account.authenticated
         ? `Trial (${account.aiLimits.maxTrialCount} Free)`
         : account.isAdmin
-        ? "Admin · Unlimited"
-        : `Trial (${account.trial?.remaining ?? 0}/${account.aiLimits.maxTrialCount})`,
+        ? `Admin · ${tLabel} · Unlimited`
+        : `Trial · ${tLabel} (${account.trial?.remaining ?? 0}/${account.aiLimits.maxTrialCount})`,
     };
   }, [effectiveRunMode, config.provider, config.model, account]);
 
@@ -249,7 +253,11 @@ export function LlmAssistantDrawer({
     const controller = new AbortController();
     modelsAbortRef.current = controller;
 
-    const provider = draftConfig.provider;
+    const provider = !isDraftByok
+      ? isAdminManaged
+        ? account.aiLimits.managedProvider || "gemini"
+        : account.aiLimits.trialProvider || "gemini"
+      : draftConfig.provider;
     const typedKey = draftConfig.apiKey.trim();
     const byokStorage = draftConfig.byokStorage === "session" ? "session" : "vault";
 
@@ -334,6 +342,8 @@ export function LlmAssistantDrawer({
     account.authenticated,
     account.byok?.configured,
     account.byok?.provider,
+    account.aiLimits.managedProvider,
+    account.aiLimits.trialProvider,
     config.provider,
     config.apiKey,
   ]);

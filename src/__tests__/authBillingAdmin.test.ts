@@ -1595,4 +1595,157 @@ describe("Sprint 3: 9-Provider Registry, Live Model Discovery, SSRF Guard & Fall
     expect(cachedResult.error).toContain("Network offline");
     expect(setItemSpy).not.toHaveBeenCalled();
   });
+
+  it("supports separate 9-provider configs, live model discovery, test, and routing for Admin Managed and Free Trial AI", async () => {
+    const { baseUrl, calls } = await startMockModelsAndChatServer();
+    const adminToken = makeDevToken({
+      uid: "admin_multi",
+      email: "admin@lazymindmap.app",
+      isAdmin: true,
+    });
+    const trialUserToken = makeDevToken({
+      uid: "trial_multi_u1",
+      email: "trialuser@gmail.com",
+      emailVerified: true,
+    });
+
+    // Rejects unsupported provider or SSRF custom base URL on admin config
+    const badProviderRes = await fetch(`${baseUrl}/api/admin/ai-config`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ managedProvider: "unknown_llm" }),
+    });
+    expect(badProviderRes.status).toBe(400);
+
+    const ssrfAdminRes = await fetch(`${baseUrl}/api/admin/ai-config`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        trialProvider: "custom",
+        trialBaseUrl: "http://127.0.0.1:11434/v1",
+      }),
+    });
+    expect(ssrfAdminRes.status).toBe(400);
+
+    // Save completely separate providers/models/keys/temperatures for Managed vs Trial
+    const saveRes = await fetch(`${baseUrl}/api/admin/ai-config`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        managedProvider: "anthropic",
+        managedModel: "claude-sonnet-4-20250514",
+        managedTemperature: 0.4,
+        managedSystemPromptOverride: "Admin precision mode.",
+        managedApiKey: "sk-ant-managed-9999",
+        trialProvider: "groq",
+        trialModel: "llama-3.3-70b-versatile",
+        trialTemperature: 0.5,
+        trialSystemPromptOverride: "Trial concise mode.",
+        trialApiKey: "gsk_trial_key_8888",
+      }),
+    });
+    expect(saveRes.status).toBe(200);
+    const saved = (await saveRes.json()) as { ok: boolean; config: Record<string, unknown> };
+    expect(saved.ok).toBe(true);
+    expect(saved.config.managedProvider).toBe("anthropic");
+    expect(saved.config.managedModel).toBe("claude-sonnet-4-20250514");
+    expect(saved.config.managedTemperature).toBe(0.4);
+    expect(saved.config.managedSystemPromptOverride).toBe("Admin precision mode.");
+    expect(saved.config.managedKeyHint).toBe("sk-a••••9999");
+    expect(saved.config.trialProvider).toBe("groq");
+    expect(saved.config.trialModel).toBe("llama-3.3-70b-versatile");
+    expect(saved.config.trialTemperature).toBe(0.5);
+    expect(saved.config.trialSystemPromptOverride).toBe("Trial concise mode.");
+    expect(saved.config.trialKeyHint).toBe("gsk_••••8888");
+    expect(saved.config.curatedModels).toBeUndefined();
+
+    // /api/auth/me exposes both managedProvider and trialProvider in aiLimits
+    const meJson = (await (
+      await fetch(`${baseUrl}/api/auth/me`, {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      })
+    ).json()) as { aiLimits: { managedProvider: string; trialProvider: string } };
+    expect(meJson.aiLimits.managedProvider).toBe("anthropic");
+    expect(meJson.aiLimits.trialProvider).toBe("groq");
+
+    // Admin live model discovery works independently for both managed and trial sections
+    const managedModelsRes = await fetch(`${baseUrl}/api/llm/models`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ mode: "managed", adminTarget: "managed", provider: "anthropic" }),
+    });
+    expect(managedModelsRes.status).toBe(200);
+    expect((await managedModelsRes.json()).models[0].id).toBe("claude-sonnet-4-20250514");
+
+    const trialModelsRes = await fetch(`${baseUrl}/api/llm/models`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ mode: "managed", adminTarget: "trial", provider: "groq" }),
+    });
+    expect(trialModelsRes.status).toBe(200);
+    expect((await trialModelsRes.json()).models[0].id).toBe("custom-model-v1");
+
+    // Admin test endpoint routes to the chosen provider for each section
+    const testTrialRes = await fetch(`${baseUrl}/api/admin/ai-config/test`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ target: "trial", provider: "groq", model: "llama-3.3-70b-versatile" }),
+    });
+    expect(testTrialRes.status).toBe(200);
+    expect((await testTrialRes.json()).provider).toBe("groq");
+
+    // Actual /api/llm/chat routes managed -> anthropic and trial -> groq
+    const managedChatRes = await fetch(`${baseUrl}/api/llm/chat`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        mode: "managed",
+        systemPrompt: "BaseSys",
+        messages: [{ role: "user", content: "Hello" }],
+      }),
+    });
+    expect(managedChatRes.status).toBe(200);
+    const lastManagedCall = calls[calls.length - 1];
+    expect(lastManagedCall.url).toContain("api.anthropic.com/v1/messages");
+    expect(lastManagedCall.body).toContain("Admin precision mode.");
+
+    const trialChatRes = await fetch(`${baseUrl}/api/llm/chat`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${trialUserToken}`,
+        "X-Device-Fingerprint": "fp-admin-multi-trial",
+      },
+      body: JSON.stringify({
+        mode: "trial",
+        systemPrompt: "BaseSys",
+        messages: [{ role: "user", content: "Hello" }],
+      }),
+    });
+    expect(trialChatRes.status).toBe(200);
+    const lastTrialCall = calls[calls.length - 1];
+    expect(lastTrialCall.url).toContain("api.groq.com/openai/v1/chat/completions");
+    expect(lastTrialCall.body).toContain("Trial concise mode.");
+  });
 });
