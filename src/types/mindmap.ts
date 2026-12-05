@@ -193,7 +193,9 @@ export interface UserAccountState {
   };
   byok?: ByokVaultInfo;
   aiLimits: {
+    managedProvider?: LlmProviderId;
     managedModel: string;
+    trialProvider?: LlmProviderId;
     trialModel: string;
     dailyQuota: number;
     monthlyQuota: number;
@@ -246,9 +248,16 @@ export interface AdminUserRow {
 }
 
 export interface AdminAiConfig {
-  managedProvider: string;
+  managedProvider: LlmProviderId;
   managedModel: string;
+  managedBaseUrl: string;
+  managedTemperature: number;
+  managedSystemPromptOverride: string;
+  trialProvider: LlmProviderId;
   trialModel: string;
+  trialBaseUrl: string;
+  trialTemperature: number;
+  trialSystemPromptOverride: string;
   monthlyQuota: number;
   dailyQuota: number;
   maxTrialCount: number;
@@ -258,7 +267,6 @@ export interface AdminAiConfig {
   hasTrialKey: boolean;
   trialKeyHint: string;
   trialKeySource: "vault" | "env" | "none";
-  curatedModels: string[];
   updatedAt: string | null;
   updatedBy: string | null;
 }

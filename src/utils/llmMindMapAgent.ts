@@ -1294,6 +1294,7 @@ export function getProviderFallbackModels(provider: LlmProviderId): LlmModelInfo
 export async function fetchLlmModels(params: {
   provider: LlmProviderId;
   mode: AiAccessMode;
+  adminTarget?: "managed" | "trial";
   apiKey?: string;
   baseUrl?: string;
   signal?: AbortSignal;
@@ -1313,7 +1314,7 @@ export async function fetchLlmModels(params: {
   if (token) headers["Authorization"] = `Bearer ${token}`;
   if (fp) headers["X-Device-Fingerprint"] = fp;
   const trimmedKey = (params.apiKey || "").trim();
-  if (params.mode === "byok_session" && trimmedKey) {
+  if ((params.mode === "byok_session" || params.mode === "managed") && trimmedKey) {
     headers["X-BYOK-Key"] = trimmedKey;
   }
 
@@ -1324,6 +1325,7 @@ export async function fetchLlmModels(params: {
     body: JSON.stringify({
       provider: params.provider,
       mode: params.mode,
+      ...(params.adminTarget ? { adminTarget: params.adminTarget } : {}),
       baseUrl: params.baseUrl?.trim() || undefined,
     }),
   });
@@ -1362,6 +1364,7 @@ export async function fetchLiveModelsWithFallback(
   params: {
     provider: LlmProviderId;
     mode: AiAccessMode;
+    adminTarget?: "managed" | "trial";
     apiKey?: string;
     baseUrl?: string;
     signal?: AbortSignal;

@@ -143,8 +143,16 @@ export function fetchAdminAiConfig(): Promise<AdminAiConfig> {
 }
 
 export function saveAdminAiConfig(payload: {
+  managedProvider?: LlmProviderId;
   managedModel?: string;
+  managedBaseUrl?: string;
+  managedTemperature?: number;
+  managedSystemPromptOverride?: string;
+  trialProvider?: LlmProviderId;
   trialModel?: string;
+  trialBaseUrl?: string;
+  trialTemperature?: number;
+  trialSystemPromptOverride?: string;
   monthlyQuota?: number;
   dailyQuota?: number;
   maxTrialCount?: number;
@@ -161,9 +169,12 @@ export function saveAdminAiConfig(payload: {
 
 export function testAdminAiKey(payload: {
   target: "managed" | "trial";
+  provider?: LlmProviderId;
+  baseUrl?: string;
   apiKey?: string;
   model?: string;
-}): Promise<{ ok: boolean; model: string; target: string; reply: string }> {
+  temperature?: number;
+}): Promise<{ ok: boolean; provider: LlmProviderId; model: string; target: string; reply: string }> {
   return apiFetchJson("/api/admin/ai-config/test", {
     method: "POST",
     body: JSON.stringify(payload),

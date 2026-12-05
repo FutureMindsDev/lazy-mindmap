@@ -136,16 +136,24 @@ export function AiSettingsPanel({
             </>
           ) : isAdminManaged ? (
             <p className="mf-llm-key-notice">
-              <strong>Admin · Unlimited</strong> · Model:{" "}
-              <code>{account.aiLimits.managedModel}</code> · Unlimited AI usage (no daily or
-              monthly limits).
+              <strong>Admin · Unlimited</strong> · Provider:{" "}
+              <code>
+                {LLM_PROVIDER_META[account.aiLimits.managedProvider || "gemini"]?.label ||
+                  account.aiLimits.managedProvider ||
+                  "Google Gemini"}
+              </code>{" "}
+              · Model: <code>{account.aiLimits.managedModel}</code> · Unlimited AI usage (no daily
+              or monthly limits).
             </p>
           ) : (
             <>
               <p className="mf-llm-key-notice">
                 Free trial: <strong>{account.trial?.remaining ?? 0}</strong> of{" "}
-                {account.aiLimits.maxTrialCount} left (Model:{" "}
-                <code>{account.aiLimits.trialModel}</code>). Switch to free{" "}
+                {account.aiLimits.maxTrialCount} left (
+                {LLM_PROVIDER_META[account.aiLimits.trialProvider || "gemini"]?.label ||
+                  account.aiLimits.trialProvider ||
+                  "Google Gemini"}{" "}
+                · <code>{account.aiLimits.trialModel}</code>). Switch to free{" "}
                 <strong>BYOK</strong> anytime to use your own API key with no limits from
                 LazyMindmap.
               </p>
