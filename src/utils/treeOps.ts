@@ -311,6 +311,15 @@ export function addDetachedRootNode(
   return { doc: next, newId };
 }
 
+export function nodeHasContent(node: MindMapNode | undefined, textOverride?: string): boolean {
+  const text = textOverride ?? node?.text ?? "";
+  if (text.trim().length > 0) return true;
+  if (node?.images && node.images.length > 0) return true;
+  if (node?.attachments && node.attachments.length > 0) return true;
+  if (node?.notes && node.notes.trim().length > 0) return true;
+  return false;
+}
+
 export function detachNodeToRoot(
   doc: MindMapDocument,
   targetId: string,

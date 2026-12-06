@@ -86,6 +86,7 @@ import {
   getVisibleDragPreviewIds,
   insertParentNode,
   moveNodeRelative,
+  nodeHasContent,
   removeAllPhotosFromNodes,
   reorderSibling,
   repositionNode,
@@ -2247,5 +2248,121 @@ describe("All-Side Node Border Resize Math", () => {
         zoomScale: 1,
       })
     ).toEqual({ minHeight: 800 });
+  });
+});
+
+describe("Pending New Node Content & Empty Initialization", () => {
+  it("detects empty vs non-empty node content across text, notes, images, and attachments", () => {
+    expect(nodeHasContent(undefined)).toBe(false);
+    expect(
+      nodeHasContent({
+        id: "n1",
+        parentId: "root",
+        childrenIds: [],
+        text: "   \n\t ",
+        notes: "   ",
+      })
+    ).toBe(false);
+
+    expect(
+      nodeHasContent({
+        id: "n1",
+        parentId: "root",
+        childrenIds: [],
+        text: "Hello",
+      })
+    ).toBe(true);
+
+    expect(
+      nodeHasContent(
+        {
+          id: "n1",
+          parentId: "root",
+          childrenIds: [],
+          text: "Draft",
+        },
+        "   "
+      )
+    ).toBe(false);
+
+    expect(
+      nodeHasContent(
+        {
+          id: "n1",
+          parentId: "root",
+          childrenIds: [],
+          text: "",
+        },
+        "Typed text"
+      )
+    ).toBe(true);
+
+    expect(
+      nodeHasContent({
+        id: "n1",
+        parentId: "root",
+        childrenIds: [],
+        text: "",
+        notes: "Side note",
+      })
+    ).toBe(true);
+
+    expect(
+      nodeHasContent({
+        id: "n1",
+        parentId: "root",
+        childrenIds: [],
+        text: "",
+        images: [{ id: "img-1", url: "https://example.com/a.png", name: "a.png" }],
+      })
+    ).toBe(true);
+
+    expect(
+      nodeHasContent({
+        id: "n1",
+        parentId: "root",
+        childrenIds: [],
+        text: "",
+        attachments: [
+          {
+            id: "att-1",
+            url: "https://example.com/a.pdf",
+            name: "a.pdf",
+            size: 100,
+            mimeType: "application/pdf",
+          },
+        ],
+      })
+    ).toBe(true);
+  });
+
+  it("supports empty initial text on node creation helpers while keeping defaults when omitted", () => {
+    const doc = createInitialMap();
+    const rootId = doc.rootIds[0];
+
+    const childDefault = addChildNode(doc, rootId);
+    expect(childDefault.doc.nodes[childDefault.newId].text).toBe("New Idea");
+
+    const childEmpty = addChildNode(doc, rootId, "");
+    expect(childEmpty.doc.nodes[childEmpty.newId].text).toBe("");
+    expect(nodeHasContent(childEmpty.doc.nodes[childEmpty.newId])).toBe(false);
+
+    const siblingDefault = addSiblingNode(childEmpty.doc, childEmpty.newId, "below");
+    expect(siblingDefault.doc.nodes[siblingDefault.newId].text).toBe("New Sibling");
+
+    const siblingEmpty = addSiblingNode(childEmpty.doc, childEmpty.newId, "below", "");
+    expect(siblingEmpty.doc.nodes[siblingEmpty.newId].text).toBe("");
+
+    const parentDefault = insertParentNode(doc, "node-math");
+    expect(parentDefault.doc.nodes[parentDefault.newId].text).toBe("Parent Topic");
+
+    const parentEmpty = insertParentNode(doc, "node-math", "");
+    expect(parentEmpty.doc.nodes[parentEmpty.newId].text).toBe("");
+
+    const rootDefault = addDetachedRootNode(doc, { x: 100, y: 200 });
+    expect(rootDefault.doc.nodes[rootDefault.newId].text).toBe("Floating Topic");
+
+    const rootEmpty = addDetachedRootNode(doc, { x: 100, y: 200 }, "");
+    expect(rootEmpty.doc.nodes[rootEmpty.newId].text).toBe("");
   });
 });
