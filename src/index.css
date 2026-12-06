@@ -1327,8 +1327,9 @@ button svg[class*="lucide-chevron"] {
   position: absolute;
   z-index: 5;
   contain: layout style;
+  width: max-content;
   min-width: 120px;
-  max-width: 460px;
+  max-width: 380px;
   font-family: var(--font-node);
   background: var(--bg-surface);
   color: var(--text-primary);
