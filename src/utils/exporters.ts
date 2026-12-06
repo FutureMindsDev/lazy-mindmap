@@ -1066,7 +1066,7 @@ export async function buildRichExportSvgString(
       );
       clone
         .querySelectorAll(
-          ".mf-quick-add-btn, .mf-node-resize-n, .mf-node-resize-s, .mf-node-resize-e, .mf-node-resize-w, .mf-img-actions, .mf-img-resize-handle, .mf-copy-code-btn, .mf-node-meta-row"
+          ".mf-quick-add-btn, .mf-node-resize-handle, .mf-img-actions, .mf-img-resize-handle, .mf-copy-code-btn, .mf-node-meta-row"
         )
         .forEach((el) => el.remove());
 
