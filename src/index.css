@@ -2316,6 +2316,33 @@ button svg[class*="lucide-chevron"] {
   outline: none;
 }
 
+.mf-drawer-notes-toggle {
+  display: inline-flex;
+  align-items: center;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: 0.84rem;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  transition: color var(--dur-1) var(--ease-spring);
+}
+
+.mf-drawer-notes-toggle:hover {
+  color: var(--accent-color);
+}
+
+.mf-drawer-notes-toggle:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: var(--r-xs);
+}
+
 .mf-side-drawer .mf-chip-btn,
 .mf-side-drawer .mf-btn {
   min-block-size: 38px;
