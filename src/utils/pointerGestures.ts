@@ -173,7 +173,7 @@ export function shouldEnterEditOnSelectedClick(params: SelectedNodeClickEditPara
   );
 }
 
-export type NodeResizeSide = "n" | "s" | "e" | "w";
+export type NodeResizeSide = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
 
 export const NODE_MIN_WIDTH = 120;
 export const NODE_MAX_WIDTH = 860;
@@ -190,7 +190,7 @@ export interface NodeResizeDeltaParams {
 }
 
 /**
- * Computes clamped width or minHeight when resizing a node card from any of its four borders.
+ * Computes clamped width and/or minHeight when resizing a node card from any of its borders or corners.
  */
 export function computeResizedNodeDimensions(
   params: NodeResizeDeltaParams
@@ -198,29 +198,31 @@ export function computeResizedNodeDimensions(
   const scale = Math.max(0.2, params.zoomScale);
   const dx = params.deltaX / scale;
   const dy = params.deltaY / scale;
+  const patch: { width?: number; minHeight?: number } = {};
 
-  if (params.side === "e") {
-    return {
-      width: Math.max(NODE_MIN_WIDTH, Math.min(NODE_MAX_WIDTH, Math.round(params.startWidth + dx))),
-    };
+  if (params.side.includes("e")) {
+    patch.width = Math.max(
+      NODE_MIN_WIDTH,
+      Math.min(NODE_MAX_WIDTH, Math.round(params.startWidth + dx))
+    );
+  } else if (params.side.includes("w")) {
+    patch.width = Math.max(
+      NODE_MIN_WIDTH,
+      Math.min(NODE_MAX_WIDTH, Math.round(params.startWidth - dx))
+    );
   }
-  if (params.side === "w") {
-    return {
-      width: Math.max(NODE_MIN_WIDTH, Math.min(NODE_MAX_WIDTH, Math.round(params.startWidth - dx))),
-    };
-  }
-  if (params.side === "s") {
-    return {
-      minHeight: Math.max(
-        NODE_MIN_HEIGHT,
-        Math.min(NODE_MAX_HEIGHT, Math.round(params.startHeight + dy))
-      ),
-    };
-  }
-  return {
-    minHeight: Math.max(
+
+  if (params.side.includes("s")) {
+    patch.minHeight = Math.max(
+      NODE_MIN_HEIGHT,
+      Math.min(NODE_MAX_HEIGHT, Math.round(params.startHeight + dy))
+    );
+  } else if (params.side.includes("n")) {
+    patch.minHeight = Math.max(
       NODE_MIN_HEIGHT,
       Math.min(NODE_MAX_HEIGHT, Math.round(params.startHeight - dy))
-    ),
-  };
+    );
+  }
+
+  return patch;
 }

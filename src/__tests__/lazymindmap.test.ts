@@ -2249,6 +2249,64 @@ describe("All-Side Node Border Resize Math", () => {
       })
     ).toEqual({ minHeight: 800 });
   });
+
+  it("computes both width and minHeight simultaneously from all four diagonal corners", () => {
+    expect(
+      computeResizedNodeDimensions({
+        side: "se",
+        startWidth: 240,
+        startHeight: 80,
+        deltaX: 60,
+        deltaY: 40,
+        zoomScale: 1,
+      })
+    ).toEqual({ width: 300, minHeight: 120 });
+
+    expect(
+      computeResizedNodeDimensions({
+        side: "sw",
+        startWidth: 240,
+        startHeight: 80,
+        deltaX: -60,
+        deltaY: 40,
+        zoomScale: 1,
+      })
+    ).toEqual({ width: 300, minHeight: 120 });
+
+    expect(
+      computeResizedNodeDimensions({
+        side: "ne",
+        startWidth: 240,
+        startHeight: 80,
+        deltaX: 60,
+        deltaY: -40,
+        zoomScale: 1,
+      })
+    ).toEqual({ width: 300, minHeight: 120 });
+
+    expect(
+      computeResizedNodeDimensions({
+        side: "nw",
+        startWidth: 240,
+        startHeight: 80,
+        deltaX: -60,
+        deltaY: -40,
+        zoomScale: 1,
+      })
+    ).toEqual({ width: 300, minHeight: 120 });
+
+    // Zoom-scaled diagonal resize with clamping
+    expect(
+      computeResizedNodeDimensions({
+        side: "nw",
+        startWidth: 200,
+        startHeight: 80,
+        deltaX: 300,
+        deltaY: 150,
+        zoomScale: 0.5,
+      })
+    ).toEqual({ width: 120, minHeight: 42 });
+  });
 });
 
 describe("Pending New Node Content & Empty Initialization", () => {

@@ -704,9 +704,7 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
         onSelect(node.id, additive);
         const targetEl = e.target as HTMLElement | null;
         const hitControl = Boolean(
-          targetEl?.closest(
-            "button, input, a, .mf-img-resize-handle, .mf-node-resize-n, .mf-node-resize-s, .mf-node-resize-e, .mf-node-resize-w"
-          )
+          targetEl?.closest("button, input, a, .mf-img-resize-handle, .mf-node-resize-handle")
         );
         if (hitControl) return;
         const hitImage = Boolean(targetEl?.closest("img"));
@@ -1114,7 +1112,7 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
           )}
 
           <span
-            className="mf-node-resize-n"
+            className="mf-node-resize-handle mf-node-resize-n"
             title="Drag to resize node height (double-click to reset)"
             onPointerDown={(e) => startNodeResize(e, "n")}
             onDoubleClick={(e) => {
@@ -1123,7 +1121,7 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
             }}
           />
           <span
-            className="mf-node-resize-s"
+            className="mf-node-resize-handle mf-node-resize-s"
             title="Drag to resize node height (double-click to reset)"
             onPointerDown={(e) => startNodeResize(e, "s")}
             onDoubleClick={(e) => {
@@ -1132,7 +1130,7 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
             }}
           />
           <span
-            className="mf-node-resize-e"
+            className="mf-node-resize-handle mf-node-resize-e"
             title="Drag to resize node width (double-click to reset)"
             onPointerDown={(e) => startNodeResize(e, "e")}
             onDoubleClick={(e) => {
@@ -1141,9 +1139,45 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
             }}
           />
           <span
-            className="mf-node-resize-w"
+            className="mf-node-resize-handle mf-node-resize-w"
             title="Drag to resize node width (double-click to reset)"
             onPointerDown={(e) => startNodeResize(e, "w")}
+            onDoubleClick={(e) => {
+              e.stopPropagation();
+              onResizeNode(node.id, "auto");
+            }}
+          />
+          <span
+            className="mf-node-resize-handle mf-node-resize-nw"
+            title="Drag to resize node width & height (double-click to reset)"
+            onPointerDown={(e) => startNodeResize(e, "nw")}
+            onDoubleClick={(e) => {
+              e.stopPropagation();
+              onResizeNode(node.id, "auto");
+            }}
+          />
+          <span
+            className="mf-node-resize-handle mf-node-resize-ne"
+            title="Drag to resize node width & height (double-click to reset)"
+            onPointerDown={(e) => startNodeResize(e, "ne")}
+            onDoubleClick={(e) => {
+              e.stopPropagation();
+              onResizeNode(node.id, "auto");
+            }}
+          />
+          <span
+            className="mf-node-resize-handle mf-node-resize-sw"
+            title="Drag to resize node width & height (double-click to reset)"
+            onPointerDown={(e) => startNodeResize(e, "sw")}
+            onDoubleClick={(e) => {
+              e.stopPropagation();
+              onResizeNode(node.id, "auto");
+            }}
+          />
+          <span
+            className="mf-node-resize-handle mf-node-resize-se"
+            title="Drag to resize node width & height (double-click to reset)"
+            onPointerDown={(e) => startNodeResize(e, "se")}
             onDoubleClick={(e) => {
               e.stopPropagation();
               onResizeNode(node.id, "auto");
