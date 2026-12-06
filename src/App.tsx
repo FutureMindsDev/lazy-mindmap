@@ -7,6 +7,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
+import { Analytics } from "@vercel/analytics/react";
 import {
   AlertTriangle,
   ChevronDown,
@@ -3592,6 +3593,7 @@ export function App() {
           onAnnounce={announce}
         />
       )}
+      <Analytics />
     </div>
   );
 }
