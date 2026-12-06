@@ -55,6 +55,7 @@ interface MindMapNodeCardProps {
   onUpdateNodeTextDirect: (id: string, nextText: string) => void;
   onToggleCollapse: (id: string) => void;
   onAddChildQuick: (parentId: string) => void;
+  onAddSiblingQuick: (nodeId: string) => void;
   onResizeNode: (nodeId: string, dims: { width?: number; minHeight?: number } | "auto") => void;
   onOpenImageLightbox: (img: NodeImage) => void;
   onResizeImage: (nodeId: string, imgId: string, width: number) => void;
@@ -255,6 +256,7 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
   onUpdateNodeTextDirect,
   onToggleCollapse,
   onAddChildQuick,
+  onAddSiblingQuick,
   onResizeNode,
   onOpenImageLightbox,
   onResizeImage,
@@ -989,6 +991,7 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
           <textarea
             ref={textareaRef}
             className="mf-inline-textarea"
+            placeholder="Type node text..."
             value={draft}
             aria-label="Edit node markdown content"
             onChange={(e) => {
@@ -1093,6 +1096,22 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
           >
             <Plus size={12} aria-hidden="true" />
           </button>
+
+          {!isRoot && (
+            <button
+              type="button"
+              className="mf-quick-add-btn mf-quick-add-sibling-btn"
+              title="Add sibling node (Enter)"
+              aria-label="Add sibling node"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                onAddSiblingQuick(node.id);
+              }}
+            >
+              <Plus size={12} aria-hidden="true" />
+            </button>
+          )}
 
           <span
             className="mf-node-resize-n"

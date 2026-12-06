@@ -132,6 +132,7 @@ import {
   insertSubtreeBranches,
   makeId,
   moveNodeRelative,
+  nodeHasContent,
   pasteSubtreeNodes,
   removeAllPhotosFromNodes,
   repositionNode,
@@ -231,6 +232,13 @@ export function App() {
   const initialFitTimerRef = useRef<number | null>(null);
   const docRef = useRef<MindMapDocument>(doc);
   docRef.current = doc;
+  const selectedIdsRef = useRef<string[]>(selectedIds);
+  selectedIdsRef.current = selectedIds;
+  const pendingNewNodeRef = useRef<{
+    nodeId: string;
+    prevDoc: MindMapDocument;
+    prevSelectedIds: string[];
+  } | null>(null);
   const dirtyRef = useRef(false);
   const saveSeqRef = useRef(0);
 
@@ -431,6 +439,7 @@ export function App() {
       }
 
       if (!active) return;
+      pendingNewNodeRef.current = null;
       setDoc(loaded);
       setPast([]);
       setFuture([]);
@@ -1014,39 +1023,69 @@ export function App() {
     setSubtreeModalOpen(true);
   }, []);
 
-  const handleAddChildNode = useCallback(() => {
-    const targetId = hasSelection ? primarySelectedId : doc.rootIds[0];
-    if (!targetId || !doc.nodes[targetId]) return;
-    const { doc: next, newId } = addChildNode(doc, targetId);
-    commitDoc(next);
-    setSelectedIds([newId]);
-    setEditingId(newId);
-  }, [doc, hasSelection, primarySelectedId, commitDoc]);
-
-  const handleAddSiblingNode = useCallback(
-    (pos: "below" | "above" = "below") => {
-      const targetId = hasSelection ? primarySelectedId : doc.rootIds[0];
-      if (!targetId || !doc.nodes[targetId]) return;
-      const { doc: next, newId } = addSiblingNode(doc, targetId, pos);
-      commitDoc(next);
+  const beginPendingNewNode = useCallback(
+    (prevDoc: MindMapDocument, nextDoc: MindMapDocument, newId: string) => {
+      if (nextDoc === prevDoc) return;
+      pendingNewNodeRef.current = {
+        nodeId: newId,
+        prevDoc,
+        prevSelectedIds: selectedIdsRef.current,
+      };
+      commitDoc(nextDoc, false);
       setSelectedIds([newId]);
       setEditingId(newId);
     },
-    [doc, hasSelection, primarySelectedId, commitDoc]
+    [commitDoc]
+  );
+
+  const discardPendingNewNode = useCallback((id?: string): boolean => {
+    const pending = pendingNewNodeRef.current;
+    if (!pending) return false;
+    if (id && pending.nodeId !== id) return false;
+    pendingNewNodeRef.current = null;
+    setDoc(pending.prevDoc);
+    setSelectedIds((prev) => {
+      if (prev.length === 0) return prev;
+      if (prev.includes(pending.nodeId)) {
+        const rest = prev.filter((x) => x !== pending.nodeId);
+        return rest.length > 0 ? rest : pending.prevSelectedIds;
+      }
+      return prev;
+    });
+    return true;
+  }, []);
+
+  const handleAddChildNode = useCallback(() => {
+    const curDoc = docRef.current;
+    const targetId = hasSelection ? primarySelectedId : curDoc.rootIds[0];
+    if (!targetId || !curDoc.nodes[targetId]) return;
+    const { doc: next, newId } = addChildNode(curDoc, targetId, "");
+    beginPendingNewNode(curDoc, next, newId);
+  }, [hasSelection, primarySelectedId, beginPendingNewNode]);
+
+  const handleAddSiblingNode = useCallback(
+    (pos: "below" | "above" = "below") => {
+      const curDoc = docRef.current;
+      const targetId = hasSelection ? primarySelectedId : curDoc.rootIds[0];
+      if (!targetId || !curDoc.nodes[targetId]) return;
+      const { doc: next, newId } = addSiblingNode(curDoc, targetId, pos, "");
+      beginPendingNewNode(curDoc, next, newId);
+    },
+    [hasSelection, primarySelectedId, beginPendingNewNode]
   );
 
   const handleInsertParentNode = useCallback(() => {
-    const targetId = hasSelection ? primarySelectedId : doc.rootIds[0];
-    if (!targetId || !doc.nodes[targetId]) return;
-    const { doc: next, newId } = insertParentNode(doc, targetId);
-    commitDoc(next);
-    setSelectedIds([newId]);
-    setEditingId(newId);
-  }, [doc, hasSelection, primarySelectedId, commitDoc]);
+    const curDoc = docRef.current;
+    const targetId = hasSelection ? primarySelectedId : curDoc.rootIds[0];
+    if (!targetId || !curDoc.nodes[targetId]) return;
+    const { doc: next, newId } = insertParentNode(curDoc, targetId, "");
+    beginPendingNewNode(curDoc, next, newId);
+  }, [hasSelection, primarySelectedId, beginPendingNewNode]);
 
   const handleAddDetachedRootNode = useCallback(() => {
-    const cur = hasSelection ? layouts[primarySelectedId] : layouts[doc.rootIds[0]];
-    const activeRootId = cur?.rootId || doc.rootIds[0];
+    const curDoc = docRef.current;
+    const cur = hasSelection ? layouts[primarySelectedId] : layouts[curDoc.rootIds[0]];
+    const activeRootId = cur?.rootId || curDoc.rootIds[0];
     const activeRootLayout = activeRootId ? layouts[activeRootId] : undefined;
     let maxY = -Infinity;
     for (const info of Object.values(layouts)) {
@@ -1063,12 +1102,10 @@ export function App() {
         : cur
         ? { x: Math.round(cur.x + cur.width / 2), y: Math.round(cur.y + cur.height + 110) }
         : { x: 0, y: 180 };
-    const { doc: next, newId } = addDetachedRootNode(doc, pos);
-    commitDoc(next);
-    setSelectedIds([newId]);
-    setEditingId(newId);
+    const { doc: next, newId } = addDetachedRootNode(curDoc, pos, "");
+    beginPendingNewNode(curDoc, next, newId);
     announce("Added detached root node");
-  }, [doc, hasSelection, layouts, primarySelectedId, commitDoc, announce]);
+  }, [hasSelection, layouts, primarySelectedId, beginPendingNewNode, announce]);
 
   const handleMoveNode = useCallback(
     (direction: "up" | "down" | "left" | "right") => {
@@ -1375,7 +1412,12 @@ export function App() {
     setStickerPopoverOpen(false);
 
     if (editingId) {
-      setEditingId(null);
+      const activeEl = document.activeElement as HTMLElement | null;
+      if (activeEl && activeEl.tagName === "TEXTAREA") {
+        activeEl.blur();
+      } else {
+        handleCancelEdit();
+      }
       return;
     }
 
@@ -2122,6 +2164,28 @@ export function App() {
       setEditingId(null);
       const curDoc = docRef.current;
       const cur = curDoc.nodes[id];
+      const pending = pendingNewNodeRef.current;
+      if (pending && pending.nodeId === id) {
+        if (!nodeHasContent(cur, nextText)) {
+          discardPendingNewNode(id);
+          return;
+        }
+        pendingNewNodeRef.current = null;
+        const nextDoc =
+          cur && cur.text !== nextText
+            ? updateNodesStyle(curDoc, [id], (n) => {
+                n.text = nextText;
+              })
+            : curDoc;
+        if (curDoc.rootIds[0] === id && nextText.trim()) {
+          nextDoc.title = nextText.split("\n")[0].replace(/[*#`]/g, "").trim() || nextDoc.title;
+        }
+        setPast((p) => [...p.slice(-79), pending.prevDoc]);
+        setFuture([]);
+        setDoc(nextDoc);
+        return;
+      }
+
       if (cur && cur.text !== nextText) {
         const nextDoc = updateNodesStyle(curDoc, [id], (n) => {
           n.text = nextText;
@@ -2132,10 +2196,23 @@ export function App() {
         commitDoc(nextDoc);
       }
     },
-    [commitDoc]
+    [commitDoc, discardPendingNewNode]
   );
 
-  const handleCancelEdit = useCallback(() => setEditingId(null), []);
+  const handleCancelEdit = useCallback(() => {
+    setEditingId(null);
+    const pending = pendingNewNodeRef.current;
+    if (pending) {
+      const cur = docRef.current.nodes[pending.nodeId];
+      if (!nodeHasContent(cur, "")) {
+        discardPendingNewNode(pending.nodeId);
+      } else {
+        pendingNewNodeRef.current = null;
+        setPast((p) => [...p.slice(-79), pending.prevDoc]);
+        setFuture([]);
+      }
+    }
+  }, [discardPendingNewNode]);
 
   const handleUpdateNodeTextDirect = useCallback(
     (id: string, nextText: string) => {
@@ -2155,12 +2232,22 @@ export function App() {
 
   const handleAddChildQuick = useCallback(
     (parentId: string) => {
-      const { doc: next, newId } = addChildNode(docRef.current, parentId);
-      commitDoc(next);
-      setSelectedIds([newId]);
-      setEditingId(newId);
+      const curDoc = docRef.current;
+      if (!curDoc.nodes[parentId]) return;
+      const { doc: next, newId } = addChildNode(curDoc, parentId, "");
+      beginPendingNewNode(curDoc, next, newId);
     },
-    [commitDoc]
+    [beginPendingNewNode]
+  );
+
+  const handleAddSiblingQuick = useCallback(
+    (targetId: string) => {
+      const curDoc = docRef.current;
+      if (!curDoc.nodes[targetId]) return;
+      const { doc: next, newId } = addSiblingNode(curDoc, targetId, "below", "");
+      beginPendingNewNode(curDoc, next, newId);
+    },
+    [beginPendingNewNode]
   );
 
   const handleResizeNode = useCallback(
@@ -2636,6 +2723,7 @@ export function App() {
               onUpdateNodeTextDirect={handleUpdateNodeTextDirect}
               onToggleCollapse={handleToggleCollapse}
               onAddChildQuick={handleAddChildQuick}
+              onAddSiblingQuick={handleAddSiblingQuick}
               onResizeNode={handleResizeNode}
               onOpenImageLightbox={setLightboxImage}
               onResizeImage={handleResizeImage}
@@ -2715,6 +2803,7 @@ export function App() {
     handleUpdateNodeTextDirect,
     handleToggleCollapse,
     handleAddChildQuick,
+    handleAddSiblingQuick,
     handleResizeNode,
     handleResizeImage,
     handleUpdateImageProps,
@@ -2779,6 +2868,7 @@ export function App() {
         onSelectMap={async (id) => {
           const loaded = await loadMapDual(id);
           if (loaded) {
+            pendingNewNodeRef.current = null;
             setDoc(loaded);
             setPast([]);
             setFuture([]);
@@ -2792,6 +2882,7 @@ export function App() {
           const title = `Mind Map ${maps.length + 1}`;
           const fresh = createBlankMap(title);
           await performSave(fresh, false);
+          pendingNewNodeRef.current = null;
           setDoc(fresh);
           setPast([]);
           setFuture([]);
@@ -2897,6 +2988,7 @@ export function App() {
             const raw = await file.text();
             const imported = importMapFromFileContent(file.name, raw);
             await performSave(imported, false);
+            pendingNewNodeRef.current = null;
             setDoc(imported);
             setPast([]);
             setFuture([]);
