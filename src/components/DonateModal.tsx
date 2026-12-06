@@ -1,5 +1,6 @@
 import { Heart, ShieldCheck } from "lucide-react";
 import kbzpayQrUrl from "../assets/kbzpay_qr.jpg";
+import { LazyBearLockup } from "./LazyBearLockup";
 import { NativeDialog } from "./NativeDialog";
 
 const KBZPAY_PAYEE_NAME = "Arkar Chan Myae (*******4519)";
@@ -13,6 +14,9 @@ export function DonateModal({ open, onClose }: DonateModalProps) {
   return (
     <NativeDialog open={open} onClose={onClose} title="Support LazyMindmap" maxWidth="420px">
       <div className="mf-donate-wrap">
+        <div className="mf-donate-brand-header">
+          <LazyBearLockup size="md" />
+        </div>
         <div className="mf-kbz-qr-card">
           <img
             src={kbzpayQrUrl}

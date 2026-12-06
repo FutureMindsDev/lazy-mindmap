@@ -1,6 +1,6 @@
 # LazyMindmap Brand & Style Guide ("Lazy Bear · Deep Teal")
 
-> **Status:** Target specification for **Sprint 8** ([ADR-0005](../adr/0005-brand-deep-teal-color-system.md)). Until Sprint 8 code lands, `src/index.css` and `AGENTS.md §2.7` continue using the legacy vermilion tokens.
+> **Status:** Implemented in **Sprint 8** ([ADR-0005](../adr/0005-brand-deep-teal-color-system.md) `Accepted`). `src/index.css`, `src/utils/themes.ts`, `src/utils/exporters.ts`, `public/`, `src/assets/lazy-bear-*.webp`, and `AGENTS.md §2.7` now reflect the active Lazy Bear & Deep Teal brand system.
 
 ---
 

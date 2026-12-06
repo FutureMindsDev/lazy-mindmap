@@ -45,6 +45,7 @@ import type {
 } from "../types/mindmap";
 import { MAX_HORIZONTAL_GAP, MIN_HORIZONTAL_GAP } from "../utils/layoutEngine";
 import { MIND_THEMES } from "../utils/themes";
+import { LazyBearLockup } from "./LazyBearLockup";
 
 type MenuCategory = "all" | "file" | "layout" | "theme" | "tools";
 
@@ -305,14 +306,7 @@ export function TopToolbar({
 
   return (
     <header className="mf-topbar">
-      <div className="mf-brand">
-        <span className="mf-brand-badge" aria-hidden="true">
-          M
-        </span>
-        <span className="mf-brand-name">
-          Lazy<em>Mindmap</em>
-        </span>
-      </div>
+      <LazyBearLockup size="sm" hideWordmarkOnMobile />
 
       <div
         ref={toolbarRef}
