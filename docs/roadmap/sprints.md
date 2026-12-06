@@ -185,13 +185,14 @@
 ## Sprint 8 — Lazy Bear Mascot, Audio/Text AI Brand & Deep Teal Color System
 
 - **Duration:** 2 weeks
-- **Goal:** Ship the **Lazy Bear** mascot & SVG/logo/PWA icon suite (via Google Flow prompts + clean flat vectors) embodying LazyMindmap's promise (*lazily make mindmaps by asking AI with audio or text*), ensure smooth audio + text AI input, and replace the vermilion accent with Deep Teal.
+- **Goal:** Ship the **Lazy Bear** mascot derived from the 4 user-generated **Google Flow** PNGs in `src/assets/` (optimized into WebP/favicon/PWA assets, embodying *"lazily make mindmaps by asking AI with audio or text"*), ensure smooth audio + text AI input, and replace the vermilion accent with Deep Teal.
 - **Linked ADR:** [ADR-0005](../adr/0005-brand-deep-teal-color-system.md)
 
 ### User Stories & Acceptance Criteria
-1. **Lazy Bear Mascot, Google Flow Workflow & SVG/PWA Icon Suite**
-   - Generate crisp flat-vector Lazy Bear assets (`src/assets/lazy-bear-mark.svg`, `lazy-bear-lockup.svg`, `lazy-bear-empty.svg`, `lazy-bear-loading.svg`, `lazy-bear-404.svg`, `public/favicon.svg`, `public/favicon.ico`, `public/apple-touch-icon.png`, `public/icon-192.png`, `public/icon-512.png`, `public/site.webmanifest`) following [Brand & Style Guide](../design/brand-style-guide.md) (structured cleanly so Google Flow-refined artwork drops in effortlessly).
-   - Wire `lazy-bear-mark.svg` cleanly into the top navbar (`TopToolbar.tsx`) and `index.html` favicon/manifest without adding clutter (`AGENTS.md §2.1`), plus empty/loading/AI intro states highlighting *"Ask lazily with audio or text"*.
+1. **Lazy Bear Mascot Optimization & Asset Wiring (4 Google Flow PNGs Only)**
+   - Derive all production assets directly from the 4 Google Flow source PNGs in `src/assets/` (`favicon.png`, `lazy-bear-mark.png`, `lazy-bear-empty.png`, `lazy-bear-404.png`) per [Brand & Style Guide §1.2](../design/brand-style-guide.md) — **never** draw replacement SVGs from scratch.
+   - Downscale & optimize via script: `favicon.png` → `public/favicon.ico` (`16×16`+`32×32`), `public/favicon-32x32.png`, `public/apple-touch-icon.png` (`180×180`), `public/icon-192.png`, `public/icon-512.png`, `public/site.webmanifest`; `lazy-bear-mark.png` → `src/assets/lazy-bear-mark.webp` (`128×128`); `lazy-bear-empty.png` → `src/assets/lazy-bear-empty.webp` (`<= 512px`, `<= 80 KB`); `lazy-bear-404.png` → `src/assets/lazy-bear-404.webp` (`<= 512px`, `<= 80 KB`). Remove raw unoptimized 1024px `.png` files once verified so Vite does not bundle multi-MB PNGs.
+   - Wire `lazy-bear-mark.webp` into the top navbar (`TopToolbar.tsx`, `24–28px`, no clutter per `AGENTS.md §2.1`), a `<LazyBearLockup />` component (`mark` + `LazyMindmap` in `Instrument Serif`), and the AI thinking/loading state via subtle CSS pulse (`prefers-reduced-motion` safe); wire `lazy-bear-empty.webp` and `lazy-bear-404.webp` into empty/AI welcome (*"Just speak or type — let AI map it"*) and missing-map/empty-search states.
 2. **Audio + Text Lazy AI Input Verification**
    - Verify/add lightweight voice-to-text / audio-clip input alongside text prompting in the AI Assistant drawer (`LlmAssistantDrawer.tsx` / `src/components/ai/`) if not already landed in Sprint 3, so users can lazily speak or type to build/edit mind maps.
 3. **Deep Teal Accent Token Migration & Banned-Hue Audit**
@@ -199,7 +200,7 @@
    - Audit `MIND_THEMES` and default swatches in `src/utils/themes.ts` so no default theme uses orange or violet as its primary root brand color.
    - Update `AGENTS.md §2.7` hex values to reflect the landed deep teal tokens and mark `ADR-0005` as `Accepted`.
 
-- **Key Files:** `src/assets/lazy-bear-*.svg`, `public/`, `index.html`, `src/components/TopToolbar.tsx`, `src/components/LlmAssistantDrawer.tsx`, `src/index.css`, `src/utils/themes.ts`, `src/utils/exporters.ts`, `AGENTS.md`.
+- **Key Files:** `src/assets/lazy-bear-*.webp`, `public/`, `index.html`, `src/components/TopToolbar.tsx`, `src/components/LlmAssistantDrawer.tsx`, `src/index.css`, `src/utils/themes.ts`, `src/utils/exporters.ts`, `AGENTS.md`.
 
 ---
 

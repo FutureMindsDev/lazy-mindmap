@@ -165,26 +165,27 @@ Create branch `feat/donations-and-legal` from `develop` and implement:
 4. Update `src/__tests__/authBillingAdmin.test.ts` cleanly for the removed billing routes, update `docs/adr/0009-commercial-hosting-platform.md` and `docs/adr/0012-inactivity-retention-and-cleanup.md` to `Accepted` and `docs/roadmap/sprints.md` Sprint 7 status, run `npm test && npm run build`, merge `--no-ff` into `develop` and `main` (stay on `develop`), and do NOT push.
 ```
 
-### Sprint 8 — Lazy Bear Mascot, Audio/Text AI Brand & Deep Teal (`feat/lazy-bear-deep-teal-brand`, Solo Last)
+### Sprint 8 — Lazy Bear Mascot (4 Google Flow PNGs), Audio/Text AI Brand & Deep Teal (`feat/lazy-bear-deep-teal-brand`, Solo Last)
 ```markdown
-Implement Sprint 8 (Lazy Bear Mascot, Google Flow Asset Suite, Audio/Text AI Brand & Deep Teal Color System) for LazyMindmap.
+Implement Sprint 8 (Lazy Bear Mascot from the 4 Google Flow PNGs, Audio/Text AI Brand & Deep Teal Color System) for LazyMindmap.
 
 First read:
 1. `AGENTS.md` (§2.1, §2.7, §2.8, §4, §5)
 2. `docs/adr/0005-brand-deep-teal-color-system.md`
-3. `docs/design/brand-style-guide.md` (including §1.1 Google Flow prompts and §1.2 required asset deliverables)
+3. `docs/design/brand-style-guide.md` (including §1.1–§1.2 source-to-deliverable mapping)
 4. `docs/roadmap/sprints.md` (Sprint 8)
 
 Create branch `feat/lazy-bear-deep-teal-brand` from `develop` and implement:
-1. **Lazy Bear Mascot & SVG/Favicon/PWA Suite:**
-   - Create crisp, flat-vector Lazy Bear SVGs embodying the core product idea ("a lazy mindmap maker powered by AI so you can lazily ask it with just audio or text"):
-     - `src/assets/lazy-bear-mark.svg` (navbar mark `24–28px`, clean at `16px`)
-     - `src/assets/lazy-bear-lockup.svg` (mark + `LazyMindmap` wordmark)
-     - `src/assets/lazy-bear-empty.svg` (empty canvas / AI welcome visual with audio-wave + text-prompt cues)
-     - `src/assets/lazy-bear-loading.svg` (AI thinking/loading state)
-     - `src/assets/lazy-bear-404.svg` (missing map / not-found state)
-   - Generate `public/favicon.svg`, `public/favicon.ico` (`16×16`/`32×32`), `public/apple-touch-icon.png` (`180×180`), `public/icon-192.png`, `public/icon-512.png`, and `public/site.webmanifest`, and wire them into `index.html`.
-   - Wire `lazy-bear-mark.svg` into `TopToolbar.tsx` without adding navbar clutter (`AGENTS.md §2.1`), and integrate the empty/loading visuals in empty canvas & AI assistant states (if the user supplies refined Google Flow PNG/SVG artwork, swap cleanly into these exact asset paths).
+1. **Optimize & Wire the 4 Existing Google Flow PNGs in `src/assets/` (DO NOT Draw Replacement SVGs):**
+   - Use ONLY the 4 user-generated Google Flow PNGs already in `src/assets/`: `favicon.png`, `lazy-bear-mark.png`, `lazy-bear-empty.png`, and `lazy-bear-404.png`. **Never** draw or invent replacement SVGs from scratch.
+   - Resize & optimize them using a script (`sips` / `sharp` / Python `Pillow`):
+     - From `src/assets/favicon.png` → generate `public/favicon.ico` (`16×16` + `32×32`), `public/favicon-32x32.png`, `public/apple-touch-icon.png` (`180×180`), `public/icon-192.png`, `public/icon-512.png`, and `public/site.webmanifest`, and wire them into `index.html`.
+     - From `src/assets/lazy-bear-mark.png` → create `src/assets/lazy-bear-mark.webp` (`128×128`), and reuse it in **3 places**:
+       1. Top navbar mark (`24–28px` in `TopToolbar.tsx`, keeping the navbar uncluttered per `AGENTS.md §2.1`).
+       2. `<LazyBearLockup />` React component (renders `lazy-bear-mark.webp` + `LazyMindmap` in `Instrument Serif`).
+       3. AI thinking / loading state with a subtle CSS breathing/pulse animation (`prefers-reduced-motion` safe).
+     - From `src/assets/lazy-bear-empty.png` & `src/assets/lazy-bear-404.png` → create `src/assets/lazy-bear-empty.webp` & `src/assets/lazy-bear-404.webp` (`<= 512px`, `<= 80 KB` each) and wire them into empty canvas / AI welcome (*"Just speak or type — let AI map it"*) and missing-map / empty-search / 404 states.
+   - Remove the raw unoptimized `1024×1024` `.png` copies once optimized assets are verified (confirm bundle sizes with `ls -lh dist/assets/` after build so multi-MB PNGs are not shipped).
 2. **Audio + Text Lazy AI Input:**
    - Check `LlmAssistantDrawer.tsx` / `src/components/ai/`: if voice/audio prompting isn't already present, add a clean microphone voice-to-text / audio input button beside the text prompt box (using browser Web Speech API with graceful fallback / audio file upload for multimodal providers like Gemini) so users can lazily ask AI with either audio or text.
 3. **Deep Teal Accent & Theme Audit:**
