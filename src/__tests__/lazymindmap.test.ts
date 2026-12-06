@@ -37,6 +37,7 @@ import {
   MAX_ZOOM_SCALE,
   MIN_ZOOM_SCALE,
   shouldEnterEditOnSelectedClick,
+  shouldStartNodeDrag,
   ZOOM_SENSITIVITY,
 } from "../utils/pointerGestures";
 import {
@@ -2422,5 +2423,14 @@ describe("Pending New Node Content & Empty Initialization", () => {
 
     const rootEmpty = addDetachedRootNode(doc, { x: 100, y: 200 }, "");
     expect(rootEmpty.doc.nodes[rootEmpty.newId].text).toBe("");
+  });
+});
+
+describe("Node Drag Start Guard", () => {
+  it("starts drag only for non-additive pointerdowns outside controls and photos", () => {
+    expect(shouldStartNodeDrag({ additive: false, hitControl: false, hitImage: false })).toBe(true);
+    expect(shouldStartNodeDrag({ additive: false, hitControl: false, hitImage: true })).toBe(false);
+    expect(shouldStartNodeDrag({ additive: false, hitControl: true, hitImage: false })).toBe(false);
+    expect(shouldStartNodeDrag({ additive: true, hitControl: false, hitImage: false })).toBe(false);
   });
 });
