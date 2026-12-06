@@ -45,6 +45,8 @@ import {
   computeFitViewport,
   computeMindMapLayout,
   countSentences,
+  DEFAULT_NODE_MAX_WIDTH,
+  DEFAULT_NODE_MIN_WIDTH,
   getNodeEdgeMidpoint,
   hasLayoutOverlap,
   MAX_CROSSLINK_LABEL_CHARS,
@@ -215,6 +217,31 @@ describe("Layout Engine and Tree Operations", () => {
     const rootOrg = org[doc.rootIds[0]];
     const childOrg = org[doc.nodes[doc.rootIds[0]].childrenIds[0]];
     expect(childOrg.y).toBeGreaterThan(rootOrg.y);
+  });
+
+  it("allocates auto node widths between min and max bounds and allows explicit width overrides", () => {
+    let doc = createBlankMap("Root");
+    const rootId = doc.rootIds[0];
+
+    const shortRes = addChildNode(doc, rootId, "Short");
+    doc = shortRes.doc;
+    const mediumRes = addChildNode(doc, rootId, "Spanning Trees and Minimum Weight");
+    doc = mediumRes.doc;
+    const longRes = addChildNode(
+      doc,
+      rootId,
+      "This is a very long node description that should grow automatically up to the default max width and wrap cleanly without stretching across the entire canvas."
+    );
+    doc = longRes.doc;
+    const wideRes = addChildNode(doc, rootId, "Explicitly wide custom node");
+    doc = resizeNodesBatch(wideRes.doc, [wideRes.newId], { width: 520 });
+
+    const layout = computeMindMapLayout(doc);
+    expect(layout[shortRes.newId].width).toBeGreaterThanOrEqual(DEFAULT_NODE_MIN_WIDTH);
+    expect(layout[shortRes.newId].width).toBeLessThan(layout[mediumRes.newId].width);
+    expect(layout[mediumRes.newId].width).toBeLessThanOrEqual(DEFAULT_NODE_MAX_WIDTH);
+    expect(layout[longRes.newId].width).toBe(DEFAULT_NODE_MAX_WIDTH);
+    expect(layout[wideRes.newId].width).toBe(520);
   });
 
   it("respects custom horizontalGap for edge distance between nodes", () => {
