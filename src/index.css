@@ -2660,6 +2660,8 @@ button svg[class*="lucide-chevron"] {
   transform: translateY(-50%);
   width: 22px;
   height: 22px;
+  padding: 0;
+  line-height: 0;
   border-radius: var(--r-pill);
   border: none;
   background: var(--accent-color);
@@ -2669,6 +2671,10 @@ button svg[class*="lucide-chevron"] {
   cursor: pointer;
   z-index: 7;
   box-shadow: 0 0 0 2px var(--bg-canvas);
+}
+
+.mf-quick-add-btn svg {
+  display: block;
 }
 
 .mf-quick-add-btn.side-right {
