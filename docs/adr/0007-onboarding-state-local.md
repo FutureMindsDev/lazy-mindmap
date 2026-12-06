@@ -1,6 +1,6 @@
 # ADR-0007: Low-Resource Local Onboarding State for First-Time Guests
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-04
 - **Target Sprint:** Sprint 5
 

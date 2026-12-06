@@ -31,7 +31,13 @@ import { FloatingCrossLinkToolbar } from "./components/FloatingCrossLinkToolbar"
 import { FloatingNodeToolbar } from "./components/FloatingNodeToolbar";
 import { PrivacyModal, TermsModal } from "./components/LegalModals";
 import { LlmAssistantDrawer } from "./components/LlmAssistantDrawer";
-import { ImageLightboxModal, ImagePickerModal, ShortcutsModal, SubtreePasteModal } from "./components/Modals";
+import {
+  GuestOnboardingCoach,
+  ImageLightboxModal,
+  ImagePickerModal,
+  ShortcutsModal,
+  SubtreePasteModal,
+} from "./components/Modals";
 import { MindMapNodeCard } from "./components/MindMapNodeCard";
 import { NodeSideDrawer } from "./components/NodeSideDrawer";
 import { SearchResultsPanel } from "./components/SearchResultsPanel";
@@ -105,7 +111,11 @@ import {
   getLastOpenedMapId,
   listMapsDual,
   loadMapDual,
+  markOnboardingBitSeen,
+  ONBOARDING_BIT_TOUR_SEEN,
+  readOnboardingState,
   saveMapDual,
+  shouldShowGuestOnboarding,
   uploadFileDual,
 } from "./utils/storage";
 import { getContrastTextColor, NODE_COLOR_SWATCHES, STICKER_PRESETS, THEME_ORDER } from "./utils/themes";
@@ -187,6 +197,7 @@ export function App() {
   const [marquee, setMarquee] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
 
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [imageModalOpen, setImageModalOpen] = useState(false);
   const [subtreeModalOpen, setSubtreeModalOpen] = useState(false);
   const [subtreePrefill, setSubtreePrefill] = useState("");
@@ -248,6 +259,7 @@ export function App() {
   const pendingCenterNodeRef = useRef<string | null>(null);
   const lastSearchSyncKeyRef = useRef<string>("");
   const initializedRef = useRef(false);
+  const onboardingAutoCheckedRef = useRef(false);
   const initialFitPendingRef = useRef(true);
   const initialFitTimerRef = useRef<number | null>(null);
   const docRef = useRef<MindMapDocument>(doc);
@@ -279,6 +291,27 @@ export function App() {
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     toastTimerRef.current = window.setTimeout(() => setToast(null), actionLabel ? 5500 : 2400);
   }, []);
+
+  const dismissOnboarding = useCallback(() => {
+    markOnboardingBitSeen(ONBOARDING_BIT_TOUR_SEEN);
+    setOnboardingOpen(false);
+  }, []);
+
+  const replayOnboarding = useCallback(() => {
+    setOnboardingOpen(true);
+    announce("Replaying keyboard shortcuts tour");
+  }, [announce]);
+
+  useEffect(() => {
+    if (accountLoading || missingNotice) return;
+    if (account.authenticated) return;
+    if (onboardingAutoCheckedRef.current) return;
+    onboardingAutoCheckedRef.current = true;
+    const state = readOnboardingState();
+    if (shouldShowGuestOnboarding(account.authenticated, state)) {
+      setOnboardingOpen(true);
+    }
+  }, [accountLoading, account.authenticated, missingNotice]);
 
   const hasSelection = useMemo(
     () => selectedIds.some((id) => Boolean(doc.nodes[id])),
@@ -970,6 +1003,9 @@ export function App() {
 
   const handleSelectNode = useCallback(
     (id: string, additive: boolean) => {
+      if (onboardingOpen) {
+        dismissOnboarding();
+      }
       setSelectedCrossLinkId(null);
       if (crossLinkSourceId) {
         if (crossLinkSourceId !== id) {
@@ -989,7 +1025,7 @@ export function App() {
         setSelectedIds([id]);
       }
     },
-    [crossLinkSourceId, connectNodesWithCrossLink, announce]
+    [onboardingOpen, dismissOnboarding, crossLinkSourceId, connectNodesWithCrossLink, announce]
   );
 
   const handleUndo = useCallback(() => {
@@ -1240,11 +1276,15 @@ export function App() {
     },
     onEscapeCanvas: () => {
       const hadUiOpen =
+        onboardingOpen ||
         stylePopoverOpen ||
         stickerPopoverOpen ||
         searchOpen ||
         Boolean(crossLinkSourceId) ||
         Boolean(selectedCrossLinkId);
+      if (onboardingOpen) {
+        dismissOnboarding();
+      }
       setStylePopoverOpen(false);
       setStickerPopoverOpen(false);
       setSearchOpen(false);
@@ -1383,7 +1423,7 @@ export function App() {
     const targetEl = e.target as HTMLElement | null;
     if (
       targetEl?.closest(
-        ".mf-context-toolbar-wrap, .mf-side-drawer, .mf-llm-drawer, .mf-crosslink-mode-banner, .mf-search-bar, .mf-search-panel"
+        ".mf-context-toolbar-wrap, .mf-side-drawer, .mf-llm-drawer, .mf-crosslink-mode-banner, .mf-search-bar, .mf-search-panel, .mf-onboarding-coach"
       )
     ) {
       return;
@@ -1425,6 +1465,9 @@ export function App() {
   const handleCanvasPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (canvasGestureRef.current.mode === "pinch" || activeCanvasPointersRef.current.size >= 2) {
       return;
+    }
+    if (onboardingOpen) {
+      dismissOnboarding();
     }
     initialFitPendingRef.current = false;
     cancelCanvasTransitions();
@@ -3735,8 +3778,19 @@ export function App() {
         </div>
       )}
 
+      <GuestOnboardingCoach
+        open={onboardingOpen}
+        onDismiss={dismissOnboarding}
+        onOpenAllShortcuts={() => setShortcutsOpen(true)}
+        onOpenTerms={() => setTermsModalOpen(true)}
+      />
+
       {/* Native Top-Layer <dialog> Modals */}
-      <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+      <ShortcutsModal
+        open={shortcutsOpen}
+        onClose={() => setShortcutsOpen(false)}
+        onReplayTour={replayOnboarding}
+      />
       <ImagePickerModal
         open={imageModalOpen}
         onClose={() => setImageModalOpen(false)}

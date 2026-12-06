@@ -26,6 +26,21 @@ import {
 } from "../utils/llmMindMapAgent";
 import { parseMarkdownToSubtree } from "../utils/markdownToSubtree";
 import {
+  hasSeenOnboardingBit,
+  markOnboardingBitSeen,
+  ONBOARDING_BIT_AI_TIP,
+  ONBOARDING_BIT_FIRST_NODE,
+  ONBOARDING_BIT_SEARCH_TIP,
+  ONBOARDING_BIT_TOUR_SEEN,
+  ONBOARDING_MAX_BITMASK,
+  ONBOARDING_SCHEMA_VERSION,
+  ONBOARDING_STORAGE_KEY,
+  parseOnboardingState,
+  readOnboardingState,
+  shouldShowGuestOnboarding,
+  writeOnboardingState,
+} from "../utils/storage";
+import {
   applyPinchAndPanTransform,
   computeDampedZoomFactor,
   computeKeyboardInset,
@@ -2432,5 +2447,156 @@ describe("Node Drag Start Guard", () => {
     expect(shouldStartNodeDrag({ additive: false, hitControl: false, hitImage: true })).toBe(false);
     expect(shouldStartNodeDrag({ additive: false, hitControl: true, hitImage: false })).toBe(false);
     expect(shouldStartNodeDrag({ additive: true, hitControl: false, hitImage: false })).toBe(false);
+  });
+});
+
+describe("Guest Keyboard Onboarding State (lm_onboarding)", () => {
+  it("falls back to { v: 1, seen: 0, ts: 0 } when empty or missing and triggers for guests only", () => {
+    const empty = parseOnboardingState(null, 1796360000);
+    expect(empty).toEqual({ v: ONBOARDING_SCHEMA_VERSION, seen: 0, ts: 0 });
+    expect(parseOnboardingState(undefined, 1796360000)).toEqual(empty);
+    expect(parseOnboardingState("   ", 1796360000)).toEqual(empty);
+
+    expect(shouldShowGuestOnboarding(false, empty)).toBe(true);
+    expect(shouldShowGuestOnboarding(true, empty)).toBe(false);
+  });
+
+  it("parses valid v1 bitmask state and checks individual bit flags", () => {
+    const parsed = parseOnboardingState('{"v":1,"seen":1,"ts":1796360000}', 1796369999);
+    expect(parsed).toEqual({ v: 1, seen: 1, ts: 1796360000 });
+    expect(hasSeenOnboardingBit(parsed, ONBOARDING_BIT_TOUR_SEEN)).toBe(true);
+    expect(hasSeenOnboardingBit(parsed, ONBOARDING_BIT_FIRST_NODE)).toBe(false);
+    expect(shouldShowGuestOnboarding(false, parsed)).toBe(false);
+
+    // Other onboarding bits without bit 0 still keep guest tour eligible
+    const onlyFirstNode = parseOnboardingState(
+      JSON.stringify({ v: 1, seen: ONBOARDING_BIT_FIRST_NODE, ts: 1796360000 })
+    );
+    expect(hasSeenOnboardingBit(onlyFirstNode, ONBOARDING_BIT_FIRST_NODE)).toBe(true);
+    expect(shouldShowGuestOnboarding(false, onlyFirstNode)).toBe(true);
+
+    // Combining multiple bits still suppresses tour when bit 0 is set
+    const multiBit = parseOnboardingState('{"v":1,"seen":5,"ts":1796360000}');
+    expect(hasSeenOnboardingBit(multiBit, ONBOARDING_BIT_TOUR_SEEN)).toBe(true);
+    expect(hasSeenOnboardingBit(multiBit, ONBOARDING_BIT_SEARCH_TIP)).toBe(true);
+    expect(shouldShowGuestOnboarding(false, multiBit)).toBe(false);
+  });
+
+  it("migrates legacy v0, boolean, numeric, millisecond-ts, and future-version formats", () => {
+    expect(parseOnboardingState('{"v":0,"seen":1,"ts":1700000000}', 1796360000)).toEqual({
+      v: 1,
+      seen: 1,
+      ts: 1700000000,
+    });
+    expect(parseOnboardingState("true", 1796360000)).toEqual({
+      v: 1,
+      seen: ONBOARDING_BIT_TOUR_SEEN,
+      ts: 1796360000,
+    });
+    expect(parseOnboardingState("false", 1796360000)).toEqual({
+      v: 1,
+      seen: 0,
+      ts: 0,
+    });
+    expect(parseOnboardingState("5", 1796360000)).toEqual({
+      v: 1,
+      seen: 5,
+      ts: 1796360000,
+    });
+    expect(parseOnboardingState("0", 1796360000)).toEqual({
+      v: 1,
+      seen: 0,
+      ts: 0,
+    });
+    expect(parseOnboardingState('{"tourSeen":true}', 1796360000)).toEqual({
+      v: 1,
+      seen: ONBOARDING_BIT_TOUR_SEEN,
+      ts: 1796360000,
+    });
+    expect(parseOnboardingState('{"dismissed":true}', 1796360000)).toEqual({
+      v: 1,
+      seen: ONBOARDING_BIT_TOUR_SEEN,
+      ts: 1796360000,
+    });
+    // Millisecond epoch timestamp normalized to seconds
+    expect(parseOnboardingState('{"v":1,"seen":1,"ts":1796360000123}', 1796369999)).toEqual({
+      v: 1,
+      seen: 1,
+      ts: 1796360000,
+    });
+    // Future version preserves sanitized bitmask safely
+    expect(parseOnboardingState('{"v":2,"seen":3,"ts":1796360000}', 1796369999)).toEqual({
+      v: 1,
+      seen: 3,
+      ts: 1796360000,
+    });
+  });
+
+  it("handles corrupt JSON and out-of-range bitmasks gracefully without throwing", () => {
+    expect(parseOnboardingState("{broken", 1796360000)).toEqual({ v: 1, seen: 0, ts: 0 });
+    expect(parseOnboardingState("[1]", 1796360000)).toEqual({ v: 1, seen: 0, ts: 0 });
+    expect(parseOnboardingState('"abc"', 1796360000)).toEqual({ v: 1, seen: 0, ts: 0 });
+    expect(parseOnboardingState('{"v":1,"seen":-4,"ts":-9}', 1796360000)).toEqual({
+      v: 1,
+      seen: 0,
+      ts: 0,
+    });
+    expect(parseOnboardingState('{"v":1,"seen":"bad","ts":"bad"}', 1796360000)).toEqual({
+      v: 1,
+      seen: 0,
+      ts: 0,
+    });
+
+    // Fractional & >31-bit values are truncated and masked to 31 bits
+    const masked = parseOnboardingState('{"v":1,"seen":4294967299.9,"ts":1796360000}');
+    expect(masked.seen).toBe(3 & ONBOARDING_MAX_BITMASK);
+  });
+
+  it("reads, writes, and ORs bitmasks compactly under lm_onboarding and tolerates throwing storage", () => {
+    const store = new Map<string, string>();
+    const mockStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+    };
+
+    expect(readOnboardingState(mockStorage, 1796360000)).toEqual({ v: 1, seen: 0, ts: 0 });
+
+    const first = markOnboardingBitSeen(ONBOARDING_BIT_TOUR_SEEN, mockStorage, 1796360000);
+    expect(first).toEqual({ v: 1, seen: 1, ts: 1796360000 });
+    const raw = store.get(ONBOARDING_STORAGE_KEY);
+    expect(raw).toBe('{"v":1,"seen":1,"ts":1796360000}');
+    expect(raw!.length).toBeLessThan(50);
+
+    const second = markOnboardingBitSeen(ONBOARDING_BIT_AI_TIP, mockStorage, 1796360120);
+    expect(second).toEqual({
+      v: 1,
+      seen: ONBOARDING_BIT_TOUR_SEEN | ONBOARDING_BIT_AI_TIP,
+      ts: 1796360120,
+    });
+    expect(readOnboardingState(mockStorage)).toEqual(second);
+
+    // Null or throwing storage never throws
+    expect(readOnboardingState(null, 1796360000)).toEqual({ v: 1, seen: 0, ts: 0 });
+    const throwingStorage = {
+      getItem: () => {
+        throw new Error("SecurityError");
+      },
+      setItem: () => {
+        throw new Error("QuotaExceededError");
+      },
+    };
+    expect(readOnboardingState(throwingStorage, 1796360000)).toEqual({ v: 1, seen: 0, ts: 0 });
+    expect(writeOnboardingState(1, throwingStorage, 1796360000)).toEqual({
+      v: 1,
+      seen: 1,
+      ts: 1796360000,
+    });
+    expect(markOnboardingBitSeen(ONBOARDING_BIT_TOUR_SEEN, throwingStorage, 1796360000)).toEqual({
+      v: 1,
+      seen: 1,
+      ts: 1796360000,
+    });
   });
 });

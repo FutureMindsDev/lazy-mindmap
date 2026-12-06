@@ -120,7 +120,7 @@ Defined in `src/types/mindmap.ts` (`"contrast" | "colorful" | "custom"`):
 | `src/components/DonateModal.tsx` | Static voluntary KBZPay QR support modal (zero unlocked features/quotas or payment forms) |
 | `src/components/LegalModals.tsx` | Accessible Terms & Conditions and Privacy Policy `<dialog>` modals (incl. 90-day inactivity retention) |
 | `src/components/AdminDashboardModal.tsx` | Server-side paginated Admin Dashboard (Users, AI Keys & Models) |
-| `src/components/Modals.tsx` | Shortcuts cheat sheet, Image picker, LLM Subtree paste modal, Lightbox |
+| `src/components/Modals.tsx` | Shortcuts cheat sheet (with Replay Shortcuts Tour), Guest keyboard onboarding coach marks + 90-day retention notice, Image picker, LLM Subtree paste modal, Lightbox |
 | `src/hooks/useAccount.ts` | Firebase/dev auth state sync with `/api/auth/me` and per-user storage scoping |
 | `src/utils/firebaseClient.ts` | Firebase Web SDK auth helpers (Email, Google, password reset, verification) |
 | `src/utils/accountApi.ts` | Authenticated JSON client for `/api/auth/*`, `/api/ai/byok`, `/api/admin/*` |
