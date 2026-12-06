@@ -44,6 +44,7 @@ import { SearchResultsPanel } from "./components/SearchResultsPanel";
 import { TopToolbar } from "./components/TopToolbar";
 import { useAccount } from "./hooks/useAccount";
 import { useColorScheme } from "./hooks/useColorScheme";
+import { useI18n } from "./i18n/I18nContext";
 import { useMindMupShortcuts } from "./hooks/useMindMupShortcuts";
 import { useVisualViewport } from "./hooks/useVisualViewport";
 import type {
@@ -172,11 +173,21 @@ interface ViewportTransform {
 }
 
 export function App() {
+  const { t } = useI18n();
   const [doc, setDoc] = useState<MindMapDocument>(() => createInitialMap());
   const [maps, setMaps] = useState<MapSummary[]>([]);
   const [saveState, setSaveState] = useState<SaveState>("saved");
-  const [syncStatus, setSyncStatus] = useState("Loading…");
   const [lastSavedTime, setLastSavedTime] = useState<string | null>(null);
+  const syncStatusLabel =
+    saveState === "saving"
+      ? t("topbar.syncSaving")
+      : saveState === "unsaved"
+      ? t("topbar.syncUnsaved")
+      : saveState === "error"
+      ? t("topbar.syncFailed")
+      : !lastSavedTime
+      ? t("topbar.syncLoading")
+      : t("topbar.syncSaved");
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saveErrorDismissed, setSaveErrorDismissed] = useState(false);
   const [autoSaveIntervalSec, setAutoSaveIntervalSec] = useState<number>(45);
@@ -236,8 +247,8 @@ export function App() {
     const path = window.location.pathname || "/";
     if (path !== "/" && path !== "/index.html") {
       return {
-        title: "Page or map not found (404)",
-        detail: `No route exists at "${path}". Return to your workspace or start a fresh mind map.`,
+        title: t("canvas.notFound404Title"),
+        detail: t("canvas.notFound404Detail", { path }),
         isRoute404: true,
       };
     }
@@ -299,8 +310,8 @@ export function App() {
 
   const replayOnboarding = useCallback(() => {
     setOnboardingOpen(true);
-    announce("Replaying keyboard shortcuts tour");
-  }, [announce]);
+    announce(t("toast.replayingTour"));
+  }, [announce, t]);
 
   useEffect(() => {
     if (accountLoading || missingNotice) return;
@@ -396,15 +407,15 @@ export function App() {
   const collapseMapToLevel = useCallback(
     (level: number) => {
       commitDoc(collapseToLevel(doc, level), false);
-      announce(`Collapsed map to level ${level}`);
+      announce(t("toast.collapsedLevel", { level }));
     },
-    [doc, commitDoc, announce]
+    [doc, commitDoc, announce, t]
   );
 
   const expandAll = useCallback(() => {
     commitDoc(expandAllNodes(doc), false);
-    announce("Expanded all nodes");
-  }, [doc, commitDoc, announce]);
+    announce(t("toast.expandedAll"));
+  }, [doc, commitDoc, announce, t]);
 
   const refreshMapList = useCallback(async (currentDoc: MindMapDocument) => {
     const { summaries } = await listMapsDual();
@@ -424,7 +435,6 @@ export function App() {
     async (targetDoc: MindMapDocument, isManual = false) => {
       const seq = ++saveSeqRef.current;
       setSaveState("saving");
-      setSyncStatus("Saving…");
 
       const res = await saveMapDual(targetDoc);
       if (seq !== saveSeqRef.current) return res;
@@ -438,22 +448,20 @@ export function App() {
           hour: "2-digit",
           minute: "2-digit",
         });
-        setSyncStatus("Saved");
         setLastSavedTime(timeStr);
         void refreshMapList(targetDoc);
-        if (isManual) announce("Map saved");
+        if (isManual) announce(t("toast.mapSaved"));
       } else {
         setSaveState("error");
         const errMsg =
-          res.error || "Auto-save failed. Check server connection or browser storage.";
+          res.error || t("toast.autoSaveFailedGeneric");
         setSaveError(errMsg);
         setSaveErrorDismissed(false);
-        setSyncStatus("Save failed");
         if (isManual) announce(errMsg);
       }
       return res;
     },
-    [refreshMapList, announce]
+    [refreshMapList, announce, t]
   );
 
   // Load workspace for the current user scope (guest or signed-in) once auth state settles
@@ -482,7 +490,7 @@ export function App() {
       let initialSaveOk = guestLocalOnly ? true : backendOnline;
       let initialSaveErr: string | undefined = initialSaveOk
         ? undefined
-        : "Server unreachable — loaded from local browser cache.";
+        : t("toast.serverUnreachableCache");
 
       if (!loaded) {
         loaded = createInitialMap();
@@ -509,13 +517,11 @@ export function App() {
           hour: "2-digit",
           minute: "2-digit",
         });
-        setSyncStatus("Saved");
         setLastSavedTime(timeStr);
       } else {
         setSaveState("error");
-        setSaveError(initialSaveErr || "Server unreachable — working locally.");
+        setSaveError(initialSaveErr || t("toast.serverUnreachableLocal"));
         setSaveErrorDismissed(false);
-        setSyncStatus("Save failed");
       }
 
       initializedRef.current = true;
@@ -538,14 +544,13 @@ export function App() {
       active = false;
       if (initialFitTimerRef.current) window.clearTimeout(initialFitTimerRef.current);
     };
-  }, [accountLoading, authVersion, account.authenticated, account.firebaseConfigured, refreshMapList]);
+  }, [accountLoading, authVersion, account.authenticated, account.firebaseConfigured, refreshMapList, t]);
 
   // Debounced dual persistence whenever doc updates
   useEffect(() => {
     if (!initializedRef.current) return;
     dirtyRef.current = true;
     setSaveState((prev) => (prev === "error" ? "error" : "unsaved"));
-    setSyncStatus((prev) => (prev === "Save failed" ? prev : "Unsaved changes"));
 
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
     saveTimerRef.current = window.setTimeout(() => {
@@ -820,7 +825,7 @@ export function App() {
             }
           })
         );
-        announce(`Attached ${list.length} file(s) to node`);
+        announce(t("toast.attachedFiles", { count: list.length }));
       } finally {
         if (imageCount > 0) {
           setUploadingImageCounts((prev) => {
@@ -835,7 +840,7 @@ export function App() {
         }
       }
     },
-    [commitDoc, announce]
+    [commitDoc, announce, t]
   );
 
   // Global canvas Paste handler (Ctrl/Cmd+V outside editor)
@@ -864,7 +869,7 @@ export function App() {
       }
       if (!e.clipboardData) return;
       if (!hasSelection) {
-        announce("Select a node first before pasting");
+        announce(t("toast.selectNodeBeforePaste"));
         return;
       }
 
@@ -892,7 +897,7 @@ export function App() {
         );
         commitDoc(nextDoc);
         if (pastedRootIds.length > 0) setSelectedIds(pastedRootIds);
-        announce(`Pasted ${internal.nodes.length} node(s)`);
+        announce(t("toast.pastedNodes", { count: internal.nodes.length }));
         return;
       }
 
@@ -910,8 +915,8 @@ export function App() {
         );
         const looksStructured = /(?:^#{1,6}\s|^\s*[-*+]\s+)/m.test(extracted);
         announce(
-          hasRichHtmlMath ? "Pasted LLM Markdown + math into node" : "Pasted text into node",
-          looksStructured ? "Split into Subtree" : undefined,
+          hasRichHtmlMath ? t("toast.pastedMath") : t("toast.pastedText"),
+          looksStructured ? t("modals.buildSubtreeBranches") : undefined,
           looksStructured
             ? () => {
                 setSubtreePrefill(extracted);
@@ -940,6 +945,7 @@ export function App() {
     commitDoc,
     announce,
     hasSelection,
+    t,
   ]);
 
   useEffect(() => {
@@ -958,7 +964,7 @@ export function App() {
         setSelectedIds([]);
         setSelectedCrossLinkId(existing.id);
         setAutoEditCrossLinkId(existing.id);
-        announce("Selected existing cross-link — edit text or style");
+        announce(t("toast.selectedExistingCrossLink"));
         return;
       }
       const next = cloneDocument(doc);
@@ -969,9 +975,9 @@ export function App() {
       setSelectedIds([]);
       setSelectedCrossLinkId(newId);
       setAutoEditCrossLinkId(newId);
-      announce("Added cross-link — enter label text or press Esc");
+      announce(t("toast.addedCrossLink"));
     },
-    [doc, commitDoc, announce]
+    [doc, commitDoc, announce, t]
   );
 
   const handleToggleCrossLinkMode = useCallback(() => {
@@ -984,13 +990,13 @@ export function App() {
     }
     if (crossLinkSourceId) {
       setCrossLinkSourceId(null);
-      announce("Cross-link canceled");
+      announce(t("toast.crossLinkCanceled"));
       return;
     }
     if (primarySelectedId && doc.nodes[primarySelectedId]) {
       setSelectedCrossLinkId(null);
       setCrossLinkSourceId(primarySelectedId);
-      announce("Cross-link mode: click target node to connect (Esc to cancel)");
+      announce(t("toast.crossLinkModePrompt"));
     }
   }, [
     selectedIds,
@@ -999,6 +1005,7 @@ export function App() {
     primarySelectedId,
     connectNodesWithCrossLink,
     announce,
+    t,
   ]);
 
   const handleSelectNode = useCallback(
@@ -1011,7 +1018,7 @@ export function App() {
         if (crossLinkSourceId !== id) {
           connectNodesWithCrossLink(crossLinkSourceId, id);
         } else {
-          announce("Cross-link canceled");
+          announce(t("toast.crossLinkCanceled"));
         }
         setCrossLinkSourceId(null);
         return;
@@ -1025,7 +1032,7 @@ export function App() {
         setSelectedIds([id]);
       }
     },
-    [onboardingOpen, dismissOnboarding, crossLinkSourceId, connectNodesWithCrossLink, announce]
+    [onboardingOpen, dismissOnboarding, crossLinkSourceId, connectNodesWithCrossLink, announce, t]
   );
 
   const handleUndo = useCallback(() => {
@@ -1034,10 +1041,10 @@ export function App() {
       const previous = p[p.length - 1];
       setFuture((f) => [doc, ...f.slice(0, 79)]);
       setDoc(applyCollapseState(previous, doc));
-      announce("Undo");
+      announce(t("toast.undo"));
       return p.slice(0, -1);
     });
-  }, [doc, announce]);
+  }, [doc, announce, t]);
 
   const handleRedo = useCallback(() => {
     setFuture((f) => {
@@ -1045,18 +1052,18 @@ export function App() {
       const [nextDoc, ...rest] = f;
       setPast((p) => [...p, doc]);
       setDoc(applyCollapseState(nextDoc, doc));
-      announce("Redo");
+      announce(t("toast.redo"));
       return rest;
     });
-  }, [doc, announce]);
+  }, [doc, announce, t]);
 
   const handleCopy = useCallback(() => {
     const copied = serializeClipboardSubtree(doc, selectedIds);
     const plain = copied.map((n) => n.text).join("\n");
     internalClipboardRef.current = { nodes: copied, plainFingerprint: plain };
     navigator.clipboard?.writeText(plain).catch(() => {});
-    announce(`Copied ${copied.length} node(s)`);
-  }, [doc, selectedIds, announce]);
+    announce(t("toast.copiedNodes", { count: copied.length }));
+  }, [doc, selectedIds, announce, t]);
 
   const handleCut = useCallback(() => {
     const copied = serializeClipboardSubtree(doc, selectedIds);
@@ -1066,8 +1073,8 @@ export function App() {
     const { doc: nextDoc, nextSelectedId } = deleteNodes(doc, selectedIds);
     commitDoc(nextDoc);
     if (nextSelectedId) setSelectedIds([nextSelectedId]);
-    announce(`Cut ${copied.length} node(s)`);
-  }, [doc, selectedIds, commitDoc, announce]);
+    announce(t("toast.cutNodes", { count: copied.length }));
+  }, [doc, selectedIds, commitDoc, announce, t]);
 
   const handleTriggerSubtreeModal = useCallback(async () => {
     try {
@@ -1160,8 +1167,8 @@ export function App() {
         : { x: 0, y: 180 };
     const { doc: next, newId } = addDetachedRootNode(curDoc, pos, "");
     beginPendingNewNode(curDoc, next, newId);
-    announce("Added detached root node");
-  }, [hasSelection, layouts, primarySelectedId, beginPendingNewNode, announce]);
+    announce(t("toast.addedDetachedRoot"));
+  }, [hasSelection, layouts, primarySelectedId, beginPendingNewNode, announce, t]);
 
   const handleMoveNode = useCallback(
     (direction: "up" | "down" | "left" | "right") => {
@@ -1171,16 +1178,16 @@ export function App() {
         commitDoc(next);
         const msg =
           direction === "up"
-            ? "Moved node up"
+            ? t("toast.movedUp")
             : direction === "down"
-            ? "Moved node down"
+            ? t("toast.movedDown")
             : direction === "left"
-            ? "Moved node to left side"
-            : "Moved node to right side";
+            ? t("toast.movedLeft")
+            : t("toast.movedRight");
         announce(msg);
       }
     },
-    [hasSelection, doc, primarySelectedId, commitDoc, announce]
+    [hasSelection, doc, primarySelectedId, commitDoc, announce, t]
   );
 
   const handleDetachSelectedNodes = useCallback(() => {
@@ -1199,13 +1206,9 @@ export function App() {
     if (detachedIds.length > 0 && next !== doc) {
       commitDoc(next);
       setSelectedIds(detachedIds);
-      announce(
-        detachedIds.length === 1
-          ? "Detached node into independent root"
-          : `Detached ${detachedIds.length} nodes into independent roots`
-      );
+      announce(t("toast.detachedNodes", { count: detachedIds.length }));
     }
-  }, [selectedIds, primarySelectedId, layouts, doc, commitDoc, announce]);
+  }, [selectedIds, primarySelectedId, layouts, doc, commitDoc, announce, t]);
 
   const primaryMoveCapabilities = useMemo(() => {
     if (!hasSelection || selectedIds.length !== 1) return undefined;
@@ -1239,7 +1242,7 @@ export function App() {
       const { doc: next, nextSelectedId } = deleteNodes(doc, selectedIds);
       commitDoc(next);
       if (nextSelectedId) setSelectedIds([nextSelectedId]);
-      announce("Deleted selected node(s)");
+      announce(t("toast.deletedSelected"));
     },
     onAddDetachedRoot: handleAddDetachedRootNode,
     onDetachSelected: handleDetachSelectedNodes,
@@ -1272,7 +1275,7 @@ export function App() {
           ? allIds
           : visibleIds;
       setSelectedIds(nextIds);
-      announce(`Selected all ${nextIds.length} nodes`);
+      announce(t("toast.selectedAll", { count: nextIds.length }));
     },
     onEscapeCanvas: () => {
       const hadUiOpen =
@@ -1293,16 +1296,16 @@ export function App() {
       setAutoEditCrossLinkId(null);
       if (selectedIds.length > 1) {
         setSelectedIds([primarySelectedId]);
-        announce("Cleared multi-selection");
+        announce(t("toast.clearedMultiSelection"));
       } else if (selectedIds.length === 1 && !hadUiOpen) {
         setSelectedIds([]);
         setDrawerOpen(false);
-        announce("Deselected node");
+        announce(t("toast.deselectedNode"));
       }
     },
-    onSetTool: (t) => {
-      setTool(t);
-      announce(t === "hand" ? "Hand pan tool active" : "Select tool active");
+    onSetTool: (toolVal) => {
+      setTool(toolVal);
+      announce(toolVal === "hand" ? t("toast.toolHand") : t("toast.toolSelect"));
     },
     onRecenter: recenterView,
     onZoomFit: zoomToFit,
@@ -1334,13 +1337,27 @@ export function App() {
     onToggleShortcuts: () => setShortcutsOpen((o) => !o),
     onToggleDarkLight: () => {
       const target = toggleDarkLight();
-      announce(`Switched to ${target} theme`);
+      announce(
+        t("toast.switchedThemeMode", {
+          mode: target === "dark" ? t("menu.darkMode") : t("menu.lightMode"),
+        })
+      );
     },
     onCycleTheme: () => {
       const idx = THEME_ORDER.indexOf(doc.theme);
       const nextTheme = THEME_ORDER[(idx + 1) % THEME_ORDER.length];
       commitDoc({ ...doc, theme: nextTheme, updatedAt: new Date().toISOString() });
-      announce(`Theme changed to ${nextTheme}`);
+      const themeLabel =
+        nextTheme === "ocean"
+          ? t("menu.theme.ocean")
+          : nextTheme === "midnight"
+          ? t("menu.theme.midnight")
+          : nextTheme === "pastel"
+          ? t("menu.theme.pastel")
+          : nextTheme === "solarized"
+          ? t("menu.theme.solarized")
+          : t("menu.theme.emerald");
+      announce(t("toast.themeChanged", { theme: themeLabel }));
     },
     onTidyUp: () => handleTidyUp(),
   });
@@ -1791,7 +1808,7 @@ export function App() {
             kev.preventDefault();
             kev.stopPropagation();
             cancelDrag();
-            announce("Node move cancelled");
+            announce(t("toast.nodeMoveCancelled"));
           }
         };
 
@@ -1847,7 +1864,7 @@ export function App() {
               setFuture([]);
               setDoc(nextDoc);
               setSelectedIds([hintToApply.draggedId]);
-              announce(hintToApply.indicator.label || "Attached node to mind map");
+              announce(hintToApply.indicator.label || t("toast.attachedNodeToMap"));
               return;
             }
           }
@@ -1926,7 +1943,7 @@ export function App() {
           kev.preventDefault();
           kev.stopPropagation();
           cancelSubtreeDrag();
-          announce("Node move cancelled");
+          announce(t("toast.nodeMoveCancelled"));
         }
       };
 
@@ -1980,7 +1997,7 @@ export function App() {
             if (nextDoc !== curDoc) {
               commitDoc(nextDoc);
               setSelectedIds([hintToApply.draggedId]);
-              announce("Detached node into independent root");
+              announce(t("toast.detachedNodes", { count: 1 }));
             }
             return;
           }
@@ -1993,7 +2010,7 @@ export function App() {
           );
           if (nextDoc !== curDoc) {
             commitDoc(nextDoc);
-            announce(hintToApply.indicator.label || "Repositioned node");
+            announce(hintToApply.indicator.label || t("toast.repositionedNode"));
           }
         }
       };
@@ -2128,7 +2145,7 @@ export function App() {
   const handleTidyUp = useCallback(() => {
     const res = tidyUpDocument(docRef.current, measuredSizesRef.current, isDarkRef.current);
     if (!res.changed) {
-      announce("Layout is already tidy");
+      announce(t("toast.layoutAlreadyTidy"));
       return;
     }
     cancelCanvasTransitions();
@@ -2138,8 +2155,8 @@ export function App() {
       tidyTimerRef.current = null;
     }, 420);
     commitDoc(res.doc, true);
-    announce("Tidied up layout (Ctrl+Z to undo)");
-  }, [announce, cancelCanvasTransitions, commitDoc]);
+    announce(t("toast.tidiedLayout"));
+  }, [announce, cancelCanvasTransitions, commitDoc, t]);
 
   const primaryNode = hasSelection ? doc.nodes[primarySelectedId] || null : null;
 
@@ -2170,10 +2187,10 @@ export function App() {
         commitDoc(next);
         setSelectedCrossLinkId(null);
         setAutoEditCrossLinkId(null);
-        announce("Deleted cross-link");
+        announce(t("toast.deletedCrossLink"));
       }
     },
-    [doc, commitDoc, announce]
+    [doc, commitDoc, announce, t]
   );
 
   useEffect(() => {
@@ -2354,9 +2371,9 @@ export function App() {
           n.images = (n.images || []).filter((img) => img.id !== imgId);
         })
       );
-      announce("Removed photo from node");
+      announce(t("toast.removedPhoto"));
     },
-    [commitDoc, announce]
+    [commitDoc, announce, t]
   );
 
   const handlePasteImageInEditor = useCallback(
@@ -2433,7 +2450,7 @@ export function App() {
             cleanupCrossLinkTouch();
             selectThisCrossLink();
             navigator.vibrate?.(12);
-            announce("Cross-link selected");
+            announce(t("toast.crossLinkSelected"));
           }, LONG_PRESS_DURATION_MS);
 
           const onMove = (ev: PointerEvent) => {
@@ -2887,7 +2904,7 @@ export function App() {
           <div className="mf-save-error-msg">
             <AlertTriangle size={16} aria-hidden="true" />
             <span>
-              <strong>Saving failed:</strong> {saveError}
+              <strong>{t("canvas.savingFailed")}</strong> {saveError}
             </span>
           </div>
           <div className="mf-save-error-actions">
@@ -2896,14 +2913,14 @@ export function App() {
               className="mf-chip-btn mf-save-retry-btn"
               onClick={() => void performSave(doc, true)}
             >
-              Retry Now
+              {t("common.retryNow")}
             </button>
             <button
               type="button"
               className="mf-chip-btn mf-save-dismiss-btn"
               onClick={() => setSaveErrorDismissed(true)}
             >
-              Dismiss
+              {t("common.dismiss")}
             </button>
           </div>
         </div>
@@ -2923,7 +2940,7 @@ export function App() {
         backgroundPattern={doc.backgroundPattern || "dots"}
         isDark={isDark}
         saveState={saveState}
-        syncStatus={syncStatus}
+        syncStatus={syncStatusLabel}
         lastSavedTime={lastSavedTime}
         saveError={saveError}
         autoSaveIntervalSec={autoSaveIntervalSec}
@@ -2939,16 +2956,16 @@ export function App() {
             setSelectedIds([loaded.rootIds[0]]);
             setSelectedCrossLinkId(null);
             setEditingId(null);
-            announce(`Loaded "${loaded.title}"`);
+            announce(t("toast.loadedMap", { title: loaded.title }));
           } else {
             setMissingNotice({
-              title: "Mind map not found",
-              detail: "That mind map could not be loaded or may have been deleted.",
+              title: t("canvas.mapNotFoundTitle"),
+              detail: t("canvas.mapNotFoundDetail"),
             });
           }
         }}
         onCreateNewMap={async () => {
-          const title = `Mind Map ${maps.length + 1}`;
+          const title = t("canvas.newMapTitle", { num: maps.length + 1 });
           const fresh = createBlankMap(title);
           await performSave(fresh, false);
           pendingNewNodeRef.current = null;
@@ -2959,7 +2976,7 @@ export function App() {
           setSelectedCrossLinkId(null);
           setEditingId(fresh.rootIds[0]);
           await refreshMapList(fresh);
-          announce(`Created "${title}"`);
+          announce(t("toast.createdMap", { title }));
         }}
         onDeleteCurrentMap={async () => {
           if (maps.length <= 1) {
@@ -2970,7 +2987,7 @@ export function App() {
             setSelectedIds([fresh.rootIds[0]]);
             setSelectedCrossLinkId(null);
             await refreshMapList(fresh);
-            announce("Reset workspace to starter map");
+            announce(t("toast.resetStarterMap"));
             return;
           }
           await deleteMapDual(doc.id);
@@ -2980,7 +2997,7 @@ export function App() {
           setSelectedIds([next.rootIds[0]]);
           setSelectedCrossLinkId(null);
           await refreshMapList(next);
-          announce("Deleted mind map");
+          announce(t("toast.deletedMap"));
         }}
         onUndo={handleUndo}
         onRedo={handleRedo}
@@ -2990,7 +3007,15 @@ export function App() {
         onChangeTheme={(theme) => commitDoc({ ...doc, theme, updatedAt: new Date().toISOString() })}
         onChangeColorMode={(colorMode) => {
           commitDoc({ ...doc, colorMode, updatedAt: new Date().toISOString() });
-          announce(`Color mode: ${colorMode}`);
+          const modeLabel =
+            colorMode === "colorful"
+              ? t("menu.colorModeColorful")
+              : colorMode === "custom"
+              ? t("menu.colorModeCustom")
+              : isDark
+              ? t("menu.colorModeContrastDark")
+              : t("menu.colorModeContrastLight");
+          announce(t("toast.colorMode", { mode: modeLabel }));
         }}
         onChangeConnector={(connectorStyle) =>
           commitDoc({ ...doc, connectorStyle, updatedAt: new Date().toISOString() })
@@ -3000,15 +3025,29 @@ export function App() {
         }
         onChangeBackgroundPattern={(backgroundPattern) => {
           commitDoc({ ...doc, backgroundPattern, updatedAt: new Date().toISOString() });
-          announce(`Background changed to ${backgroundPattern}`);
+          const bgLabel =
+            backgroundPattern === "dots"
+              ? t("menu.bgDots")
+              : backgroundPattern === "grid-sm"
+              ? t("menu.bgGridSm")
+              : backgroundPattern === "grid-md"
+              ? t("menu.bgGridMd")
+              : backgroundPattern === "grid-lg"
+              ? t("menu.bgGridLg")
+              : t("menu.bgPlain");
+          announce(t("toast.backgroundChanged", { bg: bgLabel }));
         }}
         onChangeAutoSaveInterval={(sec) => {
           setAutoSaveIntervalSec(sec);
-          announce(`Auto-save interval set to ${sec}s`);
+          announce(t("toast.autoSaveIntervalSet", { seconds: sec }));
         }}
         onToggleDarkLight={() => {
           const target = toggleDarkLight();
-          announce(`Switched to ${target} theme`);
+          announce(
+            t("toast.switchedThemeMode", {
+              mode: target === "dark" ? t("menu.darkMode") : t("menu.lightMode"),
+            })
+          );
         }}
         onOpenLlmChat={() => setLlmChatOpen(true)}
         onCloseLlmChat={() => setLlmChatOpen(false)}
@@ -3030,9 +3069,9 @@ export function App() {
             } else if (fmt === "png") {
               await exportMapAsPng(doc, layouts, isDark, { worldEl: canvasWorldRef.current });
             }
-            announce(`Exported map as .${fmt}`);
+            announce(t("toast.exportedAs", { fmt }));
           } catch (err) {
-            announce(err instanceof Error ? err.message : `Failed to export .${fmt}`);
+            announce(err instanceof Error ? err.message : t("toast.exportFailed", { fmt }));
           }
         }}
         onImportFile={() => importInputRef.current?.click()}
@@ -3069,9 +3108,9 @@ export function App() {
               initialFitPendingRef.current = false;
             }, 400);
             await refreshMapList(imported);
-            announce(`Imported "${imported.title}"`);
+            announce(t("toast.importedMap", { title: imported.title }));
           } catch (err) {
-            announce(err instanceof Error ? err.message : "Failed to import file");
+            announce(err instanceof Error ? err.message : t("toast.importFailed"));
           }
           e.target.value = "";
         }}
@@ -3128,22 +3167,19 @@ export function App() {
             <div
               className="mf-canvas-empty-state"
               role="region"
-              aria-label="Empty mind map"
+              aria-label={t("canvas.emptyAria")}
               onPointerDown={(e) => e.stopPropagation()}
             >
               <img
                 src={lazyBearEmptyUrl}
-                alt="Lazy Bear lounging beside a mind map with a microphone and chat bubble"
+                alt={t("canvas.emptyAlt")}
                 width={180}
                 height={180}
                 decoding="async"
                 className="mf-bear-illustration"
               />
-              <h2>Just speak or type — let AI map it</h2>
-              <p>
-                Ask Lazy Bear using your microphone, an audio clip, or text, or drop a floating
-                node to start mapping manually.
-              </p>
+              <h2>{t("canvas.emptyTitle")}</h2>
+              <p>{t("canvas.emptyDesc")}</p>
               <div className="mf-canvas-empty-actions">
                 <button
                   type="button"
@@ -3151,7 +3187,7 @@ export function App() {
                   onClick={() => setLlmChatOpen(true)}
                 >
                   <Mic size={15} aria-hidden="true" />
-                  <span>Ask AI (Audio or Text)</span>
+                  <span>{t("canvas.askAiBtn")}</span>
                 </button>
                 <button
                   type="button"
@@ -3159,7 +3195,7 @@ export function App() {
                   onClick={handleAddDetachedRootNode}
                 >
                   <PlusSquare size={15} aria-hidden="true" />
-                  <span>Add Floating Node</span>
+                  <span>{t("canvas.addFloatingNode")}</span>
                 </button>
               </div>
             </div>
@@ -3174,7 +3210,7 @@ export function App() {
             >
               <img
                 src={lazyBear404Url}
-                alt="Lazy Bear looking curiously at a detached mind-map node"
+                alt={t("canvas.notFoundAlt")}
                 width={168}
                 height={168}
                 decoding="async"
@@ -3193,13 +3229,13 @@ export function App() {
                     setMissingNotice(null);
                   }}
                 >
-                  <span>Back to Workspace</span>
+                  <span>{t("canvas.backToWorkspace")}</span>
                 </button>
                 <button
                   type="button"
                   className="mf-chip-btn"
                   onClick={async () => {
-                    const title = `Mind Map ${maps.length + 1}`;
+                    const title = t("canvas.newMapTitle", { num: maps.length + 1 });
                     const fresh = createBlankMap(title);
                     await performSave(fresh, false);
                     pendingNewNodeRef.current = null;
@@ -3214,11 +3250,11 @@ export function App() {
                       window.history.replaceState(null, "", "/");
                     }
                     setMissingNotice(null);
-                    announce(`Created "${title}"`);
+                    announce(t("toast.createdMap", { title }));
                   }}
                 >
                   <PlusSquare size={15} aria-hidden="true" />
-                  <span>New Map</span>
+                  <span>{t("menu.newMap")}</span>
                 </button>
               </div>
             </div>
@@ -3231,7 +3267,7 @@ export function App() {
               onPointerDown={(e) => e.stopPropagation()}
             >
               <span>
-                Click any target node to connect from{" "}
+                {t("canvas.crossLinkBanner")}{" "}
                 <strong>“{getNodeShortLabel(doc.nodes[crossLinkSourceId])}”</strong>
               </span>
               <button
@@ -3239,10 +3275,10 @@ export function App() {
                 className="mf-chip-btn"
                 onClick={() => {
                   setCrossLinkSourceId(null);
-                  announce("Cross-link canceled");
+                  announce(t("toast.crossLinkCanceled"));
                 }}
               >
-                Cancel (Esc)
+                {t("canvas.cancelEsc")}
               </button>
             </div>
           )}
@@ -3286,7 +3322,7 @@ export function App() {
               onSetColors={(colors) => commitDoc(setNodesColor(doc, selectedIds, colors))}
               onResetColors={() => {
                 commitDoc(resetNodesColor(doc, selectedIds));
-                announce("Reset selected node colors to theme default");
+                announce(t("toast.resetColorsDefault"));
               }}
               onSetFontSize={(size) => {
                 if (size === "reset") {
@@ -3302,7 +3338,7 @@ export function App() {
               onSetShape={(sh) => commitDoc(setNodesShape(doc, selectedIds, sh))}
               onResizeNodes={(dims) => {
                 commitDoc(resizeNodesBatch(doc, selectedIds, dims));
-                announce(dims === "auto" ? "Reset node size to auto" : "Resized selected node(s)");
+                announce(dims === "auto" ? t("toast.resetNodeSizeAuto") : t("toast.resizedNodes"));
               }}
               onSetAlign={(al) => commitDoc(setNodesAlign(doc, selectedIds, al))}
               onToggleFormatting={(wrapper) =>
@@ -3310,7 +3346,7 @@ export function App() {
               }
               onToggleAllTasks={(checked) => {
                 commitDoc(toggleAllTasksInNodes(doc, selectedIds, checked));
-                announce(checked ? "Checked all tasks in selection" : "Unchecked all tasks in selection");
+                announce(checked ? t("toast.checkedAllTasks") : t("toast.uncheckedAllTasks"));
               }}
               onAddTaskItem={() => {
                 commitDoc(
@@ -3326,7 +3362,7 @@ export function App() {
               onOpenPhotoLightbox={setLightboxImage}
               onRemovePhotos={() => {
                 commitDoc(removeAllPhotosFromNodes(doc, selectedIds));
-                announce("Removed photo(s) from selected node(s)");
+                announce(t("toast.removedPhotosSelection"));
               }}
               onOpenLlmChat={() => setLlmChatOpen(true)}
               onOpenDrawer={(section?: "notes" | "attachments") => {
@@ -3342,19 +3378,19 @@ export function App() {
               onDetachNodes={handleDetachSelectedNodes}
               onBatchCollapse={(collapsed) => {
                 commitDoc(setBatchCollapse(doc, selectedIds, collapsed), false);
-                announce(collapsed ? "Collapsed selected branches" : "Expanded selected branches");
+                announce(collapsed ? t("toast.collapsedBranches") : t("toast.expandedBranches"));
               }}
               onDuplicateNodes={() => {
                 const { doc: next, newIds } = duplicateNodes(doc, selectedIds);
                 commitDoc(next);
                 if (newIds.length > 0) setSelectedIds(newIds);
-                announce(`Duplicated ${selectedIds.length} node(s)`);
+                announce(t("toast.duplicatedNodes", { count: selectedIds.length }));
               }}
               onDeleteNodes={() => {
                 const { doc: next, nextSelectedId } = deleteNodes(doc, selectedIds);
                 commitDoc(next);
                 if (nextSelectedId) setSelectedIds([nextSelectedId]);
-                announce("Deleted selected node(s)");
+                announce(t("toast.deletedSelected"));
               }}
               onActivePopoverLockChange={handleActivePopoverLockChange}
             />
@@ -3442,13 +3478,13 @@ export function App() {
           onRequestQuotaIncrease={(kind) => {
             if (!account.authenticated) {
               setAuthModalOpen(true);
-              announce("Sign in to request a higher quota or switch to free BYOK.");
+              announce(t("toast.signInQuotaOrByok"));
               return;
             }
             announce(
               kind === "ai"
-                ? "AI quota limit reached. Request a higher quota or switch to free BYOK."
-                : "Upload quota limit reached."
+                ? t("toast.aiQuotaReached")
+                : t("toast.uploadQuotaReached")
             );
           }}
           onAnnounce={announce}
@@ -3477,15 +3513,15 @@ export function App() {
             "#2563eb";
           const safeBorderInput = /^#[0-9a-f]{6}$/i.test(rawBorder) ? rawBorder : "#2563eb";
           return (
-            <div className="mf-floating-popover" role="region" aria-label="Node color and shape">
-              <div style={{ fontWeight: 650, fontSize: "0.86rem" }}>Node Style (Shift + Space)</div>
+            <div className="mf-floating-popover" role="region" aria-label={t("canvas.stylePopoverAria")}>
+              <div style={{ fontWeight: 650, fontSize: "0.86rem" }}>{t("canvas.nodeStyleTitle")}</div>
               <div className="mf-swatch-grid mf-swatch-grid-fill">
                 <button
                   type="button"
                   className={`mf-swatch mf-swatch-no-fill ${isNoFillActive ? "is-selected" : ""}`}
-                  aria-label="No fill"
+                  aria-label={t("canvas.noFill")}
                   aria-pressed={isNoFillActive}
-                  title="No fill"
+                  title={t("canvas.noFill")}
                   onClick={() => commitDoc(setNodesColor(doc, selectedIds, { color: "none" }))}
                 />
                 {NODE_COLOR_SWATCHES.map((swatch) => (
@@ -3497,7 +3533,7 @@ export function App() {
                         ? "is-selected"
                         : ""
                     }`}
-                    aria-label={`Set color ${swatch}`}
+                    aria-label={t("canvas.setColor", { color: swatch })}
                     style={{ background: swatch }}
                     onClick={() =>
                       commitDoc(
@@ -3513,7 +3549,7 @@ export function App() {
               </div>
               <div className="mf-color-inputs-row">
                 <label>
-                  <span>Fill</span>
+                  <span>{t("canvas.fill")}</span>
                   <input
                     type="color"
                     value={safeFillInput}
@@ -3528,7 +3564,7 @@ export function App() {
                   />
                 </label>
                 <label>
-                  <span>Border</span>
+                  <span>{t("canvas.border")}</span>
                   <input
                     type="color"
                     value={safeBorderInput}
@@ -3538,7 +3574,7 @@ export function App() {
                   />
                 </label>
                 <label>
-                  <span>Text</span>
+                  <span>{t("canvas.text")}</span>
                   <input
                     type="color"
                     value={primaryNode?.style?.textColor || "#0f172a"}
@@ -3552,7 +3588,7 @@ export function App() {
                   className="mf-chip-btn"
                   onClick={() => commitDoc(resetNodesColor(doc, selectedIds))}
                 >
-                  Auto
+                  {t("common.auto")}
                 </button>
               </div>
               <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 6 }}>
@@ -3563,7 +3599,13 @@ export function App() {
                     className="mf-chip-btn"
                     onClick={() => commitDoc(setNodesShape(doc, selectedIds, sh))}
                   >
-                    {sh}
+                    {sh === "rounded"
+                      ? t("canvas.shapeRounded")
+                      : sh === "card"
+                      ? t("canvas.shapeCard")
+                      : sh === "underline"
+                      ? t("canvas.shapeUnderline")
+                      : t("canvas.shapeCloud")}
                   </button>
                 ))}
               </div>
@@ -3573,9 +3615,9 @@ export function App() {
 
       {/* Floating Stickers Popover (Shift+S) */}
       {stickerPopoverOpen && (
-        <div className="mf-floating-popover" role="region" aria-label="Node stickers">
+        <div className="mf-floating-popover" role="region" aria-label={t("canvas.stickersPopoverAria")}>
           <div style={{ fontWeight: 650, fontSize: "0.86rem", marginBottom: 8 }}>
-            Node Stickers (Shift + S)
+            {t("canvas.stickersTitle")}
           </div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
             {STICKER_PRESETS.map((emoji) => (
@@ -3611,14 +3653,14 @@ export function App() {
             onPointerDown={(e) => e.stopPropagation()}
           >
             <label htmlFor="mf-search-input" className="sr-only">
-              Search nodes
+              {t("search.inputLabel")}
             </label>
             <Search size={15} className="mf-search-icon" aria-hidden="true" />
             <input
               id="mf-search-input"
               ref={searchInputRef}
               type="search"
-              placeholder="Search nodes, formulas, or code…"
+              placeholder={t("search.placeholder")}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               onKeyDown={(e) => {
@@ -3643,8 +3685,8 @@ export function App() {
             <button
               type="button"
               className="mf-btn mf-search-nav-btn"
-              aria-label="Previous match (Shift+Enter)"
-              title="Previous match (Shift+Enter)"
+              aria-label={t("search.prevTitle")}
+              title={t("search.prevTitle")}
               disabled={searchMatches.length === 0}
               onClick={() => stepSearchMatch(-1)}
             >
@@ -3653,8 +3695,8 @@ export function App() {
             <button
               type="button"
               className="mf-btn mf-search-nav-btn"
-              aria-label="Next match (Enter)"
-              title="Next match (Enter)"
+              aria-label={t("search.nextTitle")}
+              title={t("search.nextTitle")}
               disabled={searchMatches.length === 0}
               onClick={() => stepSearchMatch(1)}
             >
@@ -3663,8 +3705,8 @@ export function App() {
             <button
               type="button"
               className="mf-btn mf-search-nav-btn"
-              aria-label="Close search (Esc)"
-              title="Close search (Esc)"
+              aria-label={t("search.closeTitle")}
+              title={t("search.closeTitle")}
               onClick={() => setSearchOpen(false)}
             >
               <X size={15} aria-hidden="true" />
@@ -3690,7 +3732,7 @@ export function App() {
         <button
           type="button"
           className="mf-btn"
-          aria-label="Zoom out"
+          aria-label={t("hud.zoomOut")}
           onClick={() =>
             setViewport((v) =>
               clampWithCurrentBounds({ ...v, scale: Math.max(0.2, v.scale - 0.15) })
@@ -3703,7 +3745,7 @@ export function App() {
         <button
           type="button"
           className="mf-btn"
-          aria-label="Zoom in"
+          aria-label={t("hud.zoomIn")}
           onClick={() =>
             setViewport((v) =>
               clampWithCurrentBounds({ ...v, scale: Math.min(2.6, v.scale + 0.15) })
@@ -3713,10 +3755,10 @@ export function App() {
           <ZoomIn size={17} aria-hidden="true" />
         </button>
         <span className="mf-hud-sep" aria-hidden="true" />
-        <button type="button" className="mf-btn" title="Recenter (Ctrl+0)" onClick={recenterView}>
+        <button type="button" className="mf-btn" title={t("hud.recenterTitle")} aria-label={t("hud.recenterTitle")} onClick={recenterView}>
           <Crosshair size={17} aria-hidden="true" />
         </button>
-        <button type="button" className="mf-btn" title="Zoom to fit (Ctrl+1)" onClick={zoomToFit}>
+        <button type="button" className="mf-btn" title={t("hud.zoomFitTitle")} aria-label={t("hud.zoomFitTitle")} onClick={zoomToFit}>
           <Maximize2 size={17} aria-hidden="true" />
         </button>
         <span className="mf-hud-sep" aria-hidden="true" />
@@ -3725,12 +3767,12 @@ export function App() {
             type="button"
             className="mf-btn"
             aria-haspopup="menu"
-            title="Outline level (Alt+1..9)"
+            title={t("hud.expandLevelTitle")}
             onClick={() => collapseMapToLevel(1)}
           >
-            <Minimize2 size={17} aria-hidden="true" /> Expand Level
+            <Minimize2 size={17} aria-hidden="true" /> {t("hud.expandLevel")}
           </button>
-          <div className="mf-level-menu-list" role="menu" aria-label="Collapse to level">
+          <div className="mf-level-menu-list" role="menu" aria-label={t("hud.collapseToLevelAria")}>
             {levelOptions.map((lvl) => (
               <button
                 key={lvl}
@@ -3739,7 +3781,7 @@ export function App() {
                 className="mf-level-menu-item"
                 onClick={() => collapseMapToLevel(lvl)}
               >
-                Level {lvl}
+                {t("hud.levelItem", { level: lvl })}
                 {lvl <= 9 ? <kbd>Alt+{lvl}</kbd> : null}
               </button>
             ))}
@@ -3749,7 +3791,7 @@ export function App() {
               className="mf-level-menu-item"
               onClick={expandAll}
             >
-              Expand all <kbd>Alt+0</kbd>
+              {t("hud.expandAll")} <kbd>Alt+0</kbd>
             </button>
           </div>
         </div>
@@ -3804,7 +3846,7 @@ export function App() {
               ];
             })
           );
-          announce("Added image URL to node");
+          announce(t("toast.addedImageUrl"));
         }}
       />
       <SubtreePasteModal
@@ -3820,7 +3862,7 @@ export function App() {
           );
           commitDoc(nextDoc);
           if (firstAddedId) setSelectedIds([firstAddedId]);
-          announce(`Inserted ${branches.length} top-level LLM branch(es)`);
+          announce(t("toast.insertedBranches", { count: branches.length }));
         }}
       />
       <ImageLightboxModal image={lightboxImage} onClose={() => setLightboxImage(null)} />

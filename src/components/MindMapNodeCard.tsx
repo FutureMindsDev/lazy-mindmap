@@ -12,6 +12,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { Eye, Paperclip, Plus, StickyNote, Trash2 } from "lucide-react";
+import { useI18n } from "../i18n/I18nContext";
 import type { ColorMode, LayoutNodeInfo, MindMapNode, NodeImage } from "../types/mindmap";
 import {
   decodeUtf8Base64,
@@ -105,6 +106,7 @@ function NodeImageTile({
   onRemoveImage,
   onStartImageResize,
 }: NodeImageTileProps) {
+  const { t } = useI18n();
   const imgRef = useRef<HTMLImageElement>(null);
   const [loaded, setLoaded] = useState(false);
 
@@ -150,7 +152,7 @@ function NodeImageTile({
         }}
       />
       {!loaded && (
-        <div className="mf-node-img-loading" role="status" aria-label="Loading image">
+        <div className="mf-node-img-loading" role="status" aria-label={t("nodeCard.loadingImageAria")}>
           <LoadingSpinner size={20} />
         </div>
       )}
@@ -158,8 +160,8 @@ function NodeImageTile({
         <div className="mf-img-actions" onPointerDown={(e) => e.stopPropagation()}>
           <button
             type="button"
-            title="View full photo"
-            aria-label="Preview photo"
+            title={t("nodeCard.viewFullPhoto")}
+            aria-label={t("nodeCard.previewPhotoAria")}
             onClick={(e) => {
               e.stopPropagation();
               onOpenImageLightbox(img);
@@ -169,7 +171,7 @@ function NodeImageTile({
           </button>
           <button
             type="button"
-            title="Small photo (120px)"
+            title={t("nodeCard.smallPhoto")}
             onClick={(e) => {
               e.stopPropagation();
               onResizeImage(nodeId, img.id, 120);
@@ -179,7 +181,7 @@ function NodeImageTile({
           </button>
           <button
             type="button"
-            title="Medium photo (210px)"
+            title={t("nodeCard.mediumPhoto")}
             onClick={(e) => {
               e.stopPropagation();
               onResizeImage(nodeId, img.id, 210);
@@ -189,7 +191,7 @@ function NodeImageTile({
           </button>
           <button
             type="button"
-            title="Large photo (320px)"
+            title={t("nodeCard.largePhoto")}
             onClick={(e) => {
               e.stopPropagation();
               onResizeImage(nodeId, img.id, 320);
@@ -199,7 +201,7 @@ function NodeImageTile({
           </button>
           <button
             type="button"
-            title="Flip Top / Bottom"
+            title={t("nodeCard.flipTopBottom")}
             onClick={(e) => {
               e.stopPropagation();
               onUpdateImageProps(nodeId, img.id, {
@@ -211,8 +213,8 @@ function NodeImageTile({
           </button>
           <button
             type="button"
-            title="Remove photo"
-            aria-label="Remove photo"
+            title={t("nodeCard.removePhoto")}
+            aria-label={t("nodeCard.removePhoto")}
             onClick={(e) => {
               e.stopPropagation();
               onRemoveImage(nodeId, img.id);
@@ -224,7 +226,7 @@ function NodeImageTile({
       )}
       <span
         className="mf-img-resize-handle"
-        title="Drag to resize photo"
+        title={t("nodeCard.resizePhoto")}
         onPointerDown={(e) => onStartImageResize(e, img)}
       >
         ↔
@@ -271,6 +273,7 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
   onDragNodeStart,
   onCancelDrag,
 }: MindMapNodeCardProps) {
+  const { t } = useI18n();
   const cardRef = useRef<HTMLDivElement>(null);
   const editorWrapRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -427,7 +430,7 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
       const end = ta.selectionEnd;
       const updated = draft.slice(0, start) + extracted + draft.slice(end);
       setDraft(updated);
-      onAnnounce("Extracted clean LLM LaTeX formulas on paste");
+      onAnnounce(t("toast.extractedLatexPaste"));
     }
   };
 
@@ -506,13 +509,13 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
       const code = decodeUtf8Base64(b64);
       try {
         await navigator.clipboard.writeText(code);
-        copyBtn.textContent = "Copied!";
+        copyBtn.textContent = t("nodeCard.copied");
         setTimeout(() => {
-          copyBtn.textContent = "Copy";
+          copyBtn.textContent = t("nodeCard.copy");
         }, 1200);
-        onAnnounce("Code copied to clipboard");
+        onAnnounce(t("toast.codeCopied"));
       } catch {
-        onAnnounce("Copy failed — clipboard permission denied");
+        onAnnounce(t("toast.copyFailedClipboard"));
       }
       return;
     }
@@ -659,7 +662,7 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
         {pending > 0 && (
           <div className="mf-node-img-uploading" role="status" aria-live="polite">
             <LoadingSpinner size={18} />
-            <span>{pending > 1 ? `Uploading ${pending} images…` : "Uploading image…"}</span>
+            <span>{t("nodeCard.uploadingImages", { count: pending })}</span>
           </div>
         )}
       </div>
@@ -740,7 +743,7 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
             onCancelDrag?.();
             onSelect(node.id, false);
             navigator.vibrate?.(12);
-            onAnnounce("Node selected");
+            onAnnounce(t("toast.nodeSelected"));
           }, LONG_PRESS_DURATION_MS);
 
           const onSecondPointer = (ev: PointerEvent) => {
@@ -899,7 +902,7 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
       onDrop={handleDrop}
     >
       {node.stickers && node.stickers.length > 0 && (
-        <div className="mf-node-stickers" aria-label="Stickers">
+        <div className="mf-node-stickers" aria-label={t("nodeCard.stickersAria")}>
           {node.stickers.map((st, idx) => (
             <span key={`${st}-${idx}`}>{st}</span>
           ))}
@@ -918,7 +921,7 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
             <button
               type="button"
               className="mf-chip-btn"
-              title="Insert or wrap inline LaTeX math ($...$)"
+              title={t("nodeCard.snippetMathTitle")}
               onPointerDown={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
@@ -926,12 +929,12 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => insertSnippet("math")}
             >
-              $Math$
+              {t("nodeCard.snippetMath")}
             </button>
             <button
               type="button"
               className="mf-chip-btn"
-              title="Insert or wrap display LaTeX equation block ($$...$$)"
+              title={t("nodeCard.snippetBlockTitle")}
               onPointerDown={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
@@ -939,12 +942,12 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => insertSnippet("block")}
             >
-              $$Block$$
+              {t("nodeCard.snippetBlock")}
             </button>
             <button
               type="button"
               className="mf-chip-btn"
-              title="Insert or wrap syntax-highlighted code block"
+              title={t("nodeCard.snippetCodeTitle")}
               onPointerDown={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
@@ -952,12 +955,12 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => insertSnippet("code")}
             >
-              Code
+              {t("nodeCard.snippetCode")}
             </button>
             <button
               type="button"
               className="mf-chip-btn"
-              title="Insert interactive task checkbox (- [ ])"
+              title={t("nodeCard.snippetTaskTitle")}
               onPointerDown={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
@@ -965,12 +968,12 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => insertSnippet("task")}
             >
-              Task
+              {t("nodeCard.snippetTask")}
             </button>
             <button
               type="button"
               className="mf-chip-btn"
-              title="Insert 2x2 Markdown table"
+              title={t("nodeCard.snippetTableTitle")}
               onPointerDown={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
@@ -978,12 +981,12 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => insertSnippet("table")}
             >
-              Table
+              {t("nodeCard.snippetTable")}
             </button>
             <button
               type="button"
               className="mf-chip-btn"
-              title="Insert callout note block"
+              title={t("nodeCard.snippetCalloutTitle")}
               onPointerDown={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
@@ -991,16 +994,16 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => insertSnippet("callout")}
             >
-              Note
+              {t("nodeCard.snippetCallout")}
             </button>
           </div>
 
           <textarea
             ref={textareaRef}
             className="mf-inline-textarea"
-            placeholder="Type node text..."
+            placeholder={t("nodeCard.editorPlaceholder")}
             value={draft}
-            aria-label="Edit node markdown content"
+            aria-label={t("nodeCard.editorAria")}
             onChange={(e) => {
               setDraft(e.target.value);
               e.target.style.height = "auto";
@@ -1013,7 +1016,7 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
 
           {livePreviewHtml && (
             <div className="mf-live-preview">
-              <div className="mf-live-preview-label">Live Preview</div>
+              <div className="mf-live-preview-label">{t("nodeCard.livePreview")}</div>
               <div
                 className="mf-node-content"
                 dangerouslySetInnerHTML={{ __html: livePreviewHtml }}
@@ -1022,7 +1025,7 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
           )}
 
           <div className="mf-editor-hint">
-            Enter to save · Shift+Enter newline · Ctrl/Cmd+Enter save code/math · Esc cancel
+            {t("nodeCard.editorHint")}
           </div>
         </div>
       ) : (
@@ -1042,20 +1045,20 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
             <button
               type="button"
               className="mf-chip-btn"
-              title="Open extended notes (A)"
+              title={t("nodeCard.openNotesTitle")}
               onClick={(e) => {
                 e.stopPropagation();
                 onOpenDrawer(node.id);
               }}
             >
-              <StickyNote size={11} aria-hidden="true" /> Notes
+              <StickyNote size={11} aria-hidden="true" /> {t("search.notesLabel")}
             </button>
           )}
           {node.attachments && node.attachments.length > 0 && (
             <button
               type="button"
               className="mf-chip-btn"
-              title="Open attachments (A)"
+              title={t("nodeCard.openAttachmentsTitle")}
               onClick={(e) => {
                 e.stopPropagation();
                 onOpenDrawer(node.id);
@@ -1071,11 +1074,11 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
         <button
           type="button"
           className={`mf-fold-badge ${foldSideClass}`}
-          title={node.collapsed ? "Unfold subtree (F)" : "Fold subtree (F)"}
+          title={node.collapsed ? t("nodeCard.unfoldSubtree") : t("nodeCard.foldSubtree")}
           aria-label={
             node.collapsed
-              ? `Expand ${node.childrenIds.length} hidden child nodes`
-              : "Collapse subtree"
+              ? t("nodeCard.expandHiddenChildren", { count: node.childrenIds.length })
+              : t("nodeCard.collapseSubtree")
           }
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => {
@@ -1093,8 +1096,8 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
           <button
             type="button"
             className={`mf-quick-add-btn ${layout.side === "left" ? "side-left" : "side-right"}`}
-            title="Add child node (Tab)"
-            aria-label="Add child node"
+            title={t("nodeCard.addChildTitle")}
+            aria-label={t("nodeCard.addChildAria")}
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation();
@@ -1108,8 +1111,8 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
             <button
               type="button"
               className="mf-quick-add-btn mf-quick-add-sibling-btn"
-              title="Add sibling node (Enter)"
-              aria-label="Add sibling node"
+              title={t("nodeCard.addSiblingTitle")}
+              aria-label={t("nodeCard.addSiblingAria")}
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation();
@@ -1122,7 +1125,7 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
 
           <span
             className="mf-node-resize-handle mf-node-resize-n"
-            title="Drag to resize node height (double-click to reset)"
+            title={t("nodeCard.resizeHeightTitle")}
             onPointerDown={(e) => startNodeResize(e, "n")}
             onDoubleClick={(e) => {
               e.stopPropagation();
@@ -1131,7 +1134,7 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
           />
           <span
             className="mf-node-resize-handle mf-node-resize-s"
-            title="Drag to resize node height (double-click to reset)"
+            title={t("nodeCard.resizeHeightTitle")}
             onPointerDown={(e) => startNodeResize(e, "s")}
             onDoubleClick={(e) => {
               e.stopPropagation();
@@ -1140,7 +1143,7 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
           />
           <span
             className="mf-node-resize-handle mf-node-resize-e"
-            title="Drag to resize node width (double-click to reset)"
+            title={t("nodeCard.resizeWidthTitle")}
             onPointerDown={(e) => startNodeResize(e, "e")}
             onDoubleClick={(e) => {
               e.stopPropagation();
@@ -1149,7 +1152,7 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
           />
           <span
             className="mf-node-resize-handle mf-node-resize-w"
-            title="Drag to resize node width (double-click to reset)"
+            title={t("nodeCard.resizeWidthTitle")}
             onPointerDown={(e) => startNodeResize(e, "w")}
             onDoubleClick={(e) => {
               e.stopPropagation();
@@ -1158,7 +1161,7 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
           />
           <span
             className="mf-node-resize-handle mf-node-resize-nw"
-            title="Drag to resize node width & height (double-click to reset)"
+            title={t("nodeCard.resizeBothTitle")}
             onPointerDown={(e) => startNodeResize(e, "nw")}
             onDoubleClick={(e) => {
               e.stopPropagation();
@@ -1167,7 +1170,7 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
           />
           <span
             className="mf-node-resize-handle mf-node-resize-ne"
-            title="Drag to resize node width & height (double-click to reset)"
+            title={t("nodeCard.resizeBothTitle")}
             onPointerDown={(e) => startNodeResize(e, "ne")}
             onDoubleClick={(e) => {
               e.stopPropagation();
@@ -1176,7 +1179,7 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
           />
           <span
             className="mf-node-resize-handle mf-node-resize-sw"
-            title="Drag to resize node width & height (double-click to reset)"
+            title={t("nodeCard.resizeBothTitle")}
             onPointerDown={(e) => startNodeResize(e, "sw")}
             onDoubleClick={(e) => {
               e.stopPropagation();
@@ -1185,7 +1188,7 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
           />
           <span
             className="mf-node-resize-handle mf-node-resize-se"
-            title="Drag to resize node width & height (double-click to reset)"
+            title={t("nodeCard.resizeBothTitle")}
             onPointerDown={(e) => startNodeResize(e, "se")}
             onDoubleClick={(e) => {
               e.stopPropagation();

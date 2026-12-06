@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, FileUp, ImagePlus, Trash2, X } from "lucide-react";
+import { useI18n } from "../i18n/I18nContext";
 import type { MindMapNode } from "../types/mindmap";
 import { renderRichNodeContent } from "../utils/llmMathNormalizer";
 
@@ -26,6 +27,7 @@ export function NodeSideDrawer({
   onRemoveAttachment,
   onOpenImagePicker,
 }: NodeSideDrawerProps) {
+  const { t } = useI18n();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const notesRef = useRef<HTMLTextAreaElement>(null);
   const notesSectionRef = useRef<HTMLDivElement>(null);
@@ -54,10 +56,10 @@ export function NodeSideDrawer({
   };
 
   return (
-    <aside className="mf-side-drawer" aria-label="Node Notes and Attachments">
+    <aside className="mf-side-drawer" aria-label={t("drawer.aria")}>
       <div className="mf-drawer-header">
-        <span>Node Inspector &amp; Attachments (A)</span>
-        <button type="button" className="mf-btn" aria-label="Close drawer" onClick={onClose}>
+        <span>{t("drawer.title")}</span>
+        <button type="button" className="mf-btn" aria-label={t("drawer.closeAria")} onClick={onClose}>
           <X size={18} aria-hidden="true" />
         </button>
       </div>
@@ -65,7 +67,7 @@ export function NodeSideDrawer({
       <div className="mf-drawer-body">
         <div>
           <label htmlFor="drawer-node-md" style={{ fontWeight: 600, fontSize: "0.84rem" }}>
-            Node Markdown / Formulas / Code
+            {t("drawer.nodeContentLabel")}
           </label>
           <textarea
             id="drawer-node-md"
@@ -78,7 +80,7 @@ export function NodeSideDrawer({
 
         <div>
           <div style={{ fontWeight: 600, fontSize: "0.84rem", marginBottom: 4 }}>
-            Rendered Output
+            {t("drawer.renderedOutput")}
           </div>
           <div
             className="mf-node-content"
@@ -103,7 +105,7 @@ export function NodeSideDrawer({
             onClick={handleToggleNotes}
           >
             <span className="mf-drawer-notes-toggle-text">
-              Extended Side Notes (Markdown &amp; LaTeX)
+              {t("drawer.extendedNotes")}
             </span>
             {isNotesOpen ? (
               <ChevronUp size={15} className="mf-drawer-notes-chevron" aria-hidden="true" />
@@ -115,10 +117,10 @@ export function NodeSideDrawer({
             <textarea
               ref={notesRef}
               id="drawer-node-notes"
-              aria-label="Extended Side Notes (Markdown & LaTeX)"
+              aria-label={t("drawer.extendedNotes")}
               className="mf-drawer-textarea"
               style={{ marginTop: 6, minHeight: 96 }}
-              placeholder="Write detailed study notes, derivations, or links here..."
+              placeholder={t("drawer.extendedNotesPlaceholder")}
               value={node.notes || ""}
               onChange={(e) => onUpdateNotes(node.id, e.target.value)}
             />
@@ -128,10 +130,10 @@ export function NodeSideDrawer({
         <div>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <span style={{ fontWeight: 600, fontSize: "0.84rem" }}>
-              Photos ({node.images?.length || 0})
+              {t("drawer.photosCount", { count: node.images?.length || 0 })}
             </span>
             <button type="button" className="mf-chip-btn" onClick={onOpenImagePicker}>
-              <ImagePlus size={15} aria-hidden="true" /> Add Photo (I)
+              <ImagePlus size={15} aria-hidden="true" /> {t("drawer.addPhoto")}
             </button>
           </div>
           {node.images && node.images.length > 0 && (
@@ -160,7 +162,7 @@ export function NodeSideDrawer({
                   <button
                     type="button"
                     className="mf-btn"
-                    aria-label={`Remove image ${img.name}`}
+                    aria-label={t("drawer.removeImageAria", { name: img.name })}
                     onClick={() => onRemoveImage(node.id, img.id)}
                   >
                     <Trash2 size={16} aria-hidden="true" />
@@ -174,14 +176,14 @@ export function NodeSideDrawer({
         <div ref={attachmentsSectionRef}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <span style={{ fontWeight: 600, fontSize: "0.84rem" }}>
-              File Attachments ({node.attachments?.length || 0})
+              {t("drawer.attachmentsCount", { count: node.attachments?.length || 0 })}
             </span>
             <button
               type="button"
               className="mf-chip-btn"
               onClick={() => fileInputRef.current?.click()}
             >
-              <FileUp size={15} aria-hidden="true" /> Attach File
+              <FileUp size={15} aria-hidden="true" /> {t("drawer.attachFile")}
             </button>
             <input
               ref={fileInputRef}
@@ -218,7 +220,7 @@ export function NodeSideDrawer({
                   <button
                     type="button"
                     className="mf-btn"
-                    aria-label={`Remove attachment ${att.name}`}
+                    aria-label={t("drawer.removeAttachmentAria", { name: att.name })}
                     onClick={() => onRemoveAttachment(node.id, att.id)}
                   >
                     <Trash2 size={16} aria-hidden="true" />

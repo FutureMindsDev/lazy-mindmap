@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Check, ChevronDown, Eye, Loader2, RefreshCw } from "lucide-react";
 import type { LlmModelInfo } from "../../types/mindmap";
+import { useI18n } from "../../i18n/I18nContext";
 import { formatContextWindow } from "./formatters";
 
 interface AiModelComboboxProps {
@@ -28,6 +29,7 @@ export function AiModelCombobox({
   onRefresh,
   disabled = false,
 }: AiModelComboboxProps) {
+  const { t } = useI18n();
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [highlightedIdx, setHighlightedIdx] = useState<number>(0);
@@ -158,7 +160,7 @@ export function AiModelCombobox({
           <button
             type="button"
             className="mf-llm-combobox-toggle"
-            aria-label={dropdownOpen ? "Hide model list" : "Show model list"}
+            aria-label={dropdownOpen ? t("ai.models.hideList") : t("ai.models.showList")}
             aria-expanded={dropdownOpen}
             disabled={disabled}
             onClick={() => setDropdownOpen((v) => !v)}
@@ -170,8 +172,8 @@ export function AiModelCombobox({
         <button
           type="button"
           className="mf-btn"
-          title="Refresh live models from provider"
-          aria-label="Refresh live models from provider"
+          title={t("ai.models.refreshTitle")}
+          aria-label={t("ai.models.refreshTitle")}
           disabled={disabled || loading}
           onClick={onRefresh}
         >
@@ -187,12 +189,12 @@ export function AiModelCombobox({
         <div
           id={listboxId}
           role="listbox"
-          aria-label="Available models"
+          aria-label={t("ai.models.availableAria")}
           className="mf-llm-combobox-listbox"
         >
           {filteredModels.length === 0 && !showCustomOption ? (
             <div className="mf-llm-combobox-empty">
-              {loading ? "Fetching models from provider…" : "No matching models found."}
+              {loading ? t("ai.models.fetching") : t("ai.models.empty")}
             </div>
           ) : (
             <>
@@ -229,9 +231,9 @@ export function AiModelCombobox({
                       {m.supportsVision && (
                         <span
                           className="mf-llm-combobox-badge"
-                          title="Supports image / vision input"
+                          title={t("ai.models.visionTitle")}
                         >
-                          <Eye size={10} aria-hidden="true" /> Vision
+                          <Eye size={10} aria-hidden="true" /> {t("ai.models.vision")}
                         </span>
                       )}
                       {isSelected && <Check size={13} aria-hidden="true" />}
@@ -257,7 +259,7 @@ export function AiModelCombobox({
                 >
                   <div className="mf-llm-combobox-main">
                     <span className="mf-llm-combobox-label">
-                      Use custom ID &ldquo;{trimmedValue}&rdquo;
+                      {t("ai.models.useCustom", { id: trimmedValue })}
                     </span>
                   </div>
                 </button>
@@ -274,18 +276,18 @@ export function AiModelCombobox({
         role="status"
       >
         {loading
-          ? "Fetching live models from provider…"
+          ? t("ai.models.fetchingLive")
           : source === "live"
-          ? `${models.length} live model${models.length === 1 ? "" : "s"} loaded`
+          ? t("ai.models.liveLoaded", { count: models.length })
           : source === "cache"
-          ? `Using ${models.length} cached model${models.length === 1 ? "" : "s"}${
+          ? `${t("ai.models.usingCached", { count: models.length })}${
               error ? ` · ${error}` : ""
             }`
           : source === "fallback"
-          ? `Using default model (${models[0]?.id || placeholder})${
+          ? `${t("ai.models.usingDefault", { model: models[0]?.id || placeholder })}${
               error ? ` · ${error}` : ""
             }`
-          : "Type a model ID or click Refresh to fetch live models"}
+          : t("ai.models.idleHint")}
       </div>
     </div>
   );

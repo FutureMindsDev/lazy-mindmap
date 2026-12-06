@@ -1,5 +1,6 @@
 import { Heart, ShieldCheck } from "lucide-react";
 import kbzpayQrUrl from "../assets/kbzpay_qr.jpg";
+import { useI18n } from "../i18n/I18nContext";
 import { LazyBearLockup } from "./LazyBearLockup";
 import { NativeDialog } from "./NativeDialog";
 
@@ -11,8 +12,10 @@ interface DonateModalProps {
 }
 
 export function DonateModal({ open, onClose }: DonateModalProps) {
+  const { t } = useI18n();
+
   return (
-    <NativeDialog open={open} onClose={onClose} title="Support LazyMindmap" maxWidth="420px">
+    <NativeDialog open={open} onClose={onClose} title={t("donate.title")} maxWidth="420px">
       <div className="mf-donate-wrap">
         <div className="mf-donate-brand-header">
           <LazyBearLockup size="md" />
@@ -20,7 +23,7 @@ export function DonateModal({ open, onClose }: DonateModalProps) {
         <div className="mf-kbz-qr-card">
           <img
             src={kbzpayQrUrl}
-            alt="KBZPay QR code for Arkar Chan Myae"
+            alt={t("donate.qrAlt")}
             className="mf-kbz-qr-img"
           />
           <div className="mf-kbz-payee">
@@ -28,22 +31,17 @@ export function DonateModal({ open, onClose }: DonateModalProps) {
             <span>{KBZPAY_PAYEE_NAME}</span>
           </div>
           <p className="mf-kbz-warning">
-            Verify the recipient name matches <strong>{KBZPAY_PAYEE_NAME}</strong> in KBZPay before
-            sending.
+            {t("donate.verifyPrefix")} <strong>{KBZPAY_PAYEE_NAME}</strong>{" "}
+            {t("donate.verifySuffix")}
           </p>
         </div>
 
         <div className="mf-donate-note">
           <p>
             <Heart size={14} aria-hidden="true" className="mf-donate-heart" />{" "}
-            <strong>LazyMindmap is 100% free.</strong> Mind mapping, exports, and BYOK AI (using
-            your own API key) are available to everyone without any paid plan.
+            <strong>{t("donate.freeTitle")}</strong> {t("donate.freeDesc")}
           </p>
-          <p>
-            Contributions via KBZPay are purely voluntary and non-refundable tips to help cover
-            hosting and coffee. Donations do not unlock extra features, AI quotas, or storage
-            limits.
-          </p>
+          <p>{t("donate.tipDesc")}</p>
         </div>
       </div>
     </NativeDialog>

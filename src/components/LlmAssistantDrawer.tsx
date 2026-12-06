@@ -56,6 +56,7 @@ import {
   saveLlmConversations,
 } from "../utils/llmMindMapAgent";
 import { makeId } from "../utils/treeOps";
+import { useI18n } from "../i18n/I18nContext";
 import { AiChatView } from "./ai/AiChatView";
 import { AiHistoryView } from "./ai/AiHistoryView";
 import { AiSettingsPanel } from "./ai/AiSettingsPanel";
@@ -121,6 +122,7 @@ export function LlmAssistantDrawer({
   onRequestQuotaIncrease,
   onAnnounce,
 }: LlmAssistantDrawerProps) {
+  const { t, translateError } = useI18n();
   const [config, setConfig] = useState<LlmConfig>(() => loadLlmConfig());
   const [draftConfig, setDraftConfig] = useState<LlmConfig>(() => loadLlmConfig());
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
@@ -217,7 +219,7 @@ export function LlmAssistantDrawer({
       return {
         activeModelName:
           config.model.trim() || LLM_PROVIDER_META[config.provider].defaultModel,
-        activeModeBadge: `BYOK RAM · ${LLM_PROVIDER_META[config.provider].label}`,
+        activeModeBadge: `${t("ai.chat.modeSessionBadge")} · ${LLM_PROVIDER_META[config.provider].label}`,
       };
     }
     if (effectiveRunMode === "byok_vault") {
@@ -225,7 +227,7 @@ export function LlmAssistantDrawer({
       const meta = LLM_PROVIDER_META[p] || LLM_PROVIDER_META.openai;
       return {
         activeModelName: account.byok?.model || config.model.trim() || meta.defaultModel,
-        activeModeBadge: `BYOK Vault · ${meta.label}`,
+        activeModeBadge: `${t("ai.chat.modeVaultBadge")} · ${meta.label}`,
       };
     }
     if (effectiveRunMode === "managed") {
@@ -233,7 +235,7 @@ export function LlmAssistantDrawer({
       const label = LLM_PROVIDER_META[mp]?.label || mp;
       return {
         activeModelName: account.aiLimits.managedModel,
-        activeModeBadge: `Admin · ${label} · Unlimited`,
+        activeModeBadge: `${t("ai.chat.modeAdminBadge")} · ${label}`,
       };
     }
     const tp = account.aiLimits.trialProvider || "gemini";
@@ -241,12 +243,18 @@ export function LlmAssistantDrawer({
     return {
       activeModelName: account.aiLimits.trialModel,
       activeModeBadge: !account.authenticated
-        ? `Trial (${account.aiLimits.maxTrialCount} Free)`
+        ? t("ai.chat.modeTrialBadge", {
+            remaining: account.aiLimits.maxTrialCount,
+            limit: account.aiLimits.maxTrialCount,
+          })
         : account.isAdmin
-        ? `Admin · ${tLabel} · Unlimited`
-        : `Trial · ${tLabel} (${account.trial?.remaining ?? 0}/${account.aiLimits.maxTrialCount})`,
+        ? `${t("ai.chat.modeAdminBadge")} · ${tLabel}`
+        : `${tLabel} · ${t("ai.chat.modeTrialBadge", {
+            remaining: account.trial?.remaining ?? 0,
+            limit: account.aiLimits.maxTrialCount,
+          })}`,
     };
-  }, [effectiveRunMode, config.provider, config.model, account]);
+  }, [effectiveRunMode, config.provider, config.model, account, t]);
 
   const triggerFetchModels = useCallback(async () => {
     modelsAbortRef.current?.abort();
@@ -417,7 +425,7 @@ export function LlmAssistantDrawer({
     const wide = clampDrawerWidth(WIDE_DRAWER_WIDTH);
     const next = Math.abs(drawerWidth - DEFAULT_DRAWER_WIDTH) < 40 ? wide : DEFAULT_DRAWER_WIDTH;
     setDrawerWidth(next);
-    onAnnounce(`AI panel width set to ${next}px`);
+    onAnnounce(t("ai.settings.panelWidthToast", { width: next }));
   };
 
   const handleResizeKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
@@ -598,9 +606,14 @@ export function LlmAssistantDrawer({
         processed.push(await readFileForChat(file));
       }
       updateStagedFilesDraft((prev) => [...prev, ...processed]);
-      onAnnounce(`Staged ${processed.length} file(s) for AI prompt`);
+      onAnnounce(t("ai.chat.stagedFiles", { count: processed.length }));
     } catch (err) {
-      onAnnounce(err instanceof Error ? err.message : "Failed to attach file");
+      onAnnounce(
+        translateError(
+          (err as { code?: string })?.code,
+          err instanceof Error ? err.message : t("ai.chat.attachFailed")
+        )
+      );
     } finally {
       setUploadingFiles(false);
     }
@@ -621,7 +634,7 @@ export function LlmAssistantDrawer({
     setDraftConfig((prev) => ({ ...prev, mode: resolvedMode }));
     saveLlmConfig(nextCfg);
     onAnnounce(
-      nextMode === "byok" ? "Switched AI Assistant to BYOK (Free)" : "Switched AI Assistant to Managed AI"
+      nextMode === "byok" ? t("ai.settings.switchedByok") : t("ai.settings.switchedManaged")
     );
   };
 
@@ -631,10 +644,15 @@ export function LlmAssistantDrawer({
     try {
       await deleteByokVaultKey();
       await onRefreshAccount();
-      setSettingsFeedback("Deleted BYOK API key from Encrypted Cloud Vault.");
-      onAnnounce("Deleted vaulted BYOK key");
+      setSettingsFeedback(t("ai.settings.deletedVaultNotice"));
+      onAnnounce(t("ai.settings.deletedVaultToast"));
     } catch (err) {
-      setSettingsFeedback(err instanceof Error ? err.message : "Failed to delete vaulted key.");
+      setSettingsFeedback(
+        translateError(
+          (err as { code?: string })?.code,
+          err instanceof Error ? err.message : t("ai.settings.deleteVaultFailed")
+        )
+      );
     } finally {
       setSavingSettings(false);
     }
@@ -657,14 +675,12 @@ export function LlmAssistantDrawer({
 
     if (storageMode === "vault") {
       if (!account.authenticated) {
-        setSettingsFeedback(
-          "Sign in to store your key in the AES-256-GCM Encrypted Cloud Vault, or pick Session-Only (RAM)."
-        );
+        setSettingsFeedback(t("ai.settings.signInForVault"));
         onOpenAuth();
         return;
       }
       if (!trimmedKey && !account.byok?.configured) {
-        setSettingsFeedback("Please enter an API key to encrypt and store in your Cloud Vault.");
+        setSettingsFeedback(t("ai.settings.enterVaultKey"));
         return;
       }
       setSavingSettings(true);
@@ -690,10 +706,15 @@ export function LlmAssistantDrawer({
         setDraftConfig(cleaned);
         saveLlmConfig(cleaned);
         setSettingsOpen(false);
-        onAnnounce("BYOK key encrypted and saved in Cloud Vault");
+        onAnnounce(t("ai.settings.savedVaultToast"));
         requestAnimationFrame(() => textareaRef.current?.focus());
       } catch (err) {
-        setSettingsFeedback(err instanceof Error ? err.message : "Failed to save vaulted key.");
+        setSettingsFeedback(
+          translateError(
+            (err as { code?: string })?.code,
+            err instanceof Error ? err.message : t("ai.settings.saveVaultFailed")
+          )
+        );
       } finally {
         setSavingSettings(false);
       }
@@ -702,7 +723,7 @@ export function LlmAssistantDrawer({
 
     // Session-Only (RAM): kept strictly in React state, never written to localStorage
     if (!trimmedKey) {
-      setSettingsFeedback("Please enter an API key for this session.");
+      setSettingsFeedback(t("ai.settings.enterSessionKey"));
       return;
     }
     const sessionCfg: LlmConfig = {
@@ -719,7 +740,11 @@ export function LlmAssistantDrawer({
     setDraftConfig(sessionCfg);
     saveLlmConfig(sessionCfg); // Automatically strips apiKey before localStorage persistence
     setSettingsOpen(false);
-    onAnnounce(`${LLM_PROVIDER_META[sessionCfg.provider].label} session key ready (RAM only)`);
+    onAnnounce(
+      t("ai.settings.sessionReadyToast", {
+        provider: LLM_PROVIDER_META[sessionCfg.provider].label,
+      })
+    );
     requestAnimationFrame(() => textareaRef.current?.focus());
   };
 
@@ -755,7 +780,7 @@ export function LlmAssistantDrawer({
     setHistoryViewOpen(false);
     setSettingsOpen(false);
     resetComposerDraft();
-    onAnnounce("Started a new AI conversation");
+    onAnnounce(t("ai.history.startedToast"));
     requestAnimationFrame(() => textareaRef.current?.focus());
   };
 
@@ -772,14 +797,14 @@ export function LlmAssistantDrawer({
       }
       return remaining;
     });
-    onAnnounce("Deleted conversation");
+    onAnnounce(t("ai.history.deletedToast"));
   };
 
   const handleClearAllConversations = () => {
     const fresh = createNewConversation();
     setConversations([fresh]);
     setActiveConversationId(fresh.id);
-    onAnnounce("Cleared all AI conversations");
+    onAnnounce(t("ai.history.clearedToast"));
   };
 
   const executeLlmTurn = async (
@@ -833,11 +858,12 @@ export function LlmAssistantDrawer({
         void onRefreshAccount();
       }
     } catch (err) {
-      const errorMsg =
-        err instanceof Error ? err.message : "LLM API request failed with an unknown error.";
+      const rawMsg =
+        err instanceof Error ? err.message : t("common.unknownError");
       const status = err instanceof LlmApiError && err.status ? ` (HTTP ${err.status})` : "";
       const rawError = err instanceof LlmApiError ? err.rawError : undefined;
       const errCode = err instanceof LlmApiError ? err.code : undefined;
+      const localizedErr = translateError(errCode, rawMsg);
       const msgId = makeId("msg");
 
       if (errCode) {
@@ -849,7 +875,7 @@ export function LlmAssistantDrawer({
         {
           id: msgId,
           role: "error",
-          content: `API Error${status}: ${errorMsg}`,
+          content: `${t("ai.chat.roleError")}${status}: ${localizedErr}`,
           createdAt: new Date().toISOString(),
           rawError,
         },
@@ -883,7 +909,7 @@ export function LlmAssistantDrawer({
       setHistoryViewOpen(false);
       pushPreflightError(
         convId,
-        "Your Session BYOK key is empty (RAM-only keys reset on reload). Add your API key in Settings or switch to Managed AI.",
+        t("ai.settings.preflightSessionMissing"),
         "BYOK_MISSING"
       );
       requestAnimationFrame(() => apiKeyInputRef.current?.focus());
@@ -893,7 +919,7 @@ export function LlmAssistantDrawer({
       if (!account.authenticated) {
         pushPreflightError(
           convId,
-          "Sign in to use your Encrypted Cloud Vault BYOK key, or switch to Session-Only (RAM).",
+          t("ai.settings.preflightVaultAuth"),
           "AUTH_REQUIRED"
         );
         return false;
@@ -903,7 +929,7 @@ export function LlmAssistantDrawer({
         setHistoryViewOpen(false);
         pushPreflightError(
           convId,
-          "No API key is saved in your Encrypted Cloud Vault yet. Save your key in Settings and click Retry.",
+          t("ai.settings.preflightVaultMissing"),
           "BYOK_NOT_CONFIGURED"
         );
         return false;
@@ -913,7 +939,7 @@ export function LlmAssistantDrawer({
       if (!account.authenticated) {
         pushPreflightError(
           convId,
-          `Sign in (Email or Google) to use your ${account.aiLimits.maxTrialCount} free AI trials — or switch to BYOK for free.`,
+          t("ai.settings.preflightTrialAuth", { count: account.aiLimits.maxTrialCount }),
           "AUTH_REQUIRED"
         );
         return false;
@@ -921,7 +947,7 @@ export function LlmAssistantDrawer({
       if (!account.isAdmin && account.firebaseConfigured && !account.user?.emailVerified) {
         pushPreflightError(
           convId,
-          "Please verify your email address in Account Settings before using your 3 free AI trials.",
+          t("ai.settings.preflightVerifyEmail"),
           "EMAIL_NOT_VERIFIED"
         );
         return false;
@@ -929,7 +955,7 @@ export function LlmAssistantDrawer({
       if (!account.isAdmin && (account.trial?.remaining ?? 0) <= 0) {
         pushPreflightError(
           convId,
-          `You have used all ${account.aiLimits.maxTrialCount} free AI trials. Switch to free BYOK to continue using AI with your own API key.`,
+          t("ai.settings.preflightTrialExhausted", { count: account.aiLimits.maxTrialCount }),
           "TRIAL_EXHAUSTED"
         );
         return false;
@@ -948,7 +974,11 @@ export function LlmAssistantDrawer({
     const userMessage: LlmChatMessage = {
       id: makeId("msg"),
       role: "user",
-      content: trimmed || `Analyze attached file(s): ${currentFiles.map((f) => f.name).join(", ")}`,
+      content:
+        trimmed ||
+        t("ai.chat.analyzeAttachedFiles", {
+          files: currentFiles.map((f) => f.name).join(", "),
+        }),
       createdAt: new Date().toISOString(),
       files: currentFiles,
     };
@@ -1015,11 +1045,11 @@ export function LlmAssistantDrawer({
         type="button"
         className={`mf-llm-fab ${open ? "is-open" : ""}`}
         aria-label={
-          open ? "Close AI Mind Map Assistant" : "Open AI Mind Map Assistant (Ctrl+Shift+V)"
+          open ? t("ai.fabCloseAria") : t("ai.fabOpenAria")
         }
         aria-expanded={open}
         aria-controls={drawerId}
-        title="AI Mind Map Assistant (Ctrl+Shift+V)"
+        title={t("ai.fabTitle")}
         onClick={onToggleOpen}
       >
         {open ? <X size={22} aria-hidden="true" /> : <Sparkles size={22} aria-hidden="true" />}
@@ -1036,7 +1066,7 @@ export function LlmAssistantDrawer({
           isResizing ? "is-resizing" : ""
         }`}
         style={{ "--llm-drawer-width": `${drawerWidth}px` } as React.CSSProperties}
-        aria-label="AI Mind Map Assistant Chat"
+        aria-label={t("ai.drawerAria")}
         aria-hidden={!open}
         {...(!open ? ({ inert: "" } as Record<string, string>) : {})}
         onDragOver={(e) => {
@@ -1053,11 +1083,11 @@ export function LlmAssistantDrawer({
           type="button"
           role="separator"
           aria-orientation="vertical"
-          aria-label="Slide to resize AI Assistant panel"
+          aria-label={t("ai.resizeAria")}
           aria-valuemin={MIN_DRAWER_WIDTH}
           aria-valuemax={getMaxDrawerWidth()}
           aria-valuenow={Math.round(drawerWidth)}
-          title="Drag to resize AI panel · Double-click to toggle wide view"
+          title={t("ai.resizeTitle")}
           className={`mf-llm-resize-handle ${isResizing ? "is-resizing" : ""}`}
           onPointerDown={handleResizePointerDown}
           onDoubleClick={handleResizeDoubleClick}
@@ -1072,15 +1102,15 @@ export function LlmAssistantDrawer({
           <header className="mf-llm-drawer-header">
             <div className="mf-llm-drawer-title">
               <Sparkles size={17} aria-hidden="true" />
-              <span>AI Assistant</span>
+              <span>{t("ai.title")}</span>
             </div>
 
             <div className="mf-llm-header-actions">
               <button
                 type="button"
                 className="mf-btn"
-                title="Start New Conversation"
-                aria-label="Start New Conversation"
+                title={t("ai.newConversation")}
+                aria-label={t("ai.newConversation")}
                 onClick={handleNewConversation}
               >
                 <MessageSquarePlus size={16} aria-hidden="true" />
@@ -1089,8 +1119,8 @@ export function LlmAssistantDrawer({
                 type="button"
                 className={`mf-btn ${historyViewOpen ? "is-active" : ""}`}
                 aria-pressed={historyViewOpen}
-                title="Conversations History"
-                aria-label="Conversations History"
+                title={t("ai.historyTitle")}
+                aria-label={t("ai.historyTitle")}
                 onClick={() => {
                   setHistoryViewOpen((v) => !v);
                   setSettingsOpen(false);
@@ -1103,8 +1133,8 @@ export function LlmAssistantDrawer({
                 type="button"
                 className={`mf-btn ${settingsOpen ? "is-active" : ""}`}
                 aria-pressed={settingsOpen}
-                title="AI Settings &amp; Models"
-                aria-label="AI Settings &amp; Models"
+                title={t("ai.settingsTitle")}
+                aria-label={t("ai.settingsTitle")}
                 onClick={() => {
                   setSettingsOpen((v) => !v);
                   setHistoryViewOpen(false);
@@ -1115,8 +1145,8 @@ export function LlmAssistantDrawer({
               <button
                 type="button"
                 className="mf-btn"
-                title="Close AI Assistant (Esc)"
-                aria-label="Close AI Assistant"
+                title={t("ai.closeAssistantTitle")}
+                aria-label={t("ai.closeAssistant")}
                 onClick={onClose}
               >
                 <X size={16} aria-hidden="true" />

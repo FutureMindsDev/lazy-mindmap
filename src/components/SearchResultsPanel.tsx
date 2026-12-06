@@ -1,5 +1,6 @@
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import lazyBear404Url from "../assets/lazy-bear-404.webp";
+import { useI18n } from "../i18n/I18nContext";
 import {
   formatSearchIndexBadge,
   paginateSearchResults,
@@ -44,18 +45,19 @@ export function SearchResultsPanel({
   onSelectMatch,
   onClose,
 }: SearchResultsPanelProps) {
+  const { t } = useI18n();
   const pageSlice = paginateSearchResults(matches, page, SEARCH_PAGE_SIZE);
   const trimmedQuery = query.trim();
 
   return (
     <aside
       className="mf-search-panel"
-      aria-label="Search results"
+      aria-label={t("search.panelAria")}
       onPointerDown={(e) => e.stopPropagation()}
     >
       <div className="mf-search-panel-header">
         <div className="mf-search-panel-title-wrap">
-          <h2 className="mf-search-panel-title">Search Results</h2>
+          <h2 className="mf-search-panel-title">{t("search.resultsTitle")}</h2>
           <span className="mf-search-panel-count" aria-live="polite">
             {formatSearchIndexBadge(activeIndex, matches.length)}
           </span>
@@ -63,8 +65,8 @@ export function SearchResultsPanel({
         <button
           type="button"
           className="mf-btn mf-search-panel-close"
-          aria-label="Close search results panel"
-          title="Close search (Esc)"
+          aria-label={t("search.closePanelAria")}
+          title={t("search.closeTitle")}
           onClick={onClose}
         >
           <X size={14} aria-hidden="true" />
@@ -75,7 +77,7 @@ export function SearchResultsPanel({
         <div className="mf-search-panel-empty">
           <img
             src={lazyBear404Url}
-            alt="Lazy Bear looking curiously at a detached mind-map node"
+            alt={t("canvas.notFoundAlt")}
             width={128}
             height={128}
             loading="lazy"
@@ -83,7 +85,7 @@ export function SearchResultsPanel({
             className="mf-bear-illustration is-compact"
           />
           <p className="mf-search-panel-empty-text">
-            No matching nodes for “{trimmedQuery}”.
+            {t("search.emptyText", { query: trimmedQuery })}
           </p>
         </div>
       ) : (
@@ -113,21 +115,21 @@ export function SearchResultsPanel({
                   {(item.isHiddenByCollapse || (item.matchedInNotes && !item.matchedInText)) && (
                     <div className="mf-search-result-badges">
                       {item.isHiddenByCollapse && (
-                        <span className="mf-search-result-badge">Hidden branch</span>
+                        <span className="mf-search-result-badge">{t("search.hiddenBranch")}</span>
                       )}
                       {item.matchedInNotes && !item.matchedInText && (
-                        <span className="mf-search-result-badge">In notes</span>
+                        <span className="mf-search-result-badge">{t("search.inNotes")}</span>
                       )}
                     </div>
                   )}
 
                   <div className="mf-search-result-text">
-                    <HighlightedText text={item.node.text || "Untitled"} query={trimmedQuery} />
+                    <HighlightedText text={item.node.text || t("common.untitled")} query={trimmedQuery} />
                   </div>
 
                   {item.matchedInNotes && item.node.notes && (
                     <div className="mf-search-result-notes">
-                      <span className="mf-search-result-notes-label">Notes</span>
+                      <span className="mf-search-result-notes-label">{t("search.notesLabel")}</span>
                       <div className="mf-search-result-notes-body">
                         <HighlightedText text={item.node.notes} query={trimmedQuery} />
                       </div>
@@ -146,10 +148,10 @@ export function SearchResultsPanel({
               onClick={() => onPageChange(pageSlice.page - 1)}
             >
               <ChevronLeft size={14} aria-hidden="true" />
-              <span>Prev</span>
+              <span>{t("common.prev")}</span>
             </button>
             <span className="mf-search-page-info">
-              Page {pageSlice.page} / {pageSlice.totalPages}
+              {t("search.pageInfo", { page: pageSlice.page, total: pageSlice.totalPages })}
             </span>
             <button
               type="button"
@@ -157,7 +159,7 @@ export function SearchResultsPanel({
               disabled={!pageSlice.hasNextPage}
               onClick={() => onPageChange(pageSlice.page + 1)}
             >
-              <span>Next</span>
+              <span>{t("common.next")}</span>
               <ChevronRight size={14} aria-hidden="true" />
             </button>
           </div>

@@ -1,5 +1,6 @@
 import { MessageSquare, MessageSquarePlus, Trash2 } from "lucide-react";
 import type { LlmConversation } from "../../types/mindmap";
+import { useI18n } from "../../i18n/I18nContext";
 import { formatDateTime } from "./formatters";
 
 interface AiHistoryViewProps {
@@ -23,18 +24,19 @@ export function AiHistoryView({
   onDeleteConversation,
   onClearAllConversations,
 }: AiHistoryViewProps) {
+  const { t } = useI18n();
   return (
-    <div className="mf-llm-history-view" role="region" aria-label="Conversations history">
+    <div className="mf-llm-history-view" role="region" aria-label={t("ai.history.aria")}>
       <div className="mf-llm-history-toolbar">
         <span className="mf-llm-history-title">
-          Conversations ({conversations.length})
+          {t("ai.history.title", { count: conversations.length })}
         </span>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
           <button type="button" className="mf-chip-btn" onClick={onNewConversation}>
-            <MessageSquarePlus size={12} aria-hidden="true" /> New Chat
+            <MessageSquarePlus size={12} aria-hidden="true" /> {t("ai.history.newChat")}
           </button>
           <button type="button" className="mf-chip-btn" onClick={onBackToChat}>
-            <MessageSquare size={12} aria-hidden="true" /> Current Chat
+            <MessageSquare size={12} aria-hidden="true" /> {t("ai.history.currentChat")}
           </button>
           {(conversations.length > 1 || hasMessagesInActive) && (
             <button
@@ -42,7 +44,7 @@ export function AiHistoryView({
               className="mf-chip-btn mf-ctx-danger-btn"
               onClick={onClearAllConversations}
             >
-              <Trash2 size={12} aria-hidden="true" /> Clear All
+              <Trash2 size={12} aria-hidden="true" /> {t("ai.history.clearAll")}
             </button>
           )}
         </div>
@@ -54,7 +56,7 @@ export function AiHistoryView({
           const lastMsg = conv.messages[conv.messages.length - 1];
           const previewText = lastMsg
             ? lastMsg.content.replace(/\s+/g, " ").trim()
-            : "No messages yet";
+            : t("ai.history.noMessages");
           const nodeTouchCount = conv.messages.reduce(
             (sum, m) => sum + (m.affectedNodes?.length || 0),
             0
@@ -71,13 +73,13 @@ export function AiHistoryView({
               >
                 <div className="mf-llm-conv-top">
                   <span className="mf-llm-conv-title">{conv.title}</span>
-                  {isActive && <span className="mf-llm-conv-active-pill">Active</span>}
+                  {isActive && <span className="mf-llm-conv-active-pill">{t("ai.history.active")}</span>}
                 </div>
                 <div className="mf-llm-conv-preview">{previewText}</div>
                 <div className="mf-llm-conv-meta">
                   <span>
-                    {conv.messages.length} msg{conv.messages.length === 1 ? "" : "s"}
-                    {nodeTouchCount > 0 ? ` · ${nodeTouchCount} node update(s)` : ""}
+                    {t("ai.history.msgCount", { count: conv.messages.length })}
+                    {nodeTouchCount > 0 ? ` · ${t("ai.history.nodeUpdate", { count: nodeTouchCount })}` : ""}
                   </span>
                   <span>{formatDateTime(conv.updatedAt)}</span>
                 </div>
@@ -85,8 +87,8 @@ export function AiHistoryView({
               <button
                 type="button"
                 className="mf-btn mf-llm-conv-delete"
-                title={`Delete conversation "${conv.title}"`}
-                aria-label={`Delete conversation ${conv.title}`}
+                title={t("ai.history.deleteTitle", { title: conv.title })}
+                aria-label={t("ai.history.deleteAria", { title: conv.title })}
                 onClick={() => onDeleteConversation(conv.id)}
               >
                 <Trash2 size={13} aria-hidden="true" />

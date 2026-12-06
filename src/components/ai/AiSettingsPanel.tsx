@@ -18,6 +18,7 @@ import type {
   UserAccountState,
 } from "../../types/mindmap";
 import { LLM_PROVIDER_IDS, LLM_PROVIDER_META } from "../../utils/llmMindMapAgent";
+import { useI18n } from "../../i18n/I18nContext";
 import { AiModelCombobox } from "./AiModelCombobox";
 
 interface AiSettingsPanelProps {
@@ -63,6 +64,7 @@ export function AiSettingsPanel({
   onRequestQuotaIncrease,
   onBackToChat,
 }: AiSettingsPanelProps) {
+  const { t } = useI18n();
   const [showKey, setShowKey] = useState(false);
 
   const providerSelectId = useId();
@@ -79,19 +81,19 @@ export function AiSettingsPanel({
       : 0.2;
 
   return (
-    <div className="mf-llm-settings-view" role="region" aria-label="AI settings">
+    <div className="mf-llm-settings-view" role="region" aria-label={t("ai.settings.aria")}>
       <div className="mf-llm-key-header">
         <div className="mf-llm-key-title">
           <Lock size={14} aria-hidden="true" />
-          <span>AI Settings</span>
+          <span>{t("ai.settings.title")}</span>
         </div>
         <button type="button" className="mf-chip-btn" onClick={onBackToChat}>
-          <ArrowLeft size={12} aria-hidden="true" /> Back to Chat
+          <ArrowLeft size={12} aria-hidden="true" /> {t("ai.settings.backToChat")}
         </button>
       </div>
 
       {/* Access Mode Tabs */}
-      <div className="mf-llm-mode-tabs" role="tablist" aria-label="AI access mode">
+      <div className="mf-llm-mode-tabs" role="tablist" aria-label={t("ai.settings.modeAria")}>
         <button
           type="button"
           role="tab"
@@ -99,7 +101,7 @@ export function AiSettingsPanel({
           className={`mf-chip-btn ${!isDraftByok ? "is-active" : ""}`}
           onClick={() => onSwitchMode("managed")}
         >
-          <Sparkles size={14} aria-hidden="true" /> {account.isAdmin ? "Admin AI" : "Free Trial"}
+          <Sparkles size={14} aria-hidden="true" /> {account.isAdmin ? t("ai.settings.adminAiTab") : t("ai.settings.freeTrialTab")}
         </button>
         <button
           type="button"
@@ -108,7 +110,7 @@ export function AiSettingsPanel({
           className={`mf-chip-btn ${isDraftByok ? "is-active" : ""}`}
           onClick={() => onSwitchMode("byok")}
         >
-          <KeyRound size={14} aria-hidden="true" /> BYOK (Free)
+          <KeyRound size={14} aria-hidden="true" /> {t("ai.settings.byokTab")}
         </button>
       </div>
 
@@ -117,45 +119,43 @@ export function AiSettingsPanel({
           {!account.authenticated ? (
             <>
               <p className="mf-llm-key-notice">
-                Guests get unlimited free mind mapping. Sign in (Email or Google) to try AI{" "}
-                {account.aiLimits.maxTrialCount} times for free, or switch to{" "}
-                <strong>BYOK</strong> to use your own API key.
+                {t("ai.settings.guestNotice", { count: account.aiLimits.maxTrialCount })}
               </p>
               <div className="mf-inline-actions">
                 <button type="button" className="mf-btn mf-btn-primary" onClick={onOpenAuth}>
-                  Sign In / Create Account
+                  {t("auth.signInTitle")}
                 </button>
                 <button
                   type="button"
                   className="mf-chip-btn"
                   onClick={() => onSwitchMode("byok")}
                 >
-                  Use BYOK Instead
+                  {t("ai.settings.useByokInstead")}
                 </button>
               </div>
             </>
           ) : isAdminManaged ? (
             <p className="mf-llm-key-notice">
-              <strong>Admin · Unlimited</strong> · Provider:{" "}
-              <code>
-                {LLM_PROVIDER_META[account.aiLimits.managedProvider || "gemini"]?.label ||
+              {t("ai.settings.adminNotice", {
+                provider:
+                  LLM_PROVIDER_META[account.aiLimits.managedProvider || "gemini"]?.label ||
                   account.aiLimits.managedProvider ||
-                  "Google Gemini"}
-              </code>{" "}
-              · Model: <code>{account.aiLimits.managedModel}</code> · Unlimited AI usage (no daily
-              or monthly limits).
+                  "Google Gemini",
+                model: account.aiLimits.managedModel,
+              })}
             </p>
           ) : (
             <>
               <p className="mf-llm-key-notice">
-                Free trial: <strong>{account.trial?.remaining ?? 0}</strong> of{" "}
-                {account.aiLimits.maxTrialCount} left (
-                {LLM_PROVIDER_META[account.aiLimits.trialProvider || "gemini"]?.label ||
-                  account.aiLimits.trialProvider ||
-                  "Google Gemini"}{" "}
-                · <code>{account.aiLimits.trialModel}</code>). Switch to free{" "}
-                <strong>BYOK</strong> anytime to use your own API key with no limits from
-                LazyMindmap.
+                {t("ai.settings.trialNotice", {
+                  remaining: account.trial?.remaining ?? 0,
+                  limit: account.aiLimits.maxTrialCount,
+                  provider:
+                    LLM_PROVIDER_META[account.aiLimits.trialProvider || "gemini"]?.label ||
+                    account.aiLimits.trialProvider ||
+                    "Google Gemini",
+                  model: account.aiLimits.trialModel,
+                })}
               </p>
               <div className="mf-inline-actions">
                 <button
@@ -163,7 +163,7 @@ export function AiSettingsPanel({
                   className="mf-btn mf-btn-primary"
                   onClick={() => onSwitchMode("byok")}
                 >
-                  <KeyRound size={14} aria-hidden="true" /> Switch to Free BYOK
+                  <KeyRound size={14} aria-hidden="true" /> {t("ai.settings.switchToByok")}
                 </button>
                 {(account.trial?.remaining ?? 0) <= 0 && onRequestQuotaIncrease && (
                   <button
@@ -171,7 +171,7 @@ export function AiSettingsPanel({
                     className="mf-chip-btn"
                     onClick={() => onRequestQuotaIncrease("ai")}
                   >
-                    Request Higher Quota
+                    {t("ai.chat.requestQuota")}
                   </button>
                 )}
               </div>
@@ -180,7 +180,7 @@ export function AiSettingsPanel({
         </div>
       ) : (
         <form className="mf-llm-settings-form" onSubmit={(e) => void onSaveConfig(e)}>
-          <div className="mf-llm-storage-toggle" role="radiogroup" aria-label="BYOK key storage">
+          <div className="mf-llm-storage-toggle" role="radiogroup" aria-label={t("ai.settings.storageAria")}>
             <button
               type="button"
               role="radio"
@@ -196,7 +196,7 @@ export function AiSettingsPanel({
                 }))
               }
             >
-              <ShieldCheck size={12} aria-hidden="true" /> Encrypted Cloud Vault
+              <ShieldCheck size={12} aria-hidden="true" /> {t("ai.settings.vaultLabel")}
             </button>
             <button
               type="button"
@@ -213,20 +213,20 @@ export function AiSettingsPanel({
                 }))
               }
             >
-              <Lock size={12} aria-hidden="true" /> Session-Only (RAM)
+              <Lock size={12} aria-hidden="true" /> {t("ai.settings.ramLabel")}
             </button>
           </div>
 
           <p className="mf-help-text" style={{ margin: 0 }}>
             {draftConfig.byokStorage === "session"
-              ? "RAM-only key vanishes on tab close and never touches localStorage or our database."
+              ? t("ai.settings.ramDesc")
               : account.byok?.configured
-              ? `Vaulted key (${account.byok.keyHint}) is AES-256-GCM encrypted on the server.`
-              : "AES-256-GCM encrypted on the server (never stored in localStorage)."}
+              ? t("ai.settings.vaultSavedDesc", { hint: account.byok.keyHint || "" })
+              : t("ai.settings.vaultUnsavedDesc")}
           </p>
 
           <div className="mf-llm-field">
-            <label htmlFor={providerSelectId}>Provider</label>
+            <label htmlFor={providerSelectId}>{t("ai.settings.provider")}</label>
             <select
               id={providerSelectId}
               className="mf-select"
@@ -249,7 +249,7 @@ export function AiSettingsPanel({
           </div>
 
           <div className="mf-llm-field">
-            <label htmlFor={modelInputId}>Model</label>
+            <label htmlFor={modelInputId}>{t("ai.settings.model")}</label>
             <AiModelCombobox
               id={modelInputId}
               value={draftConfig.model}
@@ -267,10 +267,9 @@ export function AiSettingsPanel({
 
           <div className="mf-llm-field">
             <label htmlFor={apiKeyInputId}>
-              API Key{" "}
               {draftConfig.byokStorage !== "session" && account.byok?.configured
-                ? `(Saved: ${account.byok.keyHint})`
-                : ""}
+                ? t("ai.settings.apiKeySaved", { hint: account.byok.keyHint || "" })
+                : t("ai.settings.apiKey")}
             </label>
             <div className="mf-llm-key-input-row">
               <input
@@ -283,7 +282,7 @@ export function AiSettingsPanel({
                 }
                 placeholder={
                   draftConfig.byokStorage !== "session" && account.byok?.configured
-                    ? "Enter new key to rotate (or leave blank to keep)"
+                    ? t("ai.settings.rotateKeyPlaceholder")
                     : providerMeta.keyPlaceholder
                 }
                 autoComplete="off"
@@ -291,7 +290,7 @@ export function AiSettingsPanel({
               <button
                 type="button"
                 className="mf-btn"
-                aria-label={showKey ? "Hide API key" : "Show API key"}
+                aria-label={showKey ? t("ai.settings.hideKey") : t("ai.settings.showKey")}
                 onClick={() => setShowKey((s) => !s)}
               >
                 {showKey ? <EyeOff size={14} /> : <Eye size={14} />}
@@ -302,14 +301,14 @@ export function AiSettingsPanel({
                 ) : (
                   <Check size={14} aria-hidden="true" />
                 )}
-                <span>Save</span>
+                <span>{t("common.save")}</span>
               </button>
               {draftConfig.byokStorage !== "session" && account.byok?.configured && (
                 <button
                   type="button"
                   className="mf-btn"
-                  title="Delete vaulted key"
-                  aria-label="Delete vaulted key"
+                  title={t("ai.settings.deleteVaultKey")}
+                  aria-label={t("ai.settings.deleteVaultKey")}
                   disabled={savingSettings}
                   onClick={() => void onDeleteVaultKey()}
                 >
@@ -325,14 +324,14 @@ export function AiSettingsPanel({
             open={draftConfig.provider === "custom" ? true : undefined}
           >
             <summary className="mf-llm-advanced-summary">
-              Advanced tuning &amp; endpoint
+              {t("ai.settings.advanced")}
             </summary>
             <div className="mf-llm-advanced-body">
               <div className="mf-llm-field">
                 <label htmlFor={baseUrlInputId}>
                   {draftConfig.provider === "custom"
-                    ? "Custom Base URL (HTTPS only)"
-                    : "Provider Base URL"}
+                    ? t("ai.settings.customBaseUrl")
+                    : t("ai.settings.providerBaseUrl")}
                 </label>
                 {draftConfig.provider === "custom" ? (
                   <input
@@ -357,7 +356,7 @@ export function AiSettingsPanel({
 
               <div className="mf-llm-field">
                 <div className="mf-llm-range-header">
-                  <label htmlFor={tempInputId}>Temperature</label>
+                  <label htmlFor={tempInputId}>{t("ai.settings.temperature")}</label>
                   <div className="mf-llm-range-actions">
                     <span className="mf-llm-range-value">{temperature.toFixed(1)}</span>
                     {Math.abs(temperature - 0.2) > 0.01 && (
@@ -368,7 +367,7 @@ export function AiSettingsPanel({
                           setDraftConfig((prev) => ({ ...prev, temperature: 0.2 }))
                         }
                       >
-                        Reset
+                        {t("common.reset")}
                       </button>
                     )}
                   </div>
@@ -394,7 +393,7 @@ export function AiSettingsPanel({
               </div>
 
               <div className="mf-llm-field">
-                <label htmlFor={sysPromptId}>Custom System Instructions (optional)</label>
+                <label htmlFor={sysPromptId}>{t("ai.settings.customInstructions")}</label>
                 <textarea
                   id={sysPromptId}
                   rows={3}
@@ -406,7 +405,7 @@ export function AiSettingsPanel({
                       systemPromptOverride: e.target.value,
                     }))
                   }
-                  placeholder="Optional extra tone, language, or formatting rules appended to the mind-map prompt…"
+                  placeholder={t("ai.settings.customInstructionsPlaceholder")}
                 />
               </div>
             </div>

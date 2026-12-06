@@ -22,6 +22,7 @@ import {
   wrapCrossLinkLabelLines,
 } from "./layoutEngine";
 import { renderRichNodeContent } from "./llmMathNormalizer";
+import { t } from "../i18n";
 import { parseHtmlOutline } from "./htmlOutlineImporter";
 import { parseMarkdownToSubtree, type SubtreeBranch } from "./markdownToSubtree";
 import { getContrastTextColor, MIND_THEMES } from "./themes";
@@ -1183,7 +1184,7 @@ export async function exportMapAsPng(
       new Promise<HTMLImageElement>((resolve, reject) => {
         const el = new Image();
         el.onload = () => resolve(el);
-        el.onerror = () => reject(new Error("Failed to rasterize mind map image"));
+        el.onerror = () => reject(new Error(t("exporters.rasterizeFailed")));
         el.src = src;
       });
 
@@ -1376,7 +1377,7 @@ function parseSimpleXml(xml: string): ParsedXmlElement | null {
 function importFreeMindXml(rawText: string, fallbackTitle: string): MindMapDocument {
   const rootEl = parseSimpleXml(rawText);
   if (!rootEl || rootEl.tag !== "map") {
-    throw new Error("Invalid FreeMind (.mm) file");
+    throw new Error(t("exporters.invalidFreeMind"));
   }
 
   let mapMeta: Partial<MindMapDocument> = {};
@@ -1514,7 +1515,7 @@ function importFreeMindXml(rawText: string, fallbackTitle: string): MindMapDocum
 
 export function importMapFromFileContent(filename: string, rawText: string): MindMapDocument {
   const lower = filename.toLowerCase();
-  const fallbackTitle = filename.replace(/\.[^.]+$/, "") || "Imported Mind Map";
+  const fallbackTitle = filename.replace(/\.[^.]+$/, "") || t("exporters.importedDefaultTitle");
 
   if (lower.endsWith(".mup")) {
     const parsed = JSON.parse(rawText) as {
@@ -1723,7 +1724,7 @@ export function importMapFromFileContent(filename: string, rawText: string): Min
   // Native LazyMindmap JSON
   const doc = JSON.parse(rawText) as MindMapDocument;
   if (!doc.nodes || !doc.rootIds) {
-    throw new Error("Unsupported mind map JSON format");
+    throw new Error(t("exporters.unsupportedJson"));
   }
   return normalizeImportedDocument(doc, fallbackTitle);
 }

@@ -8,6 +8,7 @@ import {
 } from "react";
 import { BringToFront, Pencil, SendToBack, Trash2, X } from "lucide-react";
 import { useToolbarFocusGroup } from "../hooks/useToolbarFocusGroup";
+import { useI18n } from "../i18n/I18nContext";
 import { MOBILE_SHEET_BREAKPOINT_PX } from "../utils/pointerGestures";
 import type {
   CrossLink,
@@ -49,6 +50,7 @@ export function FloatingCrossLinkToolbar({
   onDeselect,
   onActivePopoverLockChange,
 }: FloatingCrossLinkToolbarProps) {
+  const { t } = useI18n();
   const [activePopover, setActivePopover] = useState<"color" | "edit" | "heads" | null>(
     initialEditOpen ? "edit" : null
   );
@@ -298,18 +300,18 @@ export function FloatingCrossLinkToolbar({
       <div
         ref={toolbarRef}
         role="toolbar"
-        aria-label="Cross-link line options"
+        aria-label={t("crossLinkToolbar.aria")}
         className="mf-context-toolbar"
         {...({ focusgroup: "toolbar wrap" } as Record<string, string>)}
       >
         {/* Cross-link Color */}
-        <div role="group" aria-label="Line color" className="mf-toolbar-group">
+        <div role="group" aria-label={t("crossLinkToolbar.lineColorGroup")} className="mf-toolbar-group">
           <button
             type="button"
             className="mf-ctx-btn"
-            aria-label="Cross-link line color"
+            aria-label={t("crossLinkToolbar.lineColorAria")}
             aria-expanded={activePopover === "color"}
-            title="Change cross-link line color"
+            title={t("crossLinkToolbar.lineColorTitle")}
             onClick={() => setActivePopover((o) => (o === "color" ? null : "color"))}
           >
             <span
@@ -322,69 +324,69 @@ export function FloatingCrossLinkToolbar({
         <span role="separator" aria-orientation="vertical" className="mf-ctx-sep" />
 
         {/* Edit Cross-link Label */}
-        <div role="group" aria-label="Edit label" className="mf-toolbar-group">
+        <div role="group" aria-label={t("crossLinkToolbar.editGroup")} className="mf-toolbar-group">
           <button
             type="button"
             className="mf-ctx-btn"
-            aria-label="Edit cross-link text"
+            aria-label={t("crossLinkToolbar.editAria")}
             aria-expanded={activePopover === "edit"}
-            title="Edit cross-link label text (max 5 sentences)"
+            title={t("crossLinkToolbar.editTitle")}
             onClick={() => {
               setLabelDraft(crossLink.label || "");
               setActivePopover((o) => (o === "edit" ? null : "edit"));
             }}
           >
             <Pencil size={14} aria-hidden="true" />
-            <span className="mf-ctx-label">Edit</span>
+            <span className="mf-ctx-label">{t("crossLinkToolbar.edit")}</span>
           </button>
         </div>
 
         <span role="separator" aria-orientation="vertical" className="mf-ctx-sep" />
 
         {/* Layer (Above / Behind Nodes) */}
-        <div role="group" aria-label="Cross-link layer order" className="mf-toolbar-group">
+        <div role="group" aria-label={t("crossLinkToolbar.layerGroup")} className="mf-toolbar-group">
           <button
             type="button"
             className="mf-ctx-btn"
-            aria-label="Show cross-link above nodes"
+            aria-label={t("crossLinkToolbar.aboveAria")}
             aria-pressed={currentLayer === "above"}
-            title="Show line above all nodes"
+            title={t("crossLinkToolbar.aboveTitle")}
             onClick={() => onUpdateCrossLink({ layer: "above" })}
           >
             <BringToFront size={14} aria-hidden="true" />
-            <span className="mf-ctx-label">Above</span>
+            <span className="mf-ctx-label">{t("crossLinkToolbar.above")}</span>
           </button>
           <button
             type="button"
             className="mf-ctx-btn"
-            aria-label="Show cross-link behind nodes"
+            aria-label={t("crossLinkToolbar.behindAria")}
             aria-pressed={currentLayer === "behind"}
-            title="Show line behind nodes"
+            title={t("crossLinkToolbar.behindTitle")}
             onClick={() => onUpdateCrossLink({ layer: "behind" })}
           >
             <SendToBack size={14} aria-hidden="true" />
-            <span className="mf-ctx-label">Behind</span>
+            <span className="mf-ctx-label">{t("crossLinkToolbar.behind")}</span>
           </button>
         </div>
 
         <span role="separator" aria-orientation="vertical" className="mf-ctx-sep" />
 
         {/* Line Pattern (Dashed / Dotted / Continuous) */}
-        <div role="group" aria-label="Line pattern" className="mf-toolbar-group">
+        <div role="group" aria-label={t("crossLinkToolbar.patternGroup")} className="mf-toolbar-group">
           {(
             [
-              { id: "dashed", label: "Dashed", dash: "4 3" },
-              { id: "dotted", label: "Dotted", dash: "1.5 3" },
-              { id: "solid", label: "Solid", dash: undefined },
+              { id: "dashed", label: t("crossLinkToolbar.dashed"), dash: "4 3" },
+              { id: "dotted", label: t("crossLinkToolbar.dotted"), dash: "1.5 3" },
+              { id: "solid", label: t("crossLinkToolbar.solid"), dash: undefined },
             ] as const
           ).map((pat) => (
             <button
               key={pat.id}
               type="button"
               className="mf-ctx-btn"
-              aria-label={`${pat.label} line`}
+              aria-label={t("crossLinkToolbar.patternAria", { pattern: pat.label })}
               aria-pressed={currentStyle === pat.id}
-              title={`${pat.label} line style`}
+              title={t("crossLinkToolbar.patternTitle", { pattern: pat.label })}
               onClick={() => onUpdateCrossLink({ strokeStyle: pat.id })}
             >
               <svg width="18" height="10" viewBox="0 0 18 10" aria-hidden="true">
@@ -407,13 +409,13 @@ export function FloatingCrossLinkToolbar({
         <span role="separator" aria-orientation="vertical" className="mf-ctx-sep" />
 
         {/* Arrowheads (Pointed / Circular Unfilled / Circular Filled, One / Both Sides) */}
-        <div role="group" aria-label="Arrowheads" className="mf-toolbar-group">
+        <div role="group" aria-label={t("crossLinkToolbar.headsGroup")} className="mf-toolbar-group">
           <button
             type="button"
             className="mf-ctx-btn"
-            aria-label="Cross-link arrowheads"
+            aria-label={t("crossLinkToolbar.headsAria")}
             aria-expanded={activePopover === "heads"}
-            title="Choose arrowhead shape & one/both sides"
+            title={t("crossLinkToolbar.headsTitle")}
             onClick={() => setActivePopover((o) => (o === "heads" ? null : "heads"))}
           >
             <svg width="24" height="10" viewBox="0 0 24 10" aria-hidden="true">
@@ -429,19 +431,21 @@ export function FloatingCrossLinkToolbar({
               {renderHeadGlyph("start", startHead)}
               {renderHeadGlyph("end", endHead)}
             </svg>
-            <span className="mf-ctx-label">{isBothSides ? "Both" : "1-Side"}</span>
+            <span className="mf-ctx-label">
+              {isBothSides ? t("crossLinkToolbar.bothSidesShort") : t("crossLinkToolbar.oneSideShort")}
+            </span>
           </button>
         </div>
 
         <span role="separator" aria-orientation="vertical" className="mf-ctx-sep" />
 
         {/* Delete & Deselect */}
-        <div role="group" aria-label="Cross-link actions" className="mf-toolbar-group">
+        <div role="group" aria-label={t("crossLinkToolbar.actionsGroup")} className="mf-toolbar-group">
           <button
             type="button"
             className="mf-ctx-btn mf-ctx-danger"
-            aria-label="Delete cross-link"
-            title="Delete cross-link (Backspace)"
+            aria-label={t("crossLinkToolbar.deleteAria")}
+            title={t("crossLinkToolbar.deleteTitle")}
             onClick={onDeleteCrossLink}
           >
             <Trash2 size={14} aria-hidden="true" />
@@ -449,8 +453,8 @@ export function FloatingCrossLinkToolbar({
           <button
             type="button"
             className="mf-ctx-btn"
-            aria-label="Deselect cross-link"
-            title="Close cross-link toolbar (Esc)"
+            aria-label={t("crossLinkToolbar.deselectAria")}
+            title={t("crossLinkToolbar.deselectTitle")}
             onClick={onDeselect}
           >
             <X size={14} aria-hidden="true" />
@@ -460,22 +464,26 @@ export function FloatingCrossLinkToolbar({
 
       {activePopover === "edit" && (
         <div className="mf-ctx-popover" style={{ minWidth: 300 }}>
-          <div className="mf-ctx-popover-title">Cross-Link Text Label</div>
+          <div className="mf-ctx-popover-title">{t("crossLinkToolbar.labelPopoverTitle")}</div>
           <textarea
             ref={textareaRef}
             className="mf-crosslink-edit-textarea"
             rows={3}
             maxLength={MAX_CROSSLINK_LABEL_CHARS}
             value={labelDraft}
-            aria-label="Cross-link label text"
-            placeholder="Describe this connection (up to 5 sentences)…"
+            aria-label={t("crossLinkToolbar.labelAria")}
+            placeholder={t("crossLinkToolbar.labelPlaceholder")}
             onChange={(e) => setLabelDraft(clampCrossLinkLabel(e.target.value))}
             onKeyDown={handleTextareaKeyDown}
           />
           <div className="mf-crosslink-edit-meta">
             <span>
-              {labelDraft.length}/{MAX_CROSSLINK_LABEL_CHARS} chars · {sentenceCount}/
-              {MAX_CROSSLINK_LABEL_SENTENCES} sentences
+              {t("crossLinkToolbar.labelMeta", {
+                chars: labelDraft.length,
+                maxChars: MAX_CROSSLINK_LABEL_CHARS,
+                sentences: sentenceCount,
+                maxSentences: MAX_CROSSLINK_LABEL_SENTENCES,
+              })}
             </span>
           </div>
           <div className="mf-crosslink-edit-actions">
@@ -489,7 +497,7 @@ export function FloatingCrossLinkToolbar({
                   setActivePopover(null);
                 }}
               >
-                Clear
+                {t("common.clear")}
               </button>
             )}
             <div style={{ marginLeft: "auto", display: "inline-flex", gap: 6 }}>
@@ -501,7 +509,7 @@ export function FloatingCrossLinkToolbar({
                   setActivePopover(null);
                 }}
               >
-                Cancel
+                {t("common.cancel")}
               </button>
               <button
                 type="button"
@@ -511,7 +519,7 @@ export function FloatingCrossLinkToolbar({
                   setActivePopover(null);
                 }}
               >
-                Save
+                {t("common.save")}
               </button>
             </div>
           </div>
@@ -520,9 +528,9 @@ export function FloatingCrossLinkToolbar({
 
       {activePopover === "heads" && (
         <div className="mf-ctx-popover" style={{ minWidth: 330 }}>
-          <div className="mf-ctx-popover-title">Arrowheads &amp; Sides</div>
+          <div className="mf-ctx-popover-title">{t("crossLinkToolbar.headsPopoverTitle")}</div>
 
-          <div className="mf-ctx-popover-sub">Sides</div>
+          <div className="mf-ctx-popover-sub">{t("crossLinkToolbar.sides")}</div>
           <div className="mf-preview-chip-grid mf-preview-chip-grid-2" style={{ marginBottom: 10 }}>
             <button
               type="button"
@@ -536,7 +544,7 @@ export function FloatingCrossLinkToolbar({
               }
             >
               {renderOptionPreviewSvg("none", primaryHeadShape)}
-              <span className="mf-preview-chip-label">One Side</span>
+              <span className="mf-preview-chip-label">{t("crossLinkToolbar.oneSide")}</span>
             </button>
             <button
               type="button"
@@ -550,17 +558,17 @@ export function FloatingCrossLinkToolbar({
               }
             >
               {renderOptionPreviewSvg(primaryHeadShape, primaryHeadShape)}
-              <span className="mf-preview-chip-label">Both Sides</span>
+              <span className="mf-preview-chip-label">{t("crossLinkToolbar.bothSides")}</span>
             </button>
           </div>
 
-          <div className="mf-ctx-popover-sub">Arrowhead Style</div>
+          <div className="mf-ctx-popover-sub">{t("crossLinkToolbar.headStyle")}</div>
           <div className="mf-preview-chip-grid" style={{ marginBottom: 10 }}>
             {(
               [
-                { id: "arrow", label: "Pointed Arrow" },
-                { id: "circle-outline", label: "Circular Unfilled" },
-                { id: "circle-filled", label: "Circular Filled" },
+                { id: "arrow", label: t("crossLinkToolbar.headPointedArrow") },
+                { id: "circle-outline", label: t("crossLinkToolbar.headCircleOutline") },
+                { id: "circle-filled", label: t("crossLinkToolbar.headCircleFilled") },
               ] as const
             ).map((opt) => {
               const active =
@@ -588,14 +596,14 @@ export function FloatingCrossLinkToolbar({
             })}
           </div>
 
-          <div className="mf-ctx-popover-sub">Start Side</div>
+          <div className="mf-ctx-popover-sub">{t("crossLinkToolbar.startSide")}</div>
           <div className="mf-preview-chip-grid mf-preview-chip-grid-4" style={{ marginBottom: 8 }}>
             {(
               [
-                { id: "none", label: "None" },
-                { id: "arrow", label: "Pointed" },
-                { id: "circle-outline", label: "Unfilled" },
-                { id: "circle-filled", label: "Filled" },
+                { id: "none", label: t("crossLinkToolbar.headNone") },
+                { id: "arrow", label: t("crossLinkToolbar.headPointed") },
+                { id: "circle-outline", label: t("crossLinkToolbar.headUnfilled") },
+                { id: "circle-filled", label: t("crossLinkToolbar.headFilled") },
               ] as const
             ).map((opt) => (
               <button
@@ -611,14 +619,14 @@ export function FloatingCrossLinkToolbar({
             ))}
           </div>
 
-          <div className="mf-ctx-popover-sub">End Side</div>
+          <div className="mf-ctx-popover-sub">{t("crossLinkToolbar.endSide")}</div>
           <div className="mf-preview-chip-grid mf-preview-chip-grid-4">
             {(
               [
-                { id: "none", label: "None" },
-                { id: "arrow", label: "Pointed" },
-                { id: "circle-outline", label: "Unfilled" },
-                { id: "circle-filled", label: "Filled" },
+                { id: "none", label: t("crossLinkToolbar.headNone") },
+                { id: "arrow", label: t("crossLinkToolbar.headPointed") },
+                { id: "circle-outline", label: t("crossLinkToolbar.headUnfilled") },
+                { id: "circle-filled", label: t("crossLinkToolbar.headFilled") },
               ] as const
             ).map((opt) => (
               <button
@@ -638,14 +646,14 @@ export function FloatingCrossLinkToolbar({
 
       {activePopover === "color" && (
         <div className="mf-ctx-popover">
-          <div className="mf-ctx-popover-title">Cross-Link Color</div>
+          <div className="mf-ctx-popover-title">{t("crossLinkToolbar.colorPopoverTitle")}</div>
           <div className="mf-swatch-grid">
             {NODE_COLOR_SWATCHES.map((swatch) => (
               <button
                 key={swatch}
                 type="button"
                 className="mf-swatch"
-                aria-label={`Line color ${swatch}`}
+                aria-label={t("crossLinkToolbar.colorSwatchAria", { color: swatch })}
                 style={{ background: swatch }}
                 onClick={() => onUpdateCrossLink({ color: swatch })}
               />
@@ -653,7 +661,7 @@ export function FloatingCrossLinkToolbar({
           </div>
           <div className="mf-color-inputs-row">
             <label>
-              <span>Custom</span>
+              <span>{t("crossLinkToolbar.custom")}</span>
               <input
                 type="color"
                 value={currentColor}
