@@ -2679,6 +2679,22 @@ button svg[class*="lucide-chevron"] {
   left: -30px;
 }
 
+.mf-quick-add-btn.mf-quick-add-sibling-btn {
+  top: auto;
+  bottom: -30px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--bg-raised);
+  color: var(--accent-color);
+  border: 1.5px solid var(--accent-color);
+  transition: background-color var(--dur-1) var(--ease-spring), color var(--dur-1) var(--ease-spring);
+}
+
+.mf-quick-add-btn.mf-quick-add-sibling-btn:hover {
+  background: var(--accent-color);
+  color: var(--on-accent);
+}
+
 /* Per-Photo Overlay Actions */
 .mf-img-actions {
   position: absolute;
@@ -5704,6 +5720,10 @@ button svg[class*="lucide-chevron"] {
     content: "";
     position: absolute;
     inset: -8px;
+  }
+
+  .mf-quick-add-btn.mf-quick-add-sibling-btn {
+    bottom: -36px;
   }
 
   .mf-node-resize-e {
