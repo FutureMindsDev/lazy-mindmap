@@ -1,24 +1,32 @@
 import {
+  useCallback,
+  useEffect,
   useId,
+  useRef,
+  useState,
   type ClipboardEvent,
   type KeyboardEvent,
   type RefObject,
 } from "react";
 import {
   AlertCircle,
+  AudioLines,
   ChevronDown,
   ChevronRight,
   Cpu,
   FileText,
   KeyRound,
   Loader2,
+  Mic,
   Paperclip,
   RotateCcw,
   Send,
   Sparkles,
+  Square,
   UserCheck,
   X,
 } from "lucide-react";
+import lazyBearEmptyUrl from "../../assets/lazy-bear-empty.webp";
 import type {
   LlmChatFile,
   LlmChatMessage,
@@ -27,9 +35,19 @@ import type {
 } from "../../types/mindmap";
 import { renderRichNodeContent } from "../../utils/llmMathNormalizer";
 import { getNodeShortLabel } from "../../utils/llmMindMapAgent";
+import {
+  audioExtensionForMime,
+  getSpeechRecognitionCtor,
+  isMediaRecorderSupported,
+  mergeVoiceTranscript,
+  pickPreferredAudioMimeType,
+  type SpeechRecognitionLike,
+} from "../../utils/voiceInput";
+import { LazyBearMark } from "../LazyBearLockup";
 import { actionLabel, formatFileSize, formatTime } from "./formatters";
 
 interface AiChatViewProps {
+  drawerOpen: boolean;
   messages: LlmChatMessage[];
   sending: boolean;
   uploadingFiles: boolean;
@@ -57,9 +75,19 @@ interface AiChatViewProps {
   onSwitchToByokAndOpenSettings: () => void;
   onOpenSettings: () => void;
   onRequestQuotaIncrease?: (kind: "ai" | "photo") => void;
+  onAnnounce: (msg: string) => void;
+}
+
+type VoiceMode = "idle" | "dictating" | "recording";
+
+function formatDuration(sec: number): string {
+  const mins = Math.floor(sec / 60);
+  const rem = sec % 60;
+  return `${mins}:${String(rem).padStart(2, "0")}`;
 }
 
 export function AiChatView({
+  drawerOpen,
   messages,
   sending,
   uploadingFiles,
@@ -87,8 +115,253 @@ export function AiChatView({
   onSwitchToByokAndOpenSettings,
   onOpenSettings,
   onRequestQuotaIncrease,
+  onAnnounce,
 }: AiChatViewProps) {
   const inputId = useId();
+  const audioFileInputRef = useRef<HTMLInputElement>(null);
+  const promptRef = useRef(prompt);
+  promptRef.current = prompt;
+
+  const [voiceMode, setVoiceMode] = useState<VoiceMode>("idle");
+  const [interimTranscript, setInterimTranscript] = useState("");
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [voiceFeedback, setVoiceFeedback] = useState<string | null>(null);
+
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const audioChunksRef = useRef<BlobPart[]>([]);
+  const recordTimerRef = useRef<number | null>(null);
+  const onFilesSelectedRef = useRef(onFilesSelected);
+  onFilesSelectedRef.current = onFilesSelected;
+  const onUpdatePromptRef = useRef(onUpdatePrompt);
+  onUpdatePromptRef.current = onUpdatePrompt;
+  const onAnnounceRef = useRef(onAnnounce);
+  onAnnounceRef.current = onAnnounce;
+
+  const stopVoiceCapture = useCallback((discardRecording = false) => {
+    if (recordTimerRef.current !== null) {
+      window.clearInterval(recordTimerRef.current);
+      recordTimerRef.current = null;
+    }
+
+    const rec = recognitionRef.current;
+    if (rec) {
+      recognitionRef.current = null;
+      rec.onresult = null;
+      rec.onerror = null;
+      rec.onend = null;
+      try {
+        rec.stop();
+      } catch {
+        // Ignore stop errors
+      }
+    }
+
+    const recorder = mediaRecorderRef.current;
+    if (recorder && recorder.state !== "inactive") {
+      if (discardRecording) {
+        recorder.ondataavailable = null;
+        recorder.onstop = null;
+        recorder.onerror = null;
+      }
+      try {
+        recorder.stop();
+      } catch {
+        // Ignore stop errors
+      }
+    }
+    if (discardRecording) {
+      mediaRecorderRef.current = null;
+      audioChunksRef.current = [];
+      mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
+      mediaStreamRef.current = null;
+    }
+
+    setVoiceMode("idle");
+    setInterimTranscript("");
+    setRecordingSeconds(0);
+  }, []);
+
+  useEffect(() => {
+    if (!drawerOpen) {
+      stopVoiceCapture(true);
+    }
+  }, [drawerOpen, stopVoiceCapture]);
+
+  useEffect(() => {
+    return () => {
+      stopVoiceCapture(true);
+    };
+  }, [stopVoiceCapture]);
+
+  const startMediaRecording = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mimeType = pickPreferredAudioMimeType();
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+
+      mediaStreamRef.current = stream;
+      mediaRecorderRef.current = recorder;
+      audioChunksRef.current = [];
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) {
+          audioChunksRef.current.push(ev.data);
+        }
+      };
+
+      recorder.onerror = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        mediaStreamRef.current = null;
+        mediaRecorderRef.current = null;
+        if (recordTimerRef.current !== null) {
+          window.clearInterval(recordTimerRef.current);
+          recordTimerRef.current = null;
+        }
+        setVoiceMode("idle");
+        setRecordingSeconds(0);
+        setVoiceFeedback("Audio recording failed. You can upload an audio clip instead.");
+      };
+
+      recorder.onstop = () => {
+        const finalMime = recorder.mimeType || mimeType || "audio/webm";
+        const chunks = audioChunksRef.current;
+        audioChunksRef.current = [];
+        stream.getTracks().forEach((t) => t.stop());
+        mediaStreamRef.current = null;
+        mediaRecorderRef.current = null;
+        if (recordTimerRef.current !== null) {
+          window.clearInterval(recordTimerRef.current);
+          recordTimerRef.current = null;
+        }
+        setVoiceMode("idle");
+        setRecordingSeconds(0);
+
+        if (chunks.length > 0) {
+          const blob = new Blob(chunks, { type: finalMime });
+          if (blob.size > 0) {
+            const ext = audioExtensionForMime(finalMime);
+            const file = new File([blob], `voice-prompt-${Date.now()}.${ext}`, {
+              type: finalMime,
+            });
+            void onFilesSelectedRef.current([file]);
+            onAnnounceRef.current("Attached voice recording for AI");
+          }
+        }
+      };
+
+      setVoiceFeedback(null);
+      setRecordingSeconds(0);
+      setVoiceMode("recording");
+      recorder.start(250);
+      recordTimerRef.current = window.setInterval(() => {
+        setRecordingSeconds((s) => s + 1);
+      }, 1000);
+      onAnnounceRef.current("Recording audio prompt");
+    } catch (err) {
+      const msg =
+        err instanceof DOMException && (err.name === "NotAllowedError" || err.name === "PermissionDeniedError")
+          ? "Microphone permission was denied. You can upload an audio clip instead."
+          : "Could not access microphone. You can upload an audio clip instead.";
+      setVoiceMode("idle");
+      setVoiceFeedback(msg);
+      onAnnounceRef.current(msg);
+    }
+  };
+
+  const handleToggleVoice = async () => {
+    if (voiceMode === "dictating") {
+      stopVoiceCapture(true);
+      onAnnounce("Stopped voice dictation");
+      return;
+    }
+    if (voiceMode === "recording") {
+      stopVoiceCapture(false);
+      return;
+    }
+
+    setVoiceFeedback(null);
+    const RecognitionCtor = getSpeechRecognitionCtor();
+    if (RecognitionCtor) {
+      try {
+        const recognition = new RecognitionCtor();
+        recognition.lang = (typeof navigator !== "undefined" && navigator.language) || "en-US";
+        recognition.interimResults = true;
+        recognition.continuous = false;
+        recognition.maxAlternatives = 1;
+
+        recognition.onresult = (event) => {
+          let finalSegment = "";
+          let interimSegment = "";
+          const startIdx = event.resultIndex ?? 0;
+          for (let i = startIdx; i < event.results.length; i++) {
+            const res = event.results[i];
+            const transcript = res?.[0]?.transcript || "";
+            if (res?.isFinal) {
+              finalSegment += transcript;
+            } else {
+              interimSegment += transcript;
+            }
+          }
+          setInterimTranscript(interimSegment.trim());
+          if (finalSegment.trim()) {
+            const merged = mergeVoiceTranscript(promptRef.current, finalSegment);
+            onUpdatePromptRef.current(merged);
+            textareaRef.current?.focus();
+          }
+        };
+
+        recognition.onerror = (event) => {
+          const code = event?.error || "";
+          recognitionRef.current = null;
+          setVoiceMode("idle");
+          setInterimTranscript("");
+
+          if (code === "aborted") return;
+          if (code === "not-allowed" || code === "service-not-allowed") {
+            setVoiceFeedback("Microphone permission blocked. Upload an audio clip or allow mic access.");
+            return;
+          }
+          if (code === "no-speech") {
+            setVoiceFeedback("No speech detected — tap the mic to try again.");
+            return;
+          }
+          if (isMediaRecorderSupported()) {
+            setVoiceFeedback("Speech-to-text unavailable; recording audio clip instead.");
+            void startMediaRecording();
+          } else {
+            setVoiceFeedback("Voice dictation unavailable in this browser. Upload an audio clip instead.");
+          }
+        };
+
+        recognition.onend = () => {
+          if (recognitionRef.current === recognition) {
+            recognitionRef.current = null;
+          }
+          setVoiceMode((prev) => (prev === "dictating" ? "idle" : prev));
+          setInterimTranscript("");
+        };
+
+        recognitionRef.current = recognition;
+        setVoiceMode("dictating");
+        recognition.start();
+        onAnnounce("Listening for voice prompt");
+        return;
+      } catch {
+        recognitionRef.current = null;
+        setVoiceMode("idle");
+      }
+    }
+
+    if (isMediaRecorderSupported()) {
+      await startMediaRecording();
+      return;
+    }
+
+    setVoiceFeedback("Live microphone capture is unavailable here — pick an audio file to send.");
+    audioFileInputRef.current?.click();
+  };
 
   const handleTextareaKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey) {
@@ -113,12 +386,19 @@ export function AiChatView({
       <div className="mf-llm-messages" role="log" aria-live="polite" aria-label="Chat messages">
         {messages.length === 0 && (
           <div className="mf-llm-empty-state">
-            <Sparkles size={26} aria-hidden="true" />
-            <h4>Ask AI to Build or Update Your Map</h4>
+            <img
+              src={lazyBearEmptyUrl}
+              alt="Lazy Bear lounging beside a mind map with a microphone and chat bubble"
+              width={168}
+              height={168}
+              loading="lazy"
+              decoding="async"
+              className="mf-bear-illustration"
+            />
+            <h4>Just speak or type — let AI map it</h4>
             <p>
-              Paste a prompt or drop any file (documents, code, PDFs, images, CSVs, archives). AI
-              will create new branches or update matching nodes and show you every node it
-              modified.
+              Tap the microphone to dictate, attach an audio clip or any file (PDFs, images, docs,
+              code), or type a prompt — Lazy Bear will branch and update matching nodes for you.
             </p>
             <button
               type="button"
@@ -236,6 +516,7 @@ export function AiChatView({
                     <div className="mf-llm-msg-files">
                       {msg.files.map((f) => {
                         const isImg = (f.mimeType || "").startsWith("image/");
+                        const isAudio = (f.mimeType || "").startsWith("audio/");
                         return (
                           <a
                             key={f.id}
@@ -248,6 +529,8 @@ export function AiChatView({
                           >
                             {isImg ? (
                               <img src={f.url} alt={f.name} className="mf-llm-file-thumb" />
+                            ) : isAudio ? (
+                              <AudioLines size={13} aria-hidden="true" />
                             ) : (
                               <FileText size={13} aria-hidden="true" />
                             )}
@@ -289,16 +572,16 @@ export function AiChatView({
         })}
 
         {sending && (
-          <div className="mf-llm-msg is-assistant is-loading">
-            <Loader2 size={15} className="mf-spin" aria-hidden="true" />
-            <span>Analyzing map &amp; applying node updates…</span>
+          <div className="mf-llm-msg is-assistant is-loading" role="status">
+            <LazyBearMark size={26} animated />
+            <span>Lazy Bear is mapping your ideas…</span>
           </div>
         )}
 
         <div ref={messagesEndRef} />
       </div>
 
-      {/* Composer with Live Related Nodes Target Preview & Universal File Upload */}
+      {/* Composer with Live Related Nodes Target Preview, Voice/Audio & Universal File Upload */}
       <form
         className="mf-llm-composer"
         onSubmit={(e) => {
@@ -327,21 +610,65 @@ export function AiChatView({
 
         {stagedFiles.length > 0 && (
           <div className="mf-llm-staged-files">
-            {stagedFiles.map((f) => (
-              <div key={f.id} className="mf-llm-staged-chip">
-                <FileText size={12} aria-hidden="true" />
-                <span className="mf-llm-file-name">{f.name}</span>
-                <span className="mf-llm-file-size">{formatFileSize(f.size)}</span>
+            {stagedFiles.map((f) => {
+              const isAudio = (f.mimeType || "").startsWith("audio/");
+              return (
+                <div key={f.id} className="mf-llm-staged-chip">
+                  {isAudio ? (
+                    <AudioLines size={12} aria-hidden="true" />
+                  ) : (
+                    <FileText size={12} aria-hidden="true" />
+                  )}
+                  <span className="mf-llm-file-name">{f.name}</span>
+                  <span className="mf-llm-file-size">{formatFileSize(f.size)}</span>
+                  <button
+                    type="button"
+                    className="mf-llm-staged-remove"
+                    aria-label={`Remove ${f.name}`}
+                    onClick={() => onRemoveStagedFile(f.id)}
+                  >
+                    <X size={11} aria-hidden="true" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {(voiceMode !== "idle" || voiceFeedback) && (
+          <div
+            className={`mf-llm-voice-status${voiceMode !== "idle" ? " is-live" : ""}`}
+            role="status"
+          >
+            <span className="mf-llm-voice-status-text">
+              {voiceMode === "dictating"
+                ? interimTranscript
+                  ? `Listening: “${interimTranscript}”`
+                  : "Listening… speak naturally to fill your prompt."
+                : voiceMode === "recording"
+                ? `Recording audio clip (${formatDuration(recordingSeconds)})… tap Stop to attach.`
+                : voiceFeedback}
+            </span>
+            {voiceMode === "idle" && voiceFeedback && (
+              <div className="mf-llm-voice-status-actions">
                 <button
                   type="button"
-                  className="mf-llm-staged-remove"
-                  aria-label={`Remove ${f.name}`}
-                  onClick={() => onRemoveStagedFile(f.id)}
+                  className="mf-chip-btn"
+                  onClick={() => audioFileInputRef.current?.click()}
                 >
-                  <X size={11} aria-hidden="true" />
+                  <AudioLines size={12} aria-hidden="true" />
+                  <span>Upload audio clip</span>
+                </button>
+                <button
+                  type="button"
+                  className="mf-btn mf-llm-voice-dismiss"
+                  aria-label="Dismiss voice notice"
+                  onClick={() => setVoiceFeedback(null)}
+                >
+                  <X size={12} aria-hidden="true" />
                 </button>
               </div>
-            ))}
+            )}
           </div>
         )}
 
@@ -354,7 +681,7 @@ export function AiChatView({
             id={inputId}
             rows={3}
             className="mf-llm-textarea"
-            placeholder="Paste prompt or describe nodes to create/modify… (Enter to send, Shift+Enter for newline)"
+            placeholder="Speak with the mic or type what to map… (Enter to send, Shift+Enter for newline)"
             value={prompt}
             onChange={(e) => onUpdatePrompt(e.target.value)}
             onKeyDown={handleTextareaKeyDown}
@@ -369,7 +696,7 @@ export function AiChatView({
         </div>
 
         <div className="mf-llm-composer-actions">
-          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <div className="mf-llm-composer-tools">
             <input
               ref={fileInputRef}
               type="file"
@@ -382,11 +709,60 @@ export function AiChatView({
                 }
               }}
             />
+            <input
+              ref={audioFileInputRef}
+              type="file"
+              accept="audio/*"
+              hidden
+              onChange={(e) => {
+                if (e.target.files && e.target.files.length > 0) {
+                  setVoiceFeedback(null);
+                  void onFilesSelected(e.target.files);
+                  e.target.value = "";
+                }
+              }}
+            />
+            <button
+              type="button"
+              className={`mf-chip-btn mf-llm-voice-btn${
+                voiceMode !== "idle" ? " is-active" : ""
+              }`}
+              aria-pressed={voiceMode !== "idle"}
+              aria-label={
+                voiceMode === "dictating"
+                  ? "Stop voice dictation"
+                  : voiceMode === "recording"
+                  ? "Stop audio recording"
+                  : "Speak prompt with microphone"
+              }
+              title={
+                voiceMode === "dictating"
+                  ? "Stop voice dictation"
+                  : voiceMode === "recording"
+                  ? "Stop & attach audio recording"
+                  : "Speak prompt (voice-to-text or audio clip)"
+              }
+              onClick={() => void handleToggleVoice()}
+              disabled={sending || uploadingFiles}
+            >
+              {voiceMode !== "idle" ? (
+                <Square size={13} aria-hidden="true" />
+              ) : (
+                <Mic size={14} aria-hidden="true" />
+              )}
+              <span>
+                {voiceMode === "dictating"
+                  ? "Stop"
+                  : voiceMode === "recording"
+                  ? formatDuration(recordingSeconds)
+                  : "Voice"}
+              </span>
+            </button>
             <button
               type="button"
               className="mf-chip-btn"
-              title="Upload any file type"
-              aria-label="Upload any file type"
+              title="Upload file or audio clip"
+              aria-label="Upload file or audio clip"
               onClick={() => fileInputRef.current?.click()}
               disabled={uploadingFiles}
             >

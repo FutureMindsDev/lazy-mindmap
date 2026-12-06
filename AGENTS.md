@@ -92,12 +92,11 @@ Defined in `src/types/mindmap.ts` (`"contrast" | "colorful" | "custom"`):
   - `--font-display`: `Instrument Serif` (brand wordmark, modal headers, drawer headers, plan prices).
   - `--font-mono`: `JetBrains Mono` (keycaps, zoom/quota metrics, status pills, table headers, monospace inputs).
   - `--font-node`: `Inter` stack kept intact for canvas node content parity with standalone exports (`src/utils/exporters.ts`).
-- **Color Tokens & Theme Parity:** Clean neutral light-grey surfaces (`#e8eaed` / `#f8f9fa` / `#e2e5e9`) paired with obsidian ink-table dark surfaces (`#0d0e10` / `#16171a` / `#1e2024`), anchored by a single vermilion accent (`--accent-color`: `#b03a0a` light / `#ff9a5c` dark) and semantic status tokens (`--success`, `--warn`, `--danger`, `--info` + `-soft` tints). All theme-aware colors must use CSS tokens / `light-dark()` / `prefers-color-scheme` rather than `:root:has(> head > meta[name="color-scheme"][content="dark"])` overrides so system dark mode stays in sync.
+- **Color Tokens & Theme Parity:** Clean neutral light-grey surfaces (`#e8eaed` / `#f8f9fa` / `#e2e5e9`) paired with obsidian ink-table dark surfaces (`#0d0e10` / `#16171a` / `#1e2024`), anchored by a single Deep Teal accent (`--accent-color`: `#0F766E` light / `#2DD4BF` dark; `--accent-hover`: `#115E59` light / `#5EEAD4` dark; `--accent-soft`: `#D5EFEA` light / `rgba(45, 212, 191, 0.14)` dark; `--on-accent`: `#FFFFFF` light / `#042F2E` dark) and semantic status tokens (`--success`, `--warn`, `--danger`, `--info` + `-soft` tints). All theme-aware colors must use CSS tokens / `light-dark()` / `prefers-color-scheme` rather than `:root:has(> head > meta[name="color-scheme"][content="dark"])` overrides so system dark mode stays in sync.
 - **Frosted Glass & Motion Rules:** Translucent `backdrop-filter` glass (`--hud-bg` / `--ctx-bg`) is strictly limited to floating HUD chrome (`.mf-topbar`, `.mf-bottom-hud`, `.mf-context-toolbar`, `.mf-crosslink-mode-banner`). Drawers, popovers, and dialogs use solid surfaces (`--bg-surface` / `--bg-raised`), `--ease-spring: cubic-bezier(0.22, 1, 0.36, 1)`, and explicit property transitions (**never** `transition: all`).
 
 ### 2.8 Brand & Style Convention
-- Target brand direction (scheduled for **Sprint 8**) pairs the **Lazy Bear** mascot (embodying effortless AI mind mapping via audio or text) with a **Deep Teal / Sea-Green** accent system (`#0F766E` light / `#2DD4BF` dark; orange and violet banned from brand/accent use), fully specified in [`docs/design/brand-style-guide.md`](docs/design/brand-style-guide.md) and [ADR-0005](docs/adr/0005-brand-deep-teal-color-system.md).
-- Until Sprint 8 code lands, keep the current §2.7 tokens active in `src/index.css` and update §2.7 together with the CSS/theme changes in Sprint 8.
+- Active brand direction (landed in **Sprint 8**) pairs the **Lazy Bear** mascot (`src/assets/lazy-bear-*.webp` + `public/` favicons/PWA manifest, derived from the 4 Google Flow PNGs, embodying effortless AI mind mapping via audio or text) with the **Deep Teal / Sea-Green** accent system (`#0F766E` light / `#2DD4BF` dark; orange and violet banned from brand/accent and default theme root colors), specified in [`docs/design/brand-style-guide.md`](docs/design/brand-style-guide.md) and [ADR-0005](docs/adr/0005-brand-deep-teal-color-system.md) (`Accepted`).
 
 ---
 
@@ -108,6 +107,7 @@ Defined in `src/types/mindmap.ts` (`"contrast" | "colorful" | "custom"`):
 | `src/App.tsx` | Application state, auto-save loop, undo/redo, pan/zoom, SVG layers, modal & toolbar wiring |
 | `src/types/mindmap.ts` | Core TypeScript types (`MindMapDocument`, `MindMapNode`, `CrossLink`, `ColorMode`, `SaveState`, Auth/Admin types) |
 | `src/components/TopToolbar.tsx` | Minimal navbar, save status pill, Account/Sign-In pill, and top-right categorized hamburger menu |
+| `src/components/LazyBearLockup.tsx` | Lazy Bear mascot mark (`<LazyBearMark />`) and `Instrument Serif` brand lockup (`<LazyBearLockup />`) |
 | `src/components/FloatingNodeToolbar.tsx` | Contextual floating bar for selected node(s) |
 | `src/components/FloatingCrossLinkToolbar.tsx` | Contextual floating bar for a single selected cross-link |
 | `src/components/MindMapNodeCard.tsx` | Rich node card rendering, inline Markdown editor, resize handles, photo actions |
@@ -128,6 +128,7 @@ Defined in `src/types/mindmap.ts` (`"contrast" | "colorful" | "custom"`):
 | `src/utils/layoutEngine.ts` | Radial, right-tree, and org-chart positioning + connector/cross-link path math |
 | `src/utils/llmMathNormalizer.ts` | Universal LLM KaTeX/Markdown/code/Mermaid/task-list HTML renderer and clipboard extractor |
 | `src/utils/llmMindMapAgent.ts` | LLM prompt/context builder, related node matcher, JSON/Markdown operation applier, and API client |
+| `src/utils/voiceInput.ts` | Web Speech dictation, MediaRecorder audio clip capture, and transcript merge helpers |
 | `src/utils/treeOps.ts` | Pure immutable document/tree mutation helpers |
 | `src/utils/storage.ts` | Dual persistence (user-scoped `IndexedDB`/`localStorage` + `/api/maps` & `/api/uploads`) |
 | `src/utils/themes.ts` | Theme palettes, color swatches, font presets, contrast foreground helper |

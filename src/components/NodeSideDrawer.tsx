@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { FileUp, ImagePlus, Trash2, X } from "lucide-react";
+import { ChevronDown, ChevronUp, FileUp, ImagePlus, Trash2, X } from "lucide-react";
 import type { MindMapNode } from "../types/mindmap";
 import { renderRichNodeContent } from "../utils/llmMathNormalizer";
 
@@ -102,7 +102,14 @@ export function NodeSideDrawer({
             aria-controls="drawer-node-notes"
             onClick={handleToggleNotes}
           >
-            Extended Side Notes (Markdown &amp; LaTeX)
+            <span className="mf-drawer-notes-toggle-text">
+              Extended Side Notes (Markdown &amp; LaTeX)
+            </span>
+            {isNotesOpen ? (
+              <ChevronUp size={15} className="mf-drawer-notes-chevron" aria-hidden="true" />
+            ) : (
+              <ChevronDown size={15} className="mf-drawer-notes-chevron" aria-hidden="true" />
+            )}
           </button>
           {isNotesOpen && (
             <textarea

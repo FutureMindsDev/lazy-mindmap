@@ -14,12 +14,16 @@ import {
   ChevronUp,
   Crosshair,
   Maximize2,
+  Mic,
   Minimize2,
+  PlusSquare,
   Search,
   X,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
+import lazyBear404Url from "./assets/lazy-bear-404.webp";
+import lazyBearEmptyUrl from "./assets/lazy-bear-empty.webp";
 import { AdminDashboardModal } from "./components/AdminDashboardModal";
 import { AuthModal } from "./components/AuthModal";
 import { DonateModal } from "./components/DonateModal";
@@ -212,6 +216,22 @@ export function App() {
   const [dragDropHint, setDragDropHint] = useState<DragDropHint | null>(null);
   const [draggingRootId, setDraggingRootId] = useState<string | null>(null);
   const [isMovingNode, setIsMovingNode] = useState(false);
+  const [missingNotice, setMissingNotice] = useState<{
+    title: string;
+    detail: string;
+    isRoute404?: boolean;
+  } | null>(() => {
+    if (typeof window === "undefined") return null;
+    const path = window.location.pathname || "/";
+    if (path !== "/" && path !== "/index.html") {
+      return {
+        title: "Page or map not found (404)",
+        detail: `No route exists at "${path}". Return to your workspace or start a fresh mind map.`,
+        isRoute404: true,
+      };
+    }
+    return null;
+  });
 
   const [liveStatus, setLiveStatus] = useState("");
   const [toast, setToast] = useState<{ msg: string; actionLabel?: string; onAction?: () => void } | null>(null);
@@ -2516,11 +2536,11 @@ export function App() {
                 markerHeight="6"
                 orient="auto-start-reverse"
               >
-                <path d="M 0 1 L 10 5 L 0 9 z" fill="#f59e0b" />
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#0d9488" />
               </marker>
             )}
             {filtered.flatMap((xl) => {
-              const color = xl.color || "#f59e0b";
+              const color = xl.color || "#0d9488";
               const startHead = xl.startHead || "none";
               const endHead = xl.endHead || "arrow";
               return [
@@ -2533,7 +2553,7 @@ export function App() {
             const pathInfo = crossLinkPathMap.get(xl.id);
             if (!pathInfo) return null;
             const { path, labelX, labelY, forceLabelAbove } = pathInfo;
-            const color = xl.color || "#f59e0b";
+            const color = xl.color || "#0d9488";
             const isSelected = selectedCrossLinkId === xl.id && selectedIds.length === 0;
             const startHead = xl.startHead || "none";
             const endHead = xl.endHead || "arrow";
@@ -2585,7 +2605,7 @@ export function App() {
             const pathInfo = crossLinkPathMap.get(xl.id);
             if (!pathInfo || !pathInfo.forceLabelAbove) return null;
             const { labelX, labelY } = pathInfo;
-            const color = xl.color || "#f59e0b";
+            const color = xl.color || "#0d9488";
             const handlers = makeSelectHandlers(xl.id);
             return (
               <g key={`elevated-lbl-${xl.id}`}>{renderLabelText(xl, labelX, labelY, color, handlers)}</g>
@@ -2610,7 +2630,7 @@ export function App() {
                 <path
                   d={`M ${sx} ${sy} Q ${cx} ${cy} ${tx} ${ty}`}
                   fill="none"
-                  stroke="#f59e0b"
+                  stroke="#0d9488"
                   strokeWidth={2.4}
                   strokeDasharray="6 5"
                   strokeLinecap="round"
@@ -2868,6 +2888,7 @@ export function App() {
         onSelectMap={async (id) => {
           const loaded = await loadMapDual(id);
           if (loaded) {
+            setMissingNotice(null);
             pendingNewNodeRef.current = null;
             setDoc(loaded);
             setPast([]);
@@ -2876,6 +2897,11 @@ export function App() {
             setSelectedCrossLinkId(null);
             setEditingId(null);
             announce(`Loaded "${loaded.title}"`);
+          } else {
+            setMissingNotice({
+              title: "Mind map not found",
+              detail: "That mind map could not be loaded or may have been deleted.",
+            });
           }
         }}
         onCreateNewMap={async () => {
@@ -3054,6 +3080,106 @@ export function App() {
           >
             {canvasWorldContent}
           </div>
+
+          {!missingNotice && (doc.rootIds.length === 0 || Object.keys(doc.nodes).length === 0) && (
+            <div
+              className="mf-canvas-empty-state"
+              role="region"
+              aria-label="Empty mind map"
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              <img
+                src={lazyBearEmptyUrl}
+                alt="Lazy Bear lounging beside a mind map with a microphone and chat bubble"
+                width={180}
+                height={180}
+                decoding="async"
+                className="mf-bear-illustration"
+              />
+              <h2>Just speak or type — let AI map it</h2>
+              <p>
+                Ask Lazy Bear using your microphone, an audio clip, or text, or drop a floating
+                node to start mapping manually.
+              </p>
+              <div className="mf-canvas-empty-actions">
+                <button
+                  type="button"
+                  className="mf-btn mf-btn-primary"
+                  onClick={() => setLlmChatOpen(true)}
+                >
+                  <Mic size={15} aria-hidden="true" />
+                  <span>Ask AI (Audio or Text)</span>
+                </button>
+                <button
+                  type="button"
+                  className="mf-chip-btn"
+                  onClick={handleAddDetachedRootNode}
+                >
+                  <PlusSquare size={15} aria-hidden="true" />
+                  <span>Add Floating Node</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {missingNotice && (
+            <div
+              className="mf-missing-state-overlay"
+              role="region"
+              aria-label={missingNotice.title}
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              <img
+                src={lazyBear404Url}
+                alt="Lazy Bear looking curiously at a detached mind-map node"
+                width={168}
+                height={168}
+                decoding="async"
+                className="mf-bear-illustration"
+              />
+              <h2>{missingNotice.title}</h2>
+              <p>{missingNotice.detail}</p>
+              <div className="mf-canvas-empty-actions">
+                <button
+                  type="button"
+                  className="mf-btn mf-btn-primary"
+                  onClick={() => {
+                    if (missingNotice.isRoute404 && typeof window !== "undefined") {
+                      window.history.replaceState(null, "", "/");
+                    }
+                    setMissingNotice(null);
+                  }}
+                >
+                  <span>Back to Workspace</span>
+                </button>
+                <button
+                  type="button"
+                  className="mf-chip-btn"
+                  onClick={async () => {
+                    const title = `Mind Map ${maps.length + 1}`;
+                    const fresh = createBlankMap(title);
+                    await performSave(fresh, false);
+                    pendingNewNodeRef.current = null;
+                    setDoc(fresh);
+                    setPast([]);
+                    setFuture([]);
+                    setSelectedIds([fresh.rootIds[0]]);
+                    setSelectedCrossLinkId(null);
+                    setEditingId(fresh.rootIds[0]);
+                    await refreshMapList(fresh);
+                    if (missingNotice.isRoute404 && typeof window !== "undefined") {
+                      window.history.replaceState(null, "", "/");
+                    }
+                    setMissingNotice(null);
+                    announce(`Created "${title}"`);
+                  }}
+                >
+                  <PlusSquare size={15} aria-hidden="true" />
+                  <span>New Map</span>
+                </button>
+              </div>
+            </div>
+          )}
 
           {crossLinkSourceId && doc.nodes[crossLinkSourceId] && (
             <div
