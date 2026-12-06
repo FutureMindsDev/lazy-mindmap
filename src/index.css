@@ -2654,6 +2654,41 @@ button svg[class*="lucide-chevron"] {
   bottom: -4px;
 }
 
+.mf-node-resize-nw,
+.mf-node-resize-ne,
+.mf-node-resize-sw,
+.mf-node-resize-se {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  z-index: 7;
+  touch-action: none;
+}
+
+.mf-node-resize-nw {
+  top: -5px;
+  left: -5px;
+  cursor: nwse-resize;
+}
+
+.mf-node-resize-ne {
+  top: -5px;
+  right: -5px;
+  cursor: nesw-resize;
+}
+
+.mf-node-resize-sw {
+  bottom: -5px;
+  left: -5px;
+  cursor: nesw-resize;
+}
+
+.mf-node-resize-se {
+  bottom: -5px;
+  right: -5px;
+  cursor: nwse-resize;
+}
+
 .mf-quick-add-btn {
   position: absolute;
   top: 50%;
@@ -5750,6 +5785,34 @@ button svg[class*="lucide-chevron"] {
   .mf-node-resize-n {
     height: 24px;
     top: -12px;
+  }
+
+  .mf-node-resize-nw,
+  .mf-node-resize-ne,
+  .mf-node-resize-sw,
+  .mf-node-resize-se {
+    width: 24px;
+    height: 24px;
+  }
+
+  .mf-node-resize-nw {
+    top: -12px;
+    left: -12px;
+  }
+
+  .mf-node-resize-ne {
+    top: -12px;
+    right: -12px;
+  }
+
+  .mf-node-resize-sw {
+    bottom: -12px;
+    left: -12px;
+  }
+
+  .mf-node-resize-se {
+    bottom: -12px;
+    right: -12px;
   }
 
   .mf-img-resize-handle {
