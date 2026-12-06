@@ -1,4 +1,5 @@
 import type { LlmNodeChangeRecord } from "../../types/mindmap";
+import { t } from "../../i18n";
 
 export function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -30,14 +31,14 @@ export function formatDateTime(iso: string): string {
 export function actionLabel(action: LlmNodeChangeRecord["action"]): string {
   switch (action) {
     case "modified":
-      return "Modified";
+      return t("ai.chat.actionModified");
     case "created_under":
-      return "Added under";
+      return t("ai.chat.actionCreatedUnder");
     case "created_root":
-      return "New root";
+      return t("ai.chat.actionCreatedRoot");
     case "created_node":
     default:
-      return "Created";
+      return t("ai.chat.actionCreatedNode");
   }
 }
 

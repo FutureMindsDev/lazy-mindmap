@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
+import { useI18n } from "../i18n/I18nContext";
 
 interface NativeDialogProps {
   open: boolean;
@@ -16,6 +17,7 @@ interface NativeDialogProps {
  * - Resets dialog.returnValue = '' on close
  */
 export function NativeDialog({ open, onClose, title, children, maxWidth }: NativeDialogProps) {
+  const { t } = useI18n();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
 
@@ -86,7 +88,7 @@ export function NativeDialog({ open, onClose, title, children, maxWidth }: Nativ
             type="submit"
             value="close"
             className="mf-btn"
-            aria-label={`Close ${title}`}
+            aria-label={t("common.closeNamed", { title })}
             autoFocus
           >
             <X size={18} aria-hidden="true" />

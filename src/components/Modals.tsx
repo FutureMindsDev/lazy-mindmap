@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ClipboardEvent } from "react";
 import { Clock, Keyboard, RotateCcw, X } from "lucide-react";
+import { useI18n } from "../i18n/I18nContext";
 import type { NodeImage } from "../types/mindmap";
 import { extractMarkdownFromClipboard } from "../utils/llmMathNormalizer";
 import { LoadingSpinner } from "./LoadingSpinner";
@@ -14,74 +15,75 @@ export function ShortcutsModal({
   onClose: () => void;
   onReplayTour?: () => void;
 }) {
+  const { t } = useI18n();
   const sections = [
     {
-      title: "Node Creation & Structure",
+      title: t("modals.secStructure"),
       items: [
-        ["Tab", "Add child (horizontal) / sibling (org-chart)"],
-        ["Enter", "Add sibling below (horizontal) / child (org-chart)"],
-        ["Shift + Enter", "Add sibling above"],
-        ["Shift + Tab", "Insert parent node"],
-        ["Backspace / Delete", "Delete selected node(s)"],
-        ["Ctrl/Cmd + D", "Insert detached root node"],
-        ["D", "Detach selected node into root"],
-        ["Ctrl/Cmd + Up/Down", "Move sibling up / down"],
-        ["Ctrl/Cmd + Left/Right", "Move branch left / right of parent"],
-        ["Drag node", "Reorder sibling, flip side, or reparent"],
+        ["Tab", t("modals.scAddChild")],
+        ["Enter", t("modals.scAddSibling")],
+        ["Shift + Enter", t("modals.scAddSiblingAbove")],
+        ["Shift + Tab", t("modals.scInsertParent")],
+        ["Backspace / Delete", t("modals.scDeleteNodes")],
+        ["Ctrl/Cmd + D", t("modals.scDetachedRoot")],
+        ["D", t("modals.scDetachNode")],
+        ["Ctrl/Cmd + Up/Down", t("modals.scMoveSibling")],
+        ["Ctrl/Cmd + Left/Right", t("modals.scMoveBranch")],
+        [t("modals.scDragKey"), t("modals.scDragNode")],
       ],
     },
     {
-      title: "Editing, Media & Styling",
+      title: t("modals.secEditing"),
       items: [
-        ["Click Selected / DblClick / Space / F2", "Edit node (Markdown + Live Preview)"],
-        ["Shift + Enter (editing)", "Insert line break"],
-        ["I", "Add / upload photo to node"],
-        ["A", "Open Notes & Attachments drawer"],
-        ["Shift + Space", "Node color & shape style picker"],
-        ["Shift + S", "Add / toggle stickers"],
-        ["Alt + X + Click", "Add cross-link arrow to another node"],
-        ["T / Shift+T / Alt+T", "Increase / Decrease / Reset font size"],
-        ["Shift + Ctrl + L / E / R", "Align Left / Center / Right"],
+        [t("modals.scEditTriggerKey"), t("modals.scEditNode")],
+        [t("modals.scLineBreakKey"), t("modals.scLineBreak")],
+        ["I", t("modals.scAddPhoto")],
+        ["A", t("modals.scOpenDrawer")],
+        ["Shift + Space", t("modals.scStylePicker")],
+        ["Shift + S", t("modals.scStickers")],
+        [t("modals.scCrossLinkKey"), t("modals.scCrossLink")],
+        ["T / Shift+T / Alt+T", t("modals.scFontSize")],
+        ["Shift + Ctrl + L / E / R", t("modals.scAlign")],
       ],
     },
     {
-      title: "Selection, Navigation & Folding",
+      title: t("modals.secNavigation"),
       items: [
-        ["Ctrl/Cmd + A", "Select all nodes"],
-        ["Arrow Keys", "Navigate nodes"],
-        ["Shift + Arrow Keys", "Extend multi-selection"],
-        ["{  (Shift + [)", "Select node + entire subtree"],
-        ["[", "Select subtree only"],
-        ["=", "Select all siblings"],
-        ["F", "Fold / unfold selected subtree"],
-        ["Alt + 1 .. 9", "Collapse/expand map to outline level 1..9"],
-        ["Alt + 0 / Shift + F", "Expand all collapsed nodes"],
+        ["Ctrl/Cmd + A", t("modals.scSelectAll")],
+        [t("modals.scArrowKeys"), t("modals.scArrowNav")],
+        [t("modals.scShiftArrowKeys"), t("modals.scExtendSelect")],
+        ["{  (Shift + [)", t("modals.scSelectNodeSubtree")],
+        ["[", t("modals.scSelectSubtreeOnly")],
+        ["=", t("modals.scSelectSiblings")],
+        ["F", t("modals.scFoldUnfold")],
+        ["Alt + 1 .. 9", t("modals.scCollapseLevel")],
+        ["Alt + 0 / Shift + F", t("modals.scExpandAll")],
       ],
     },
     {
-      title: "Canvas, Clipboard & Themes",
+      title: t("modals.secCanvas"),
       items: [
-        ["V / H", "Select tool / Hand pan tool"],
-        ["Ctrl/Cmd + 0 / 1", "Recenter (100%) / Fit map"],
-        ["Scroll / Shift+Scroll / Ctrl+Scroll", "Pan V / Pan H / Zoom"],
-        ["U or Ctrl/Cmd + Z", "Undo"],
-        ["R / Ctrl+Y / Ctrl+Shift+Z", "Redo"],
-        ["Ctrl/Cmd + C / X / V", "Copy / Cut / Smart-Paste node or photo/LLM"],
-        ["Ctrl/Cmd + Shift + V", "Open AI Assistant Chat (or MD Subtree)"],
-        ["Alt + D / Alt + M", "Toggle Light-Dark / Cycle Theme"],
-        ["Alt + L", "Tidy Up arrange (grid align & resolve overlaps)"],
-        ["Ctrl/Cmd + F", "Search nodes (Enter / Shift+Enter to cycle)"],
-        ["Ctrl/Cmd + S", "Save map"],
+        ["V / H", t("modals.scTools")],
+        ["Ctrl/Cmd + 0 / 1", t("modals.scZoomFit")],
+        ["Scroll / Shift+Scroll / Ctrl+Scroll", t("modals.scPanZoom")],
+        ["U or Ctrl/Cmd + Z", t("modals.scUndo")],
+        ["R / Ctrl+Y / Ctrl+Shift+Z", t("modals.scRedo")],
+        ["Ctrl/Cmd + C / X / V", t("modals.scClipboard")],
+        ["Ctrl/Cmd + Shift + V", t("modals.scAiAssistant")],
+        ["Alt + D / Alt + M", t("modals.scLightDarkTheme")],
+        ["Alt + L", t("modals.scTidyUp")],
+        ["Ctrl/Cmd + F", t("modals.scSearch")],
+        ["Ctrl/Cmd + S", t("modals.scSaveMap")],
       ],
     },
   ];
 
   return (
-    <NativeDialog open={open} onClose={onClose} title="MindMup Keyboard Shortcuts (Ctrl + /)" maxWidth="840px">
+    <NativeDialog open={open} onClose={onClose} title={t("modals.shortcutsTitle")} maxWidth="840px">
       {onReplayTour && (
         <div className="mf-shortcuts-tour-bar">
           <span className="mf-shortcuts-tour-copy">
-            Want a quick interactive walkthrough of the essential shortcuts and retention policy?
+            {t("modals.replayTourCopy")}
           </span>
           <button
             type="button"
@@ -92,7 +94,7 @@ export function ShortcutsModal({
             }}
           >
             <RotateCcw size={14} aria-hidden="true" />
-            <span>Replay Shortcuts Tour</span>
+            <span>{t("modals.replayTourBtn")}</span>
           </button>
         </div>
       )}
@@ -124,6 +126,7 @@ export function ImagePickerModal({
   onUploadFiles: (files: FileList) => Promise<void>;
   onAddImageUrl: (url: string, caption?: string) => void;
 }) {
+  const { t } = useI18n();
   const [url, setUrl] = useState("");
   const [caption, setCaption] = useState("");
   const [uploading, setUploading] = useState(false);
@@ -133,11 +136,11 @@ export function ImagePickerModal({
   }, [open]);
 
   return (
-    <NativeDialog open={open} onClose={onClose} title="Add Photo / Image to Node (I)" maxWidth="480px">
+    <NativeDialog open={open} onClose={onClose} title={t("modals.imagePickerTitle")} maxWidth="480px">
       <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
         <div>
           <label htmlFor="mf-upload-photo" style={{ fontWeight: 600, fontSize: "0.85rem" }}>
-            Upload from computer (PNG, JPEG, WebP, GIF, SVG)
+            {t("modals.uploadFromComputer")}
           </label>
           <input
             id="mf-upload-photo"
@@ -162,11 +165,11 @@ export function ImagePickerModal({
           {uploading && (
             <div className="mf-upload-status" role="status" aria-live="polite">
               <LoadingSpinner size={16} />
-              <span>Uploading image…</span>
+              <span>{t("modals.uploadingImage")}</span>
             </div>
           )}
           <p style={{ fontSize: "0.78rem", color: "var(--text-muted)", margin: "6px 0 0" }}>
-            Tip: You can also drag &amp; drop an image onto any node or press Ctrl/Cmd+V with a screenshot on your clipboard.
+            {t("modals.imageUploadTip")}
           </p>
         </div>
 
@@ -184,12 +187,12 @@ export function ImagePickerModal({
           style={{ display: "flex", flexDirection: "column", gap: 8 }}
         >
           <label htmlFor="mf-img-url" style={{ fontWeight: 600, fontSize: "0.85rem" }}>
-            Or embed Image URL
+            {t("modals.embedImageUrl")}
           </label>
           <input
             id="mf-img-url"
             type="url"
-            placeholder="https://example.com/diagram.png"
+            placeholder={t("modals.imageUrlPlaceholder")}
             value={url}
             onChange={(e) => setUrl(e.target.value)}
             style={{
@@ -202,7 +205,7 @@ export function ImagePickerModal({
           />
           <input
             type="text"
-            placeholder="Optional caption / alt text"
+            placeholder={t("modals.imageCaptionPlaceholder")}
             value={caption}
             onChange={(e) => setCaption(e.target.value)}
             style={{
@@ -214,7 +217,7 @@ export function ImagePickerModal({
             }}
           />
           <button type="submit" className="mf-btn mf-btn-primary" style={{ alignSelf: "flex-end" }}>
-            Insert Image URL
+            {t("modals.insertImageUrl")}
           </button>
         </form>
       </div>
@@ -233,6 +236,7 @@ export function SubtreePasteModal({
   initialMarkdown: string;
   onConfirm: (markdown: string) => void;
 }) {
+  const { t } = useI18n();
   const [text, setText] = useState(initialMarkdown);
 
   useEffect(() => {
@@ -253,14 +257,12 @@ export function SubtreePasteModal({
     <NativeDialog
       open={open}
       onClose={onClose}
-      title="Paste LLM Response as Mind Map Subtree (Ctrl + Shift + V)"
+      title={t("modals.subtreeModalTitle")}
       maxWidth="640px"
     >
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         <p style={{ margin: 0, fontSize: "0.84rem", color: "var(--text-muted)" }}>
-          Paste structured output from ChatGPT, Claude, Gemini, DeepSeek, or Grok. Headings, nested bullets,
-          LaTeX math (<code>$...$</code>, <code>\(...\)</code>, <code>\[...\]</code>, <code>\begin&#123;align&#125;</code>),
-          and fenced code blocks are automatically branched under the selected node.
+          {t("modals.subtreeModalDesc")}
         </p>
         <textarea
           rows={11}
@@ -288,7 +290,7 @@ export function SubtreePasteModal({
               onClose();
             }}
           >
-            Cancel
+            {t("common.cancel")}
           </button>
           <button
             type="button"
@@ -301,7 +303,7 @@ export function SubtreePasteModal({
               onClose();
             }}
           >
-            Build Subtree Branches
+            {t("modals.buildSubtreeBranches")}
           </button>
         </div>
       </div>
@@ -316,11 +318,13 @@ export function ImageLightboxModal({
   image: NodeImage | null;
   onClose: () => void;
 }) {
+  const { t } = useI18n();
+
   return (
     <NativeDialog
       open={Boolean(image)}
       onClose={onClose}
-      title={image?.caption || image?.name || "Photo Preview"}
+      title={image?.caption || image?.name || t("modals.photoPreview")}
       maxWidth="90vw"
     >
       {image && (
@@ -331,7 +335,7 @@ export function ImageLightboxModal({
             style={{ maxWidth: "100%", maxHeight: "72vh", borderRadius: 8 }}
           />
           <a href={image.url} target="_blank" rel="noopener noreferrer" download={image.name} className="mf-btn mf-btn-primary">
-            Download Original
+            {t("modals.downloadOriginal")}
           </a>
         </div>
       )}
@@ -339,24 +343,6 @@ export function ImageLightboxModal({
   );
 }
 
-const ONBOARDING_COACH_SHORTCUTS = [
-  { keycap: "Tab", label: "Add child", title: "Add a child node" },
-  { keycap: "Enter", label: "Add sibling", title: "Add a sibling node" },
-  { keycap: "Shift+Tab", label: "Insert parent", title: "Insert a parent node" },
-  {
-    keycap: "I",
-    label: "Edit / photo",
-    title: "Press I to add/edit a photo, or Space / F2 to edit node text",
-  },
-  { keycap: "Ctrl+F", label: "Search", title: "Search nodes, formulas, or code" },
-  { keycap: "Ctrl+/", label: "All shortcuts", title: "Open full keyboard shortcuts sheet" },
-];
-
-/**
- * Lightweight, non-blocking keyboard shortcut coach marks for first-time guests.
- * Uses a non-modal native <dialog> (dialog.show(), never showModal()) so the canvas
- * stays interactive and focus is never trapped.
- */
 export function GuestOnboardingCoach({
   open,
   onDismiss,
@@ -368,9 +354,23 @@ export function GuestOnboardingCoach({
   onOpenAllShortcuts: () => void;
   onOpenTerms?: () => void;
 }) {
+  const { t } = useI18n();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const descId = useId();
+
+  const coachShortcuts = [
+    { keycap: "Tab", label: t("modals.onboardingAddChild"), title: t("nodeToolbar.addChild") },
+    { keycap: "Enter", label: t("modals.onboardingAddSibling"), title: t("nodeToolbar.addSibling") },
+    { keycap: "Shift+Tab", label: t("modals.onboardingInsertParent"), title: t("nodeToolbar.insertParent") },
+    {
+      keycap: "I",
+      label: t("modals.onboardingEditPhoto"),
+      title: t("modals.onboardingEditPhotoTitle"),
+    },
+    { keycap: "Ctrl+F", label: t("modals.onboardingSearch"), title: t("topbar.searchNodesAria") },
+    { keycap: "Ctrl+/", label: t("modals.onboardingAllShortcuts"), title: t("modals.shortcutsTitle") },
+  ];
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -415,12 +415,12 @@ export function GuestOnboardingCoach({
           <span className="mf-onboarding-badge" aria-hidden="true">
             <Keyboard size={15} />
           </span>
-          <h2 id={titleId}>Quick Keyboard Tour</h2>
+          <h2 id={titleId}>{t("modals.onboardingTitle")}</h2>
         </div>
         <button
           type="button"
           className="mf-btn mf-onboarding-close"
-          aria-label="Close keyboard shortcuts tour"
+          aria-label={t("modals.onboardingCloseAria")}
           onClick={onDismiss}
         >
           <X size={15} aria-hidden="true" />
@@ -428,11 +428,11 @@ export function GuestOnboardingCoach({
       </div>
 
       <p id={descId} className="mf-onboarding-sub">
-        Map faster with core shortcuts — click the canvas or press <kbd className="mf-kbd">Esc</kbd> anytime to dismiss.
+        {t("modals.onboardingSub")}
       </p>
 
-      <ul className="mf-onboarding-shortcuts" aria-label="Essential keyboard shortcuts">
-        {ONBOARDING_COACH_SHORTCUTS.map((item) => (
+      <ul className="mf-onboarding-shortcuts" aria-label={t("modals.onboardingListAria")}>
+        {coachShortcuts.map((item) => (
           <li key={item.keycap} className="mf-onboarding-shortcut-item" title={item.title}>
             <kbd className="mf-kbd">{item.keycap}</kbd>
             <span>{item.label}</span>
@@ -443,9 +443,7 @@ export function GuestOnboardingCoach({
       <div className="mf-onboarding-retention" role="note">
         <Clock size={14} aria-hidden="true" className="mf-onboarding-retention-icon" />
         <p>
-          <strong>90-day inactivity notice:</strong> Data inactive for 90 days is deleted for both
-          guest and logged-in users. Logged-in users receive reminder emails at their registered
-          email address before deletion.
+          <strong>{t("modals.onboardingRetentionLabel")}</strong> {t("modals.onboardingRetentionBody")}
           {onOpenTerms && (
             <>
               {" "}
@@ -457,7 +455,7 @@ export function GuestOnboardingCoach({
                   onOpenTerms();
                 }}
               >
-                Terms
+                {t("modals.onboardingTermsBtn")}
               </button>
             </>
           )}
@@ -473,14 +471,14 @@ export function GuestOnboardingCoach({
             onOpenAllShortcuts();
           }}
         >
-          All shortcuts
+          {t("modals.onboardingAllShortcuts")}
         </button>
         <div className="mf-onboarding-actions-right">
           <button type="button" className="mf-btn" onClick={onDismiss}>
-            Skip
+            {t("modals.onboardingSkip")}
           </button>
           <button type="button" className="mf-btn mf-btn-primary" onClick={onDismiss}>
-            Got it
+            {t("modals.onboardingGotIt")}
           </button>
         </div>
       </div>

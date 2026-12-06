@@ -44,6 +44,7 @@ import {
   type SpeechRecognitionLike,
 } from "../../utils/voiceInput";
 import { LazyBearMark } from "../LazyBearLockup";
+import { useI18n } from "../../i18n/I18nContext";
 import { actionLabel, formatFileSize, formatTime } from "./formatters";
 
 interface AiChatViewProps {
@@ -117,6 +118,7 @@ export function AiChatView({
   onRequestQuotaIncrease,
   onAnnounce,
 }: AiChatViewProps) {
+  const { t } = useI18n();
   const inputId = useId();
   const audioFileInputRef = useRef<HTMLInputElement>(null);
   const promptRef = useRef(prompt);
@@ -221,7 +223,7 @@ export function AiChatView({
         }
         setVoiceMode("idle");
         setRecordingSeconds(0);
-        setVoiceFeedback("Audio recording failed. You can upload an audio clip instead.");
+        setVoiceFeedback(t("ai.chat.voiceRecordFailed"));
       };
 
       recorder.onstop = () => {
@@ -246,7 +248,7 @@ export function AiChatView({
               type: finalMime,
             });
             void onFilesSelectedRef.current([file]);
-            onAnnounceRef.current("Attached voice recording for AI");
+            onAnnounceRef.current(t("ai.chat.voiceAttached"));
           }
         }
       };
@@ -258,12 +260,12 @@ export function AiChatView({
       recordTimerRef.current = window.setInterval(() => {
         setRecordingSeconds((s) => s + 1);
       }, 1000);
-      onAnnounceRef.current("Recording audio prompt");
+      onAnnounceRef.current(t("ai.chat.voiceRecording"));
     } catch (err) {
       const msg =
         err instanceof DOMException && (err.name === "NotAllowedError" || err.name === "PermissionDeniedError")
-          ? "Microphone permission was denied. You can upload an audio clip instead."
-          : "Could not access microphone. You can upload an audio clip instead.";
+          ? t("ai.chat.voiceMicDenied")
+          : t("ai.chat.voiceMicError");
       setVoiceMode("idle");
       setVoiceFeedback(msg);
       onAnnounceRef.current(msg);
@@ -273,7 +275,7 @@ export function AiChatView({
   const handleToggleVoice = async () => {
     if (voiceMode === "dictating") {
       stopVoiceCapture(true);
-      onAnnounce("Stopped voice dictation");
+      onAnnounce(t("ai.chat.voiceDictationStopped"));
       return;
     }
     if (voiceMode === "recording") {
@@ -320,18 +322,18 @@ export function AiChatView({
 
           if (code === "aborted") return;
           if (code === "not-allowed" || code === "service-not-allowed") {
-            setVoiceFeedback("Microphone permission blocked. Upload an audio clip or allow mic access.");
+            setVoiceFeedback(t("ai.chat.voiceMicBlocked"));
             return;
           }
           if (code === "no-speech") {
-            setVoiceFeedback("No speech detected — tap the mic to try again.");
+            setVoiceFeedback(t("ai.chat.voiceNoSpeech"));
             return;
           }
           if (isMediaRecorderSupported()) {
-            setVoiceFeedback("Speech-to-text unavailable; recording audio clip instead.");
+            setVoiceFeedback(t("ai.chat.voiceFallbackRecord"));
             void startMediaRecording();
           } else {
-            setVoiceFeedback("Voice dictation unavailable in this browser. Upload an audio clip instead.");
+            setVoiceFeedback(t("ai.chat.voiceUnavailable"));
           }
         };
 
@@ -346,7 +348,7 @@ export function AiChatView({
         recognitionRef.current = recognition;
         setVoiceMode("dictating");
         recognition.start();
-        onAnnounce("Listening for voice prompt");
+        onAnnounce(t("ai.chat.voiceListening"));
         return;
       } catch {
         recognitionRef.current = null;
@@ -359,7 +361,7 @@ export function AiChatView({
       return;
     }
 
-    setVoiceFeedback("Live microphone capture is unavailable here — pick an audio file to send.");
+    setVoiceFeedback(t("ai.chat.voicePickFile"));
     audioFileInputRef.current?.click();
   };
 
@@ -383,29 +385,26 @@ export function AiChatView({
 
   return (
     <>
-      <div className="mf-llm-messages" role="log" aria-live="polite" aria-label="Chat messages">
+      <div className="mf-llm-messages" role="log" aria-live="polite" aria-label={t("ai.chat.messagesAria")}>
         {messages.length === 0 && (
           <div className="mf-llm-empty-state">
             <img
               src={lazyBearEmptyUrl}
-              alt="Lazy Bear lounging beside a mind map with a microphone and chat bubble"
+              alt={t("ai.chat.emptyTitle")}
               width={168}
               height={168}
               loading="lazy"
               decoding="async"
               className="mf-bear-illustration"
             />
-            <h4>Just speak or type — let AI map it</h4>
-            <p>
-              Tap the microphone to dictate, attach an audio clip or any file (PDFs, images, docs,
-              code), or type a prompt — Lazy Bear will branch and update matching nodes for you.
-            </p>
+            <h4>{t("ai.chat.emptyTitle")}</h4>
+            <p>{t("ai.chat.emptyDesc")}</p>
             <button
               type="button"
               className="mf-chip-btn"
               onClick={onOpenClassicMarkdownPaste}
             >
-              Or paste raw Markdown as Subtree (offline)
+              {t("ai.chat.pasteRawMdBtn")}
             </button>
           </div>
         )}
@@ -429,10 +428,10 @@ export function AiChatView({
               <div className="mf-llm-msg-header">
                 <span className="mf-llm-msg-role">
                   {msg.role === "user"
-                    ? "You"
+                    ? t("ai.chat.roleYou")
                     : msg.role === "error"
-                    ? "API Error"
-                    : "LazyMindmap AI"}
+                    ? t("ai.chat.roleError")
+                    : t("ai.chat.roleAssistant")}
                 </span>
                 <span className="mf-llm-msg-time">{formatTime(msg.createdAt)}</span>
               </div>
@@ -450,13 +449,13 @@ export function AiChatView({
                       aria-disabled={sending || uploadingFiles ? "true" : undefined}
                       onClick={() => void onRetryError(msg.id)}
                     >
-                      <RotateCcw size={12} aria-hidden="true" /> Retry
+                      <RotateCcw size={12} aria-hidden="true" /> {t("common.retry")}
                     </button>
                     {(code === "AUTH_REQUIRED" ||
                       code === "EMAIL_NOT_VERIFIED" ||
                       (!account.authenticated && code === "AI_QUOTA_EXCEEDED")) && (
                       <button type="button" className="mf-chip-btn" onClick={onOpenAuth}>
-                        <UserCheck size={12} aria-hidden="true" /> Sign In / Verify
+                        <UserCheck size={12} aria-hidden="true" /> {t("ai.chat.signInVerify")}
                       </button>
                     )}
                     {account.authenticated && isQuotaCode && onRequestQuotaIncrease && (
@@ -465,7 +464,7 @@ export function AiChatView({
                         className="mf-chip-btn"
                         onClick={() => onRequestQuotaIncrease("ai")}
                       >
-                        <Sparkles size={12} aria-hidden="true" /> Request Higher Quota
+                        <Sparkles size={12} aria-hidden="true" /> {t("ai.chat.requestQuota")}
                       </button>
                     )}
                     {isByokPromptCode && (
@@ -474,11 +473,11 @@ export function AiChatView({
                         className="mf-chip-btn"
                         onClick={onSwitchToByokAndOpenSettings}
                       >
-                        <KeyRound size={12} aria-hidden="true" /> Use BYOK (Free)
+                        <KeyRound size={12} aria-hidden="true" /> {t("ai.chat.useByok")}
                       </button>
                     )}
                     <button type="button" className="mf-chip-btn" onClick={onOpenSettings}>
-                      <KeyRound size={12} aria-hidden="true" /> AI Settings
+                      <KeyRound size={12} aria-hidden="true" /> {t("ai.chat.aiSettings")}
                     </button>
                     {msg.rawError && (
                       <button
@@ -491,7 +490,7 @@ export function AiChatView({
                         ) : (
                           <ChevronRight size={12} aria-hidden="true" />
                         )}
-                        Raw API response
+                        {t("ai.chat.rawResponse")}
                       </button>
                     )}
                   </div>
@@ -545,7 +544,7 @@ export function AiChatView({
                   {msg.affectedNodes && msg.affectedNodes.length > 0 && (
                     <div className="mf-llm-affected-box">
                       <div className="mf-llm-affected-title">
-                        Nodes Modified / Created ({msg.affectedNodes.length})
+                        {t("ai.chat.affectedNodes", { count: msg.affectedNodes.length })}
                       </div>
                       <div className="mf-llm-affected-chips">
                         {msg.affectedNodes.map((item, idx) => (
@@ -553,7 +552,7 @@ export function AiChatView({
                             key={`${item.nodeId}-${idx}`}
                             type="button"
                             className={`mf-llm-node-chip is-${item.action}`}
-                            title={`Click to focus node "${item.nodeLabel}"`}
+                            title={t("ai.chat.focusNodeTitle", { label: item.nodeLabel })}
                             onClick={() => onFocusNode(item.nodeId)}
                           >
                             <span className="mf-llm-node-action">
@@ -574,7 +573,7 @@ export function AiChatView({
         {sending && (
           <div className="mf-llm-msg is-assistant is-loading" role="status">
             <LazyBearMark size={26} animated />
-            <span>Lazy Bear is mapping your ideas…</span>
+            <span>{t("ai.chat.thinking")}</span>
           </div>
         )}
 
@@ -591,9 +590,9 @@ export function AiChatView({
       >
         <div
           className="mf-llm-target-preview"
-          title="Related existing nodes that will be considered for modification or branching"
+          title={t("ai.chat.targetPreviewTitle")}
         >
-          <span className="mf-llm-target-label">Target / Related Nodes:</span>
+          <span className="mf-llm-target-label">{t("ai.chat.targetPreviewLabel")}</span>
           <div className="mf-llm-target-chips">
             {relatedTargetNodes.map((n) => (
               <button
@@ -624,7 +623,7 @@ export function AiChatView({
                   <button
                     type="button"
                     className="mf-llm-staged-remove"
-                    aria-label={`Remove ${f.name}`}
+                    aria-label={t("ai.chat.removeFileAria", { name: f.name })}
                     onClick={() => onRemoveStagedFile(f.id)}
                   >
                     <X size={11} aria-hidden="true" />
@@ -643,10 +642,10 @@ export function AiChatView({
             <span className="mf-llm-voice-status-text">
               {voiceMode === "dictating"
                 ? interimTranscript
-                  ? `Listening: “${interimTranscript}”`
-                  : "Listening… speak naturally to fill your prompt."
+                  ? t("ai.chat.listeningInterim", { text: interimTranscript })
+                  : t("ai.chat.listeningReady")
                 : voiceMode === "recording"
-                ? `Recording audio clip (${formatDuration(recordingSeconds)})… tap Stop to attach.`
+                ? t("ai.chat.recordingClip", { duration: formatDuration(recordingSeconds) })
                 : voiceFeedback}
             </span>
             {voiceMode === "idle" && voiceFeedback && (
@@ -657,12 +656,12 @@ export function AiChatView({
                   onClick={() => audioFileInputRef.current?.click()}
                 >
                   <AudioLines size={12} aria-hidden="true" />
-                  <span>Upload audio clip</span>
+                  <span>{t("ai.chat.uploadAudioClip")}</span>
                 </button>
                 <button
                   type="button"
                   className="mf-btn mf-llm-voice-dismiss"
-                  aria-label="Dismiss voice notice"
+                  aria-label={t("ai.chat.dismissVoiceNotice")}
                   onClick={() => setVoiceFeedback(null)}
                 >
                   <X size={12} aria-hidden="true" />
@@ -674,14 +673,14 @@ export function AiChatView({
 
         <div className="mf-llm-input-wrap">
           <label htmlFor={inputId} className="sr-only">
-            Prompt for AI Mind Map Assistant
+            {t("ai.chat.promptAria")}
           </label>
           <textarea
             ref={textareaRef}
             id={inputId}
             rows={3}
             className="mf-llm-textarea"
-            placeholder="Speak with the mic or type what to map… (Enter to send, Shift+Enter for newline)"
+            placeholder={t("ai.chat.promptPlaceholder")}
             value={prompt}
             onChange={(e) => onUpdatePrompt(e.target.value)}
             onKeyDown={handleTextareaKeyDown}
@@ -730,17 +729,17 @@ export function AiChatView({
               aria-pressed={voiceMode !== "idle"}
               aria-label={
                 voiceMode === "dictating"
-                  ? "Stop voice dictation"
+                  ? t("ai.chat.stopDictation")
                   : voiceMode === "recording"
-                  ? "Stop audio recording"
-                  : "Speak prompt with microphone"
+                  ? t("ai.chat.stopRecording")
+                  : t("ai.chat.speakPromptAria")
               }
               title={
                 voiceMode === "dictating"
-                  ? "Stop voice dictation"
+                  ? t("ai.chat.stopDictation")
                   : voiceMode === "recording"
-                  ? "Stop & attach audio recording"
-                  : "Speak prompt (voice-to-text or audio clip)"
+                  ? t("ai.chat.stopAndAttach")
+                  : t("ai.chat.speakPromptTitle")
               }
               onClick={() => void handleToggleVoice()}
               disabled={sending || uploadingFiles}
@@ -752,17 +751,17 @@ export function AiChatView({
               )}
               <span>
                 {voiceMode === "dictating"
-                  ? "Stop"
+                  ? t("ai.chat.voiceStop")
                   : voiceMode === "recording"
                   ? formatDuration(recordingSeconds)
-                  : "Voice"}
+                  : t("ai.chat.voice")}
               </span>
             </button>
             <button
               type="button"
               className="mf-chip-btn"
-              title="Upload file or audio clip"
-              aria-label="Upload file or audio clip"
+              title={t("ai.chat.uploadFileTitle")}
+              aria-label={t("ai.chat.uploadFileTitle")}
               onClick={() => fileInputRef.current?.click()}
               disabled={uploadingFiles}
             >
@@ -771,15 +770,15 @@ export function AiChatView({
               ) : (
                 <Paperclip size={14} aria-hidden="true" />
               )}
-              <span>Upload File</span>
+              <span>{t("ai.chat.uploadFile")}</span>
             </button>
             <button
               type="button"
               className="mf-chip-btn"
-              title="Open offline Markdown to Subtree paste dialog"
+              title={t("ai.chat.mdPasteTitle")}
               onClick={onOpenClassicMarkdownPaste}
             >
-              MD Paste
+              {t("ai.chat.mdPaste")}
             </button>
           </div>
 
@@ -797,7 +796,7 @@ export function AiChatView({
             ) : (
               <Send size={15} aria-hidden="true" />
             )}
-            <span>{sending ? "Applying…" : "Send"}</span>
+            <span>{sending ? t("ai.chat.applying") : t("ai.chat.send")}</span>
           </button>
         </div>
 
@@ -806,7 +805,7 @@ export function AiChatView({
             type="button"
             className={`mf-llm-model-btn ${settingsOpen ? "is-active" : ""}`}
             aria-expanded={settingsOpen}
-            title="Active LLM model — click to open AI Settings"
+            title={t("ai.chat.modelBtnTitle")}
             onClick={onOpenSettings}
           >
             <Cpu size={14} aria-hidden="true" />

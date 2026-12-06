@@ -1,6 +1,6 @@
 # ADR-0006: Client-Side Internationalization (i18n) Strategy
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-04
 - **Target Sprint:** Sprint 6 *(Dedicated Session)*
 

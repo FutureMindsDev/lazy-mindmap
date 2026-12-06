@@ -46,6 +46,7 @@ import {
 } from "../utils/llmMindMapAgent";
 import { AiModelCombobox } from "./ai/AiModelCombobox";
 import { NativeDialog } from "./NativeDialog";
+import { useI18n } from "../i18n/I18nContext";
 
 type AdminTab = "users" | "ai";
 
@@ -69,6 +70,7 @@ export function AdminDashboardModal({
   onRefreshAccount,
   onAnnounce,
 }: AdminDashboardModalProps) {
+  const { t, translateError } = useI18n();
   const [tab, setTab] = useState<AdminTab>("users");
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -148,9 +150,14 @@ export function AdminDashboardModal({
       const ov = await fetchAdminOverview();
       setOverview(ov);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load admin overview.");
+      setError(
+        translateError(
+          (err as { code?: string })?.code,
+          err instanceof Error ? err.message : t("admin.errLoadOverview")
+        )
+      );
     }
-  }, []);
+  }, [t, translateError]);
 
   const loadUsers = useCallback(async () => {
     setLoadingUsers(true);
@@ -165,11 +172,16 @@ export function AdminDashboardModal({
       });
       setUsersData(res);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load users.");
+      setError(
+        translateError(
+          (err as { code?: string })?.code,
+          err instanceof Error ? err.message : t("admin.errLoadUsers")
+        )
+      );
     } finally {
       setLoadingUsers(false);
     }
-  }, [usersPage, usersPageSize, usersSearch, usersRoleFilter, usersStatusFilter]);
+  }, [usersPage, usersPageSize, usersSearch, usersRoleFilter, usersStatusFilter, t, translateError]);
 
   const applyAiConfigToState = useCallback((cfg: AdminAiConfig) => {
     setAiConfig(cfg);
@@ -205,9 +217,14 @@ export function AdminDashboardModal({
       const cfg = await fetchAdminAiConfig();
       applyAiConfigToState(cfg);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load AI configuration.");
+      setError(
+        translateError(
+          (err as { code?: string })?.code,
+          err instanceof Error ? err.message : t("admin.errLoadAi")
+        )
+      );
     }
-  }, [applyAiConfigToState]);
+  }, [applyAiConfigToState, t, translateError]);
 
   useEffect(() => {
     if (!open) return;
@@ -266,7 +283,10 @@ export function AdminDashboardModal({
             models: getProviderFallbackModels(provider),
             loading: false,
             source: "fallback",
-            error: err instanceof Error ? err.message : "Failed to load live models.",
+            error: translateError(
+              (err as { code?: string })?.code,
+              err instanceof Error ? err.message : t("admin.errLoadModels")
+            ),
           });
         }
       }
@@ -278,6 +298,8 @@ export function AdminDashboardModal({
       managedBaseUrl,
       trialApiKeyInput,
       managedApiKeyInput,
+      t,
+      translateError,
     ]
   );
 
@@ -319,7 +341,12 @@ export function AdminDashboardModal({
       onAnnounce(label);
       await Promise.all([loadUsers(), loadOverview(), onRefreshAccount()]);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to update user.");
+      setError(
+        translateError(
+          (err as { code?: string })?.code,
+          err instanceof Error ? err.message : t("admin.errUpdateUser")
+        )
+      );
     }
   };
 
@@ -349,11 +376,16 @@ export function AdminDashboardModal({
       applyAiConfigToState(res.config);
       setManagedApiKeyInput("");
       setTrialApiKeyInput("");
-      setNotice("Saved Admin Managed and Free Trial AI configurations.");
-      onAnnounce("Admin AI settings saved");
+      setNotice(t("admin.noticeSavedAi"));
+      onAnnounce(t("admin.toastSavedAi"));
       await onRefreshAccount();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save AI settings.");
+      setError(
+        translateError(
+          (err as { code?: string })?.code,
+          err instanceof Error ? err.message : t("admin.errSaveAi")
+        )
+      );
     } finally {
       setSavingAi(false);
     }
@@ -367,9 +399,14 @@ export function AdminDashboardModal({
         target === "managed" ? { clearManagedKey: true } : { clearTrialKey: true }
       );
       applyAiConfigToState(res.config);
-      setNotice(`Cleared vaulted ${target} API key.`);
+      setNotice(t("admin.noticeClearedKey", { target }));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to clear key.");
+      setError(
+        translateError(
+          (err as { code?: string })?.code,
+          err instanceof Error ? err.message : t("admin.errClearKey")
+        )
+      );
     } finally {
       setSavingAi(false);
     }
@@ -392,46 +429,58 @@ export function AdminDashboardModal({
         temperature,
       });
       const label = LLM_PROVIDER_META[res.provider || provider]?.label || provider;
-      setNotice(`${label} ${target} test passed on ${res.model}: "${res.reply}"`);
+      setNotice(
+        t("admin.noticeTestPassed", {
+          provider: label,
+          target,
+          model: res.model,
+          reply: res.reply,
+        })
+      );
     } catch (err) {
-      setError(err instanceof Error ? err.message : "AI key test request failed.");
+      setError(
+        translateError(
+          (err as { code?: string })?.code,
+          err instanceof Error ? err.message : t("admin.errTestKey")
+        )
+      );
     } finally {
       setTestingTarget(null);
     }
   };
 
   const usersTableVars = {
-    "--label-2": '"Trials"',
-    "--label-3": '"Monthly AI"',
-    "--label-4": '"Signals"',
-    "--label-5": '"Status"',
-    "--label-6": '"Actions"',
+    "--label-2": JSON.stringify(t("admin.colTrials")),
+    "--label-3": JSON.stringify(t("admin.colMonthlyAi")),
+    "--label-4": JSON.stringify(t("admin.colSignals")),
+    "--label-5": JSON.stringify(t("admin.colStatus")),
+    "--label-6": JSON.stringify(t("admin.colActions")),
   } as CSSProperties;
 
   const managedProviderMeta = LLM_PROVIDER_META[managedProvider];
   const trialProviderMeta = LLM_PROVIDER_META[trialProvider];
 
   return (
-    <NativeDialog open={open} onClose={onClose} title="Admin Dashboard" maxWidth="1040px">
+    <NativeDialog open={open} onClose={onClose} title={t("admin.title")} maxWidth="1040px">
       <div className="mf-admin-wrap">
         {overview && (
           <div className="mf-admin-kpis">
             <div className="mf-kpi-card">
-              <span>Total Users</span>
+              <span>{t("admin.totalUsers")}</span>
               <strong>{overview.totalUsers}</strong>
             </div>
             <div className="mf-kpi-card">
-              <span>Trials Used</span>
+              <span>{t("admin.trialsUsed")}</span>
               <strong>{overview.totalTrialsUsed}</strong>
             </div>
             <div className="mf-kpi-card">
-              <span>Monthly AI Calls</span>
+              <span>{t("admin.monthlyCalls")}</span>
               <strong>{overview.monthlyManagedCalls}</strong>
             </div>
           </div>
         )}
 
-        <div className="mf-admin-tabs" role="tablist" aria-label="Admin sections">
+        <div className="mf-admin-tabs" role="tablist" aria-label={t("admin.sectionsAria")}>
           <button
             type="button"
             role="tab"
@@ -439,7 +488,7 @@ export function AdminDashboardModal({
             className={`mf-chip-btn ${tab === "users" ? "is-active" : ""}`}
             onClick={() => setTab("users")}
           >
-            <Users size={14} aria-hidden="true" /> Users
+            <Users size={14} aria-hidden="true" /> {t("admin.tabUsers")}
           </button>
           <button
             type="button"
@@ -448,7 +497,7 @@ export function AdminDashboardModal({
             className={`mf-chip-btn ${tab === "ai" ? "is-active" : ""}`}
             onClick={() => setTab("ai")}
           >
-            <Sparkles size={14} aria-hidden="true" /> AI Keys &amp; Models
+            <Sparkles size={14} aria-hidden="true" /> {t("admin.tabAi")}
           </button>
         </div>
 
@@ -470,8 +519,8 @@ export function AdminDashboardModal({
             <div className="mf-admin-filters">
               <input
                 type="search"
-                aria-label="Search users"
-                placeholder="Search email, name, or UID…"
+                aria-label={t("admin.searchUsersAria")}
+                placeholder={t("admin.searchUsersPlaceholder")}
                 value={usersSearch}
                 onChange={(e) => {
                   setUsersSearch(e.target.value);
@@ -480,42 +529,42 @@ export function AdminDashboardModal({
               />
               <select
                 className="mf-select"
-                aria-label="Filter by role"
+                aria-label={t("admin.filterRoleAria")}
                 value={usersRoleFilter}
                 onChange={(e) => {
                   setUsersRoleFilter(e.target.value);
                   setUsersPage(1);
                 }}
               >
-                <option value="all">All Roles</option>
-                <option value="user">Users</option>
-                <option value="admin">Admins</option>
+                <option value="all">{t("admin.allRoles")}</option>
+                <option value="user">{t("admin.rolesUsers")}</option>
+                <option value="admin">{t("admin.rolesAdmins")}</option>
               </select>
               <select
                 className="mf-select"
-                aria-label="Filter by status"
+                aria-label={t("admin.filterStatusAria")}
                 value={usersStatusFilter}
                 onChange={(e) => {
                   setUsersStatusFilter(e.target.value);
                   setUsersPage(1);
                 }}
               >
-                <option value="all">All Statuses</option>
-                <option value="active">Active</option>
-                <option value="suspended">Suspended</option>
+                <option value="all">{t("admin.allStatuses")}</option>
+                <option value="active">{t("admin.statusActive")}</option>
+                <option value="suspended">{t("admin.statusSuspended")}</option>
               </select>
               <select
                 className="mf-select"
-                aria-label="Rows per page"
+                aria-label={t("admin.rowsPerPageAria")}
                 value={usersPageSize}
                 onChange={(e) => {
                   setUsersPageSize(Number(e.target.value));
                   setUsersPage(1);
                 }}
               >
-                <option value={10}>10 / page</option>
-                <option value={20}>20 / page</option>
-                <option value={50}>50 / page</option>
+                <option value={10}>{t("admin.perPage", { count: 10 })}</option>
+                <option value={20}>{t("admin.perPage", { count: 20 })}</option>
+                <option value={50}>{t("admin.perPage", { count: 50 })}</option>
               </select>
               <button type="button" className="mf-btn" onClick={() => void loadUsers()}>
                 <RefreshCw size={14} className={loadingUsers ? "mf-spin" : ""} aria-hidden="true" />
@@ -530,16 +579,16 @@ export function AdminDashboardModal({
             >
               <table style={usersTableVars}>
                 <caption id={usersCaptionId} className="sr-only">
-                  Registered LazyMindmap users (server-side paginated)
+                  {t("admin.tableCaption")}
                 </caption>
                 <thead>
                   <tr>
-                    <th scope="col">User</th>
-                    <th scope="col">Trials</th>
-                    <th scope="col">Monthly AI</th>
-                    <th scope="col">Signals</th>
-                    <th scope="col">Status</th>
-                    <th scope="col">Actions</th>
+                    <th scope="col">{t("admin.colUser")}</th>
+                    <th scope="col">{t("admin.colTrials")}</th>
+                    <th scope="col">{t("admin.colMonthlyAi")}</th>
+                    <th scope="col">{t("admin.colSignals")}</th>
+                    <th scope="col">{t("admin.colStatus")}</th>
+                    <th scope="col">{t("admin.colActions")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -549,12 +598,12 @@ export function AdminDashboardModal({
                         <div className="mf-cell-title">
                           {u.email || u.uid}
                           {u.role === "admin" && (
-                            <span className="mf-pill-badge is-admin">admin</span>
+                            <span className="mf-pill-badge is-admin">{t("admin.roleAdmin")}</span>
                           )}
                         </div>
                         <div className="mf-cell-sub">
-                          {u.displayName || "No name"} ·{" "}
-                          {u.emailVerified ? "Verified" : "Unverified"}
+                          {u.displayName || t("admin.noName")} ·{" "}
+                          {u.emailVerified ? t("admin.verified") : t("admin.unverified")}
                         </div>
                       </th>
                       <td>
@@ -563,18 +612,20 @@ export function AdminDashboardModal({
                       <td>
                         {u.quota.monthlyUsed} / {u.quota.monthlyLimit}
                         <div className="mf-cell-sub">
-                          Today: {u.quota.dailyUsed}/{u.quota.dailyLimit}
+                          {t("admin.todayUsage", { used: u.quota.dailyUsed, limit: u.quota.dailyLimit })}
                         </div>
                       </td>
                       <td>
                         {u.lastGeo?.country || "—"}
                         <div className="mf-cell-sub">
-                          {u.lastIpHashPrefix ? `IP#${u.lastIpHashPrefix}` : "No IP"}
+                          {u.lastIpHashPrefix ? `IP#${u.lastIpHashPrefix}` : t("admin.noIp")}
                           {u.hasDeviceSignal ? " · DevFP" : ""}
                         </div>
                       </td>
                       <td>
-                        <span className={`mf-status-pill is-${u.status}`}>{u.status}</span>
+                        <span className={`mf-status-pill is-${u.status}`}>
+                          {u.status === "suspended" ? t("admin.statusSuspended") : t("admin.statusActive")}
+                        </span>
                       </td>
                       <td>
                         <div className="mf-table-actions">
@@ -585,11 +636,11 @@ export function AdminDashboardModal({
                               void handleUserAction(
                                 u.uid,
                                 { resetTrials: true },
-                                `Reset AI trials for ${u.email || u.uid}`
+                                t("admin.noticeResetTrials", { user: u.email || u.uid })
                               )
                             }
                           >
-                            Reset Trials
+                            {t("admin.resetTrials")}
                           </button>
                           <button
                             type="button"
@@ -600,13 +651,13 @@ export function AdminDashboardModal({
                                 {
                                   status: u.status === "suspended" ? "active" : "suspended",
                                 },
-                                `${
-                                  u.status === "suspended" ? "Activated" : "Suspended"
-                                } ${u.email || u.uid}`
+                                u.status === "suspended"
+                                  ? t("admin.noticeActivated", { user: u.email || u.uid })
+                                  : t("admin.noticeSuspended", { user: u.email || u.uid })
                               )
                             }
                           >
-                            {u.status === "suspended" ? "Activate" : "Suspend"}
+                            {u.status === "suspended" ? t("admin.activate") : t("admin.suspend")}
                           </button>
                           <button
                             type="button"
@@ -615,11 +666,11 @@ export function AdminDashboardModal({
                               void handleUserAction(
                                 u.uid,
                                 { role: u.role === "admin" ? "user" : "admin" },
-                                `Updated role for ${u.email || u.uid}`
+                                t("admin.noticeUpdatedRole", { user: u.email || u.uid })
                               )
                             }
                           >
-                            <Shield size={11} /> {u.role === "admin" ? "Demote" : "Make Admin"}
+                            <Shield size={11} /> {u.role === "admin" ? t("admin.demote") : t("admin.makeAdmin")}
                           </button>
                         </div>
                       </td>
@@ -628,7 +679,7 @@ export function AdminDashboardModal({
                   {!loadingUsers && (usersData?.items.length || 0) === 0 && (
                     <tr>
                       <td colSpan={6} className="mf-empty-cell">
-                        No users match the current filter.
+                        {t("admin.noUsersMatch")}
                       </td>
                     </tr>
                   )}
@@ -639,7 +690,11 @@ export function AdminDashboardModal({
             {usersData && (
               <div className="mf-pagination-bar">
                 <span>
-                  Page {usersData.page} of {usersData.totalPages} ({usersData.total} total)
+                  {t("admin.paginationInfo", {
+                    page: usersData.page,
+                    totalPages: usersData.totalPages,
+                    total: usersData.total,
+                  })}
                 </span>
                 <div className="mf-inline-actions">
                   <button
@@ -648,7 +703,7 @@ export function AdminDashboardModal({
                     disabled={!usersData.hasPrevPage || loadingUsers}
                     onClick={() => setUsersPage((p) => Math.max(1, p - 1))}
                   >
-                    <ChevronLeft size={14} aria-hidden="true" /> Prev
+                    <ChevronLeft size={14} aria-hidden="true" /> {t("common.prev")}
                   </button>
                   <button
                     type="button"
@@ -656,7 +711,7 @@ export function AdminDashboardModal({
                     disabled={!usersData.hasNextPage || loadingUsers}
                     onClick={() => setUsersPage((p) => p + 1)}
                   >
-                    Next <ChevronRight size={14} aria-hidden="true" />
+                    {t("common.next")} <ChevronRight size={14} aria-hidden="true" />
                   </button>
                 </div>
               </div>
@@ -675,22 +730,21 @@ export function AdminDashboardModal({
                 <div className="mf-admin-ai-section-head">
                   <div className="mf-admin-ai-section-title">
                     <ShieldCheck size={16} aria-hidden="true" />
-                    <h3 id={managedSectionId}>Admin Managed AI</h3>
+                    <h3 id={managedSectionId}>{t("admin.managedSectionTitle")}</h3>
                   </div>
                   <span className="mf-pill-badge is-admin">
                     {aiConfig?.hasManagedKey
                       ? `${aiConfig.managedKeyHint} · ${aiConfig.managedKeySource}`
-                      : "Key not set"}
+                      : t("admin.keyNotSet")}
                   </span>
                 </div>
                 <p className="mf-help-text" style={{ margin: 0 }}>
-                  Powers unlimited AI usage for administrator accounts across any supported
-                  provider.
+                  {t("admin.managedSectionDesc")}
                 </p>
 
                 <div className="mf-admin-ai-section-grid">
                   <div className="mf-form-field">
-                    <label htmlFor={managedProviderId}>Provider</label>
+                    <label htmlFor={managedProviderId}>{t("ai.settings.provider")}</label>
                     <select
                       id={managedProviderId}
                       className="mf-select"
@@ -710,7 +764,7 @@ export function AdminDashboardModal({
                   </div>
 
                   <div className="mf-form-field">
-                    <label htmlFor={managedModelId}>Model (Live Discovery)</label>
+                    <label htmlFor={managedModelId}>{t("admin.modelLiveDiscovery")}</label>
                     <AiModelCombobox
                       id={managedModelId}
                       value={managedModel}
@@ -727,10 +781,10 @@ export function AdminDashboardModal({
 
                 <div className="mf-form-field">
                   <label htmlFor={managedKeyId}>
-                    Managed API Key{" "}
+                    {t("admin.managedApiKey")}{" "}
                     {aiConfig?.hasManagedKey
                       ? `(${aiConfig.managedKeyHint} · ${aiConfig.managedKeySource})`
-                      : "(Not set)"}
+                      : t("admin.notSetParen")}
                   </label>
                   <div className="mf-password-row">
                     <input
@@ -741,14 +795,14 @@ export function AdminDashboardModal({
                       onChange={(e) => setManagedApiKeyInput(e.target.value)}
                       placeholder={
                         aiConfig?.hasManagedKey
-                          ? "Enter new key to encrypt & rotate…"
+                          ? t("admin.rotateAdminKeyPlaceholder")
                           : managedProviderMeta.keyPlaceholder
                       }
                     />
                     <button
                       type="button"
                       className="mf-btn"
-                      aria-label={showManagedKey ? "Hide managed API key" : "Show managed API key"}
+                      aria-label={showManagedKey ? t("admin.hideManagedKeyAria") : t("admin.showManagedKeyAria")}
                       onClick={() => setShowManagedKey((s) => !s)}
                     >
                       {showManagedKey ? <EyeOff size={14} /> : <Eye size={14} />}
@@ -759,7 +813,7 @@ export function AdminDashboardModal({
                       disabled={testingTarget !== null}
                       onClick={() => void handleTestKey("managed")}
                     >
-                      {testingTarget === "managed" ? "Testing…" : "Test"}
+                      {testingTarget === "managed" ? t("admin.testing") : t("admin.test")}
                     </button>
                     {aiConfig?.managedKeySource === "vault" && (
                       <button
@@ -767,7 +821,7 @@ export function AdminDashboardModal({
                         className="mf-btn"
                         onClick={() => void handleClearKey("managed")}
                       >
-                        Clear
+                        {t("common.clear")}
                       </button>
                     )}
                   </div>
@@ -778,14 +832,14 @@ export function AdminDashboardModal({
                   open={managedProvider === "custom" ? true : undefined}
                 >
                   <summary className="mf-llm-advanced-summary">
-                    Advanced tuning, endpoint &amp; quotas
+                    {t("admin.advancedAdminManaged")}
                   </summary>
                   <div className="mf-llm-advanced-body">
                     <div className="mf-form-field">
                       <label htmlFor={managedBaseUrlId}>
                         {managedProvider === "custom"
-                          ? "Custom Base URL (HTTPS only)"
-                          : "Provider Base URL"}
+                          ? t("ai.settings.customBaseUrl")
+                          : t("ai.settings.providerBaseUrl")}
                       </label>
                       {managedProvider === "custom" ? (
                         <input
@@ -810,7 +864,7 @@ export function AdminDashboardModal({
 
                     <div className="mf-llm-field">
                       <div className="mf-llm-range-header">
-                        <label htmlFor={managedTempId}>Default Temperature</label>
+                        <label htmlFor={managedTempId}>{t("admin.defaultTemp")}</label>
                         <div className="mf-llm-range-actions">
                           <span className="mf-llm-range-value">
                             {managedTemperature.toFixed(1)}
@@ -821,7 +875,7 @@ export function AdminDashboardModal({
                               className="mf-chip-btn"
                               onClick={() => setManagedTemperature(0.2)}
                             >
-                              Reset
+                              {t("common.reset")}
                             </button>
                           )}
                         </div>
@@ -843,7 +897,7 @@ export function AdminDashboardModal({
 
                     <div className="mf-form-field">
                       <label htmlFor={managedPromptId}>
-                        Custom Admin System Instructions (optional)
+                        {t("admin.customAdminPrompt")}
                       </label>
                       <textarea
                         id={managedPromptId}
@@ -851,13 +905,13 @@ export function AdminDashboardModal({
                         className="mf-llm-textarea"
                         value={managedSystemPromptOverride}
                         onChange={(e) => setManagedSystemPromptOverride(e.target.value)}
-                        placeholder="Optional extra instructions appended to Admin Managed AI requests…"
+                        placeholder={t("admin.customAdminPromptPlaceholder")}
                       />
                     </div>
 
                     <div className="mf-admin-ai-section-grid">
                       <div className="mf-form-field">
-                        <label htmlFor="admin-monthly-quota">Monthly Fair-Use Msg Cap</label>
+                        <label htmlFor="admin-monthly-quota">{t("admin.monthlyCap")}</label>
                         <input
                           id="admin-monthly-quota"
                           type="number"
@@ -869,7 +923,7 @@ export function AdminDashboardModal({
                       </div>
 
                       <div className="mf-form-field">
-                        <label htmlFor="admin-daily-quota">Daily Fair-Use Msg Cap</label>
+                        <label htmlFor="admin-daily-quota">{t("admin.dailyCap")}</label>
                         <input
                           id="admin-daily-quota"
                           type="number"
@@ -892,24 +946,23 @@ export function AdminDashboardModal({
                 <div className="mf-admin-ai-section-head">
                   <div className="mf-admin-ai-section-title">
                     <Sparkles size={16} aria-hidden="true" />
-                    <h3 id={trialSectionId}>Free Trial AI</h3>
+                    <h3 id={trialSectionId}>{t("admin.trialSectionTitle")}</h3>
                   </div>
                   <span className="mf-pill-badge">
                     {aiConfig?.hasTrialKey
                       ? `${aiConfig.trialKeyHint} · ${aiConfig.trialKeySource}`
                       : trialProvider === managedProvider && aiConfig?.hasManagedKey
-                      ? "Falls back to Managed key"
-                      : "Key not set"}
+                      ? t("admin.fallsBackManaged")
+                      : t("admin.keyNotSet")}
                   </span>
                 </div>
                 <p className="mf-help-text" style={{ margin: 0 }}>
-                  Powers limited free trials for verified signed-in users before they switch to
-                  BYOK.
+                  {t("admin.trialSectionDesc")}
                 </p>
 
                 <div className="mf-admin-ai-section-grid">
                   <div className="mf-form-field">
-                    <label htmlFor={trialProviderId}>Provider</label>
+                    <label htmlFor={trialProviderId}>{t("ai.settings.provider")}</label>
                     <select
                       id={trialProviderId}
                       className="mf-select"
@@ -929,7 +982,7 @@ export function AdminDashboardModal({
                   </div>
 
                   <div className="mf-form-field">
-                    <label htmlFor={trialModelId}>Model (Live Discovery)</label>
+                    <label htmlFor={trialModelId}>{t("admin.modelLiveDiscovery")}</label>
                     <AiModelCombobox
                       id={trialModelId}
                       value={trialModel}
@@ -946,12 +999,12 @@ export function AdminDashboardModal({
 
                 <div className="mf-form-field">
                   <label htmlFor={trialKeyId}>
-                    Trial API Key{" "}
+                    {t("admin.trialApiKey")}{" "}
                     {aiConfig?.hasTrialKey
                       ? `(${aiConfig.trialKeyHint} · ${aiConfig.trialKeySource})`
                       : trialProvider === managedProvider
-                      ? "(Falls back to Managed key)"
-                      : "(Required for separate provider)"}
+                      ? t("admin.fallsBackManagedParen")
+                      : t("admin.requiredSeparateProvider")}
                   </label>
                   <div className="mf-password-row">
                     <input
@@ -962,14 +1015,14 @@ export function AdminDashboardModal({
                       onChange={(e) => setTrialApiKeyInput(e.target.value)}
                       placeholder={
                         aiConfig?.hasTrialKey
-                          ? "Enter new trial key to encrypt & rotate…"
+                          ? t("admin.rotateTrialKeyPlaceholder")
                           : trialProviderMeta.keyPlaceholder
                       }
                     />
                     <button
                       type="button"
                       className="mf-btn"
-                      aria-label={showTrialKey ? "Hide trial API key" : "Show trial API key"}
+                      aria-label={showTrialKey ? t("admin.hideTrialKeyAria") : t("admin.showTrialKeyAria")}
                       onClick={() => setShowTrialKey((s) => !s)}
                     >
                       {showTrialKey ? <EyeOff size={14} /> : <Eye size={14} />}
@@ -980,7 +1033,7 @@ export function AdminDashboardModal({
                       disabled={testingTarget !== null}
                       onClick={() => void handleTestKey("trial")}
                     >
-                      {testingTarget === "trial" ? "Testing…" : "Test"}
+                      {testingTarget === "trial" ? t("admin.testing") : t("admin.test")}
                     </button>
                     {aiConfig?.trialKeySource === "vault" && (
                       <button
@@ -988,7 +1041,7 @@ export function AdminDashboardModal({
                         className="mf-btn"
                         onClick={() => void handleClearKey("trial")}
                       >
-                        Clear
+                        {t("common.clear")}
                       </button>
                     )}
                   </div>
@@ -999,14 +1052,14 @@ export function AdminDashboardModal({
                   open={trialProvider === "custom" ? true : undefined}
                 >
                   <summary className="mf-llm-advanced-summary">
-                    Advanced tuning, endpoint &amp; trial cap
+                    {t("admin.advancedAdminTrial")}
                   </summary>
                   <div className="mf-llm-advanced-body">
                     <div className="mf-form-field">
                       <label htmlFor={trialBaseUrlId}>
                         {trialProvider === "custom"
-                          ? "Custom Base URL (HTTPS only)"
-                          : "Provider Base URL"}
+                          ? t("ai.settings.customBaseUrl")
+                          : t("ai.settings.providerBaseUrl")}
                       </label>
                       {trialProvider === "custom" ? (
                         <input
@@ -1031,7 +1084,7 @@ export function AdminDashboardModal({
 
                     <div className="mf-llm-field">
                       <div className="mf-llm-range-header">
-                        <label htmlFor={trialTempId}>Default Temperature</label>
+                        <label htmlFor={trialTempId}>{t("admin.defaultTemp")}</label>
                         <div className="mf-llm-range-actions">
                           <span className="mf-llm-range-value">
                             {trialTemperature.toFixed(1)}
@@ -1042,7 +1095,7 @@ export function AdminDashboardModal({
                               className="mf-chip-btn"
                               onClick={() => setTrialTemperature(0.2)}
                             >
-                              Reset
+                              {t("common.reset")}
                             </button>
                           )}
                         </div>
@@ -1064,7 +1117,7 @@ export function AdminDashboardModal({
 
                     <div className="mf-form-field">
                       <label htmlFor={trialPromptId}>
-                        Custom Trial System Instructions (optional)
+                        {t("admin.customTrialPrompt")}
                       </label>
                       <textarea
                         id={trialPromptId}
@@ -1072,12 +1125,12 @@ export function AdminDashboardModal({
                         className="mf-llm-textarea"
                         value={trialSystemPromptOverride}
                         onChange={(e) => setTrialSystemPromptOverride(e.target.value)}
-                        placeholder="Optional extra instructions appended to Free Trial AI requests…"
+                        placeholder={t("admin.customTrialPromptPlaceholder")}
                       />
                     </div>
 
                     <div className="mf-form-field">
-                      <label htmlFor="admin-trial-count">Free Trials Per Account/Device</label>
+                      <label htmlFor="admin-trial-count">{t("admin.freeTrialsPerAccount")}</label>
                       <input
                         id="admin-trial-count"
                         type="number"
@@ -1094,12 +1147,11 @@ export function AdminDashboardModal({
 
             <div className="mf-admin-ai-footer">
               <span className="mf-help-text">
-                <KeyRound size={12} aria-hidden="true" /> Keys are encrypted at rest with
-                AES-256-GCM and never returned in plaintext to any client.
+                <KeyRound size={12} aria-hidden="true" /> {t("admin.encryptionNote")}
               </span>
               <button type="submit" className="mf-btn mf-btn-primary" disabled={savingAi}>
                 {savingAi && <Loader2 size={14} className="mf-spin" aria-hidden="true" />}
-                <span>Save AI Settings</span>
+                <span>{t("admin.saveAiSettings")}</span>
               </button>
             </div>
           </form>
