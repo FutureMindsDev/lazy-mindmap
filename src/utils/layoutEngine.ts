@@ -13,6 +13,8 @@ export type SizeMap = Record<string, { width: number; height: number }>;
 export const DEFAULT_HORIZONTAL_GAP = 80;
 export const MIN_HORIZONTAL_GAP = 36;
 export const MAX_HORIZONTAL_GAP = 260;
+export const DEFAULT_NODE_MIN_WIDTH = 120;
+export const DEFAULT_NODE_MAX_WIDTH = 380;
 export const ROOT_TREE_GAP = 64;
 export const TIDY_GRID_SIZE = 24;
 export const TIDY_ROOT_GAP = 72;
@@ -35,11 +37,11 @@ function estimateNodeSize(node: MindMapNode, measuredSizes?: SizeMap): { width: 
   const hasTable = /\|.+\|/.test(node.text);
   const hasImage = (node.images?.length ?? 0) > 0;
 
-  let width = Math.min(340, Math.max(138, maxChars * 8 + 38));
+  let width = Math.min(DEFAULT_NODE_MAX_WIDTH, Math.max(DEFAULT_NODE_MIN_WIDTH, maxChars * 8 + 38));
   if (hasCode || hasTable) width = Math.max(width, 280);
   if (hasImage) {
     const imgW = Math.max(...(node.images || []).map((i) => i.width || 180));
-    width = Math.max(width, Math.min(360, imgW + 28));
+    width = Math.max(width, Math.min(DEFAULT_NODE_MAX_WIDTH, imgW + 28));
   }
   if (node.style?.width) {
     width = node.style.width;
