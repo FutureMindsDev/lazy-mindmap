@@ -12,6 +12,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@vercel/analytics": "^2.0.1",
     "dompurify": "^3.2.6",
     "firebase": "^13.4.0",
     "firebase-admin": "^14.5.1",
