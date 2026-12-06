@@ -13,7 +13,7 @@
 | **Sprint 2** | 2 weeks | Search Panel (Pagination + Index) & Mac-Style Tidy Arrange | **Done** | — |
 | **Sprint 3** | 2 weeks | AI Overhaul (Bloat Removal, 9 Providers, Live Models) | **Done** | [ADR-0004](../adr/0004-multi-provider-llm-registry-live-models.md), [ADR-0010](../adr/0010-per-user-image-quota.md) |
 | **Sprint 4** | 2 weeks | Hybrid Storage (Atlas + Turso), Quotas, 90d Cleanup & 10m Auto-Save | Planned | [ADR-0010](../adr/0010-per-user-image-quota.md), [ADR-0011](../adr/0011-hybrid-atlas-turso-storage-and-autosave.md), [ADR-0012](../adr/0012-inactivity-retention-and-cleanup.md) |
-| **Sprint 5** | 2 weeks | First-Time Guest Keyboard Onboarding & Retention Notice | Planned | [ADR-0007](../adr/0007-onboarding-state-local.md), [ADR-0012](../adr/0012-inactivity-retention-and-cleanup.md) |
+| **Sprint 5** | 2 weeks | First-Time Guest Keyboard Onboarding & Retention Notice | **Done** | [ADR-0007](../adr/0007-onboarding-state-local.md), [ADR-0012](../adr/0012-inactivity-retention-and-cleanup.md) |
 | **Sprint 6** | 2 weeks | Internationalization (`en`, `my`, `th`, `ja`, `zh-Hans`) | Planned *(New Session)* | [ADR-0006](../adr/0006-i18n-strategy.md) |
 | **Sprint 7** | 2 weeks | Donations Mode, Legal (incl. 90d Retention) & Optional Scale Gate | **Done** | [ADR-0009](../adr/0009-commercial-hosting-platform.md), [ADR-0008](../adr/0008-uploads-object-storage.md), [ADR-0012](../adr/0012-inactivity-retention-and-cleanup.md) |
 | **Sprint 8** | 2 weeks | Lazy Bear Mascot, Audio/Text AI Polish & Deep Teal Brand | **Done** | [ADR-0005](../adr/0005-brand-deep-teal-color-system.md) |
@@ -131,7 +131,7 @@
 
 ---
 
-## Sprint 5 — First-Time Guest Onboarding
+## Sprint 5 — First-Time Guest Onboarding *(Done)*
 
 - **Duration:** 2 weeks
 - **Goal:** Help first-time guests master keyboard shortcuts without adding server calls or IndexedDB schema overhead.
