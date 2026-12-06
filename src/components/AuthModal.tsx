@@ -4,9 +4,9 @@ import {
   BadgeCheck,
   CheckCircle2,
   Cloud,
-  Crown,
   Eye,
   EyeOff,
+  Heart,
   KeyRound,
   Loader2,
   LogIn,
@@ -42,7 +42,9 @@ interface AuthModalProps {
   onRefreshAccount: (forceTokenRefresh?: boolean) => Promise<UserAccountState | null>;
   onSignInDevUser: (user: DevPreviewUser) => Promise<void>;
   onSignOut: () => Promise<void>;
-  onOpenSubscription: () => void;
+  onOpenDonate: () => void;
+  onOpenTerms: () => void;
+  onOpenPrivacy: () => void;
   onOpenAdmin: () => void;
   onAnnounce: (msg: string) => void;
 }
@@ -181,7 +183,9 @@ export function AuthModal({
   onRefreshAccount,
   onSignInDevUser,
   onSignOut,
-  onOpenSubscription,
+  onOpenDonate,
+  onOpenTerms,
+  onOpenPrivacy,
   onOpenAdmin,
   onAnnounce,
 }: AuthModalProps) {
@@ -190,6 +194,7 @@ export function AuthModal({
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [acceptedLegal, setAcceptedLegal] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -221,6 +226,10 @@ export function AuthModal({
   const handleSignUpSubmit = async (e: FormEvent) => {
     e.preventDefault();
     resetMessages();
+    if (!acceptedLegal) {
+      setError("Please accept the Terms & Conditions and Privacy Policy before creating an account.");
+      return;
+    }
     setBusy(true);
     try {
       await signUpWithEmail(fullName, email, password);
@@ -329,10 +338,7 @@ export function AuthModal({
   };
 
   if (account.authenticated && account.user) {
-    const sub = account.subscription;
     const trial = account.trial;
-    const quota = account.quota;
-    const isSubActive = sub?.status === "active";
 
     return (
       <NativeDialog open={open} onClose={onClose} title="Your Account" maxWidth="520px">
@@ -364,11 +370,6 @@ export function AuthModal({
                     <Shield size={11} aria-hidden="true" /> Admin
                   </span>
                 )}
-                {isSubActive && (
-                  <span className="mf-pill-badge is-pro">
-                    <Crown size={11} aria-hidden="true" /> Pro
-                  </span>
-                )}
               </div>
               <div className="mf-account-email-row">
                 <span className="mf-account-email">{account.user.email}</span>
@@ -382,7 +383,7 @@ export function AuthModal({
               <AlertCircle size={15} aria-hidden="true" />
               <div className="mf-alert-content">
                 <strong>Email not verified yet.</strong> Verify your email to unlock your{" "}
-                {account.billing.maxTrialCount} free AI trials.
+                {account.aiLimits.maxTrialCount} free AI trials.
                 <div className="mf-inline-actions">
                   <button
                     type="button"
@@ -428,23 +429,15 @@ export function AuthModal({
             </div>
             <div className="mf-stat-tile">
               <span className="mf-stat-label">
-                <Sparkles size={13} aria-hidden="true" /> AI Plan
+                <Sparkles size={13} aria-hidden="true" /> AI Access
               </span>
               <strong>
-                {account.isAdmin
-                  ? "Admin (Unlimited)"
-                  : isSubActive
-                  ? `Pro (${sub?.plan === "yearly" ? "Yearly" : "Monthly"})`
-                  : sub?.status === "pending"
-                  ? "Payment Pending Review"
-                  : "Free Tier + BYOK"}
+                {account.isAdmin ? "Admin (Unlimited)" : "Free Trial + BYOK"}
               </strong>
               <small>
                 {account.isAdmin
                   ? "Unlimited AI usage · No daily or monthly limits"
-                  : isSubActive && quota
-                  ? `${quota.monthlyRemaining}/${quota.monthlyLimit} monthly · ${quota.dailyRemaining}/${quota.dailyLimit} today`
-                  : `${trial?.remaining ?? 0}/${trial?.limit ?? 3} free AI trials left`}
+                  : `${trial?.remaining ?? 0}/${trial?.limit ?? 3} free AI trials left · Unlimited with BYOK`}
               </small>
             </div>
           </div>
@@ -452,14 +445,14 @@ export function AuthModal({
           <div className="mf-account-actions">
             <button
               type="button"
-              className="mf-btn mf-btn-primary"
+              className="mf-btn mf-btn-outline"
               onClick={() => {
                 onClose();
-                onOpenSubscription();
+                onOpenDonate();
               }}
             >
-              <Crown size={15} aria-hidden="true" />
-              <span>{isSubActive ? "Manage AI Subscription" : "Upgrade AI with KBZPay"}</span>
+              <Heart size={15} aria-hidden="true" />
+              <span>Support / Donate</span>
             </button>
 
             {account.isAdmin && (
@@ -504,7 +497,7 @@ export function AuthModal({
         <p className="mf-auth-subtitle">
           Mind mapping is <strong>100% free</strong> for guests and signed-in users. Sign in for
           cloud map sync, encrypted BYOK key vault, and{" "}
-          <strong>{account.billing.maxTrialCount} free AI trials</strong>.
+          <strong>{account.aiLimits.maxTrialCount} free AI trials</strong>.
         </p>
 
         {firebaseReady ? (
@@ -707,6 +700,26 @@ export function AuthModal({
                     </button>
                   </div>
                 </div>
+                <label className="mf-auth-consent">
+                  <input
+                    id="auth-signup-legal"
+                    type="checkbox"
+                    required
+                    checked={acceptedLegal}
+                    onChange={(e) => setAcceptedLegal(e.target.checked)}
+                  />
+                  <span>
+                    I agree to the{" "}
+                    <button type="button" className="mf-link-btn" onClick={onOpenTerms}>
+                      Terms &amp; Conditions
+                    </button>{" "}
+                    and{" "}
+                    <button type="button" className="mf-link-btn" onClick={onOpenPrivacy}>
+                      Privacy Policy
+                    </button>
+                    , including the 90-day inactivity data deletion policy.
+                  </span>
+                </label>
                 <button type="submit" className="mf-btn mf-btn-primary" disabled={busy}>
                   {busy && <Loader2 size={14} className="mf-spin" aria-hidden="true" />}
                   <span>Create Account</span>
@@ -773,6 +786,16 @@ export function AuthModal({
             </div>
           </div>
         )}
+
+        <div className="mf-auth-legal-links">
+          <button type="button" className="mf-link-btn" onClick={onOpenTerms}>
+            Terms &amp; Conditions
+          </button>
+          <span aria-hidden="true">·</span>
+          <button type="button" className="mf-link-btn" onClick={onOpenPrivacy}>
+            Privacy Policy
+          </button>
+        </div>
       </div>
     </NativeDialog>
   );

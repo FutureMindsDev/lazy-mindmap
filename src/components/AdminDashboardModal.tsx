@@ -1,47 +1,66 @@
-import { useCallback, useEffect, useId, useState, type CSSProperties, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FormEvent,
+} from "react";
 import {
   AlertCircle,
-  Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Eye,
+  EyeOff,
   KeyRound,
   Loader2,
   RefreshCw,
   Shield,
+  ShieldCheck,
   Sparkles,
   Users,
-  Wallet,
-  X,
 } from "lucide-react";
 import type {
   AdminAiConfig,
   AdminOverview,
   AdminUserRow,
+  LlmModelInfo,
+  LlmProviderId,
   PaginatedResponse,
-  PaymentSubmission,
 } from "../types/mindmap";
 import {
   fetchAdminAiConfig,
   fetchAdminOverview,
-  fetchAdminPayments,
-  fetchAdminReceiptBlobUrl,
   fetchAdminUsers,
   patchAdminUser,
-  reviewAdminPayment,
   saveAdminAiConfig,
   testAdminAiKey,
 } from "../utils/accountApi";
+import {
+  fetchLiveModelsWithFallback,
+  getProviderFallbackModels,
+  LLM_PROVIDER_IDS,
+  LLM_PROVIDER_META,
+} from "../utils/llmMindMapAgent";
+import { AiModelCombobox } from "./ai/AiModelCombobox";
 import { NativeDialog } from "./NativeDialog";
 
-type AdminTab = "users" | "payments" | "ai";
+type AdminTab = "users" | "ai";
 
 interface AdminDashboardModalProps {
   open: boolean;
   onClose: () => void;
   onRefreshAccount: () => Promise<unknown>;
   onAnnounce: (msg: string) => void;
+}
+
+interface SectionModelsState {
+  models: LlmModelInfo[];
+  loading: boolean;
+  source: "live" | "cache" | "fallback" | "idle";
+  error: string | null;
 }
 
 export function AdminDashboardModal({
@@ -60,41 +79,69 @@ export function AdminDashboardModal({
   const [usersPage, setUsersPage] = useState(1);
   const [usersPageSize, setUsersPageSize] = useState(10);
   const [usersSearch, setUsersSearch] = useState("");
-  const [usersPlanFilter, setUsersPlanFilter] = useState("all");
+  const [usersRoleFilter, setUsersRoleFilter] = useState("all");
   const [usersStatusFilter, setUsersStatusFilter] = useState("all");
   const [loadingUsers, setLoadingUsers] = useState(false);
 
-  // Payments pagination & filters
-  const [paymentsData, setPaymentsData] = useState<PaginatedResponse<PaymentSubmission> | null>(
-    null
-  );
-  const [paymentsPage, setPaymentsPage] = useState(1);
-  const [paymentsPageSize, setPaymentsPageSize] = useState(10);
-  const [paymentsStatusFilter, setPaymentsStatusFilter] = useState("pending");
-  const [paymentsSearch, setPaymentsSearch] = useState("");
-  const [loadingPayments, setLoadingPayments] = useState(false);
-  const [receiptPreview, setReceiptPreview] = useState<{
-    payment: PaymentSubmission;
-    blobUrl: string;
-  } | null>(null);
-
-  // AI settings state
+  // Admin Managed AI section state
   const [aiConfig, setAiConfig] = useState<AdminAiConfig | null>(null);
-  const [managedModel, setManagedModel] = useState("gemini-3.1-flash-lite");
-  const [trialModel, setTrialModel] = useState("gemini-3.1-flash-lite");
+  const [managedProvider, setManagedProvider] = useState<LlmProviderId>("gemini");
+  const [managedModel, setManagedModel] = useState(LLM_PROVIDER_META.gemini.defaultModel);
+  const [managedBaseUrl, setManagedBaseUrl] = useState("");
+  const [managedTemperature, setManagedTemperature] = useState(0.2);
+  const [managedSystemPromptOverride, setManagedSystemPromptOverride] = useState("");
+  const [managedApiKeyInput, setManagedApiKeyInput] = useState("");
+  const [showManagedKey, setShowManagedKey] = useState(false);
   const [monthlyQuota, setMonthlyQuota] = useState(150);
   const [dailyQuota, setDailyQuota] = useState(15);
-  const [maxTrialCount, setMaxTrialCount] = useState(3);
-  const [monthlyPriceMmk, setMonthlyPriceMmk] = useState(1000);
-  const [yearlyPriceMmk, setYearlyPriceMmk] = useState(10000);
-  const [managedApiKeyInput, setManagedApiKeyInput] = useState("");
+
+  // Free Trial AI section state
+  const [trialProvider, setTrialProvider] = useState<LlmProviderId>("gemini");
+  const [trialModel, setTrialModel] = useState(LLM_PROVIDER_META.gemini.defaultModel);
+  const [trialBaseUrl, setTrialBaseUrl] = useState("");
+  const [trialTemperature, setTrialTemperature] = useState(0.2);
+  const [trialSystemPromptOverride, setTrialSystemPromptOverride] = useState("");
   const [trialApiKeyInput, setTrialApiKeyInput] = useState("");
+  const [showTrialKey, setShowTrialKey] = useState(false);
+  const [maxTrialCount, setMaxTrialCount] = useState(3);
+
   const [savingAi, setSavingAi] = useState(false);
   const [testingTarget, setTestingTarget] = useState<"managed" | "trial" | null>(null);
 
+  // Memory-only live model discovery state per section (never persisted to localStorage)
+  const managedModelCacheRef = useRef<Map<string, LlmModelInfo[]>>(new Map());
+  const trialModelCacheRef = useRef<Map<string, LlmModelInfo[]>>(new Map());
+  const managedAbortRef = useRef<AbortController | null>(null);
+  const trialAbortRef = useRef<AbortController | null>(null);
+
+  const [managedModelsState, setManagedModelsState] = useState<SectionModelsState>(() => ({
+    models: getProviderFallbackModels("gemini"),
+    loading: false,
+    source: "idle",
+    error: null,
+  }));
+  const [trialModelsState, setTrialModelsState] = useState<SectionModelsState>(() => ({
+    models: getProviderFallbackModels("gemini"),
+    loading: false,
+    source: "idle",
+    error: null,
+  }));
+
   const usersCaptionId = useId();
-  const paymentsCaptionId = useId();
-  const modelListId = useId();
+  const managedSectionId = useId();
+  const trialSectionId = useId();
+  const managedProviderId = useId();
+  const managedModelId = useId();
+  const managedKeyId = useId();
+  const managedBaseUrlId = useId();
+  const managedTempId = useId();
+  const managedPromptId = useId();
+  const trialProviderId = useId();
+  const trialModelId = useId();
+  const trialKeyId = useId();
+  const trialBaseUrlId = useId();
+  const trialTempId = useId();
+  const trialPromptId = useId();
 
   const loadOverview = useCallback(async () => {
     try {
@@ -113,7 +160,7 @@ export function AdminDashboardModal({
         page: usersPage,
         pageSize: usersPageSize,
         search: usersSearch,
-        plan: usersPlanFilter,
+        role: usersRoleFilter,
         status: usersStatusFilter,
       });
       setUsersData(res);
@@ -122,50 +169,48 @@ export function AdminDashboardModal({
     } finally {
       setLoadingUsers(false);
     }
-  }, [usersPage, usersPageSize, usersSearch, usersPlanFilter, usersStatusFilter]);
+  }, [usersPage, usersPageSize, usersSearch, usersRoleFilter, usersStatusFilter]);
 
-  const loadPayments = useCallback(async () => {
-    setLoadingPayments(true);
-    setError(null);
-    try {
-      const res = await fetchAdminPayments({
-        page: paymentsPage,
-        pageSize: paymentsPageSize,
-        status: paymentsStatusFilter,
-        search: paymentsSearch,
-      });
-      setPaymentsData(res);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load payments.");
-    } finally {
-      setLoadingPayments(false);
-    }
-  }, [paymentsPage, paymentsPageSize, paymentsStatusFilter, paymentsSearch]);
+  const applyAiConfigToState = useCallback((cfg: AdminAiConfig) => {
+    setAiConfig(cfg);
+    const mp: LlmProviderId =
+      cfg.managedProvider && cfg.managedProvider in LLM_PROVIDER_META
+        ? cfg.managedProvider
+        : "gemini";
+    const tp: LlmProviderId =
+      cfg.trialProvider && cfg.trialProvider in LLM_PROVIDER_META
+        ? cfg.trialProvider
+        : "gemini";
+    setManagedProvider(mp);
+    setManagedModel(cfg.managedModel || LLM_PROVIDER_META[mp].defaultModel);
+    setManagedBaseUrl(cfg.managedBaseUrl || "");
+    setManagedTemperature(
+      typeof cfg.managedTemperature === "number" ? cfg.managedTemperature : 0.2
+    );
+    setManagedSystemPromptOverride(cfg.managedSystemPromptOverride || "");
+
+    setTrialProvider(tp);
+    setTrialModel(cfg.trialModel || LLM_PROVIDER_META[tp].defaultModel);
+    setTrialBaseUrl(cfg.trialBaseUrl || "");
+    setTrialTemperature(typeof cfg.trialTemperature === "number" ? cfg.trialTemperature : 0.2);
+    setTrialSystemPromptOverride(cfg.trialSystemPromptOverride || "");
+
+    setMonthlyQuota(cfg.monthlyQuota);
+    setDailyQuota(cfg.dailyQuota);
+    setMaxTrialCount(cfg.maxTrialCount);
+  }, []);
 
   const loadAiConfig = useCallback(async () => {
     try {
       const cfg = await fetchAdminAiConfig();
-      setAiConfig(cfg);
-      setManagedModel(cfg.managedModel);
-      setTrialModel(cfg.trialModel);
-      setMonthlyQuota(cfg.monthlyQuota);
-      setDailyQuota(cfg.dailyQuota);
-      setMaxTrialCount(cfg.maxTrialCount);
-      setMonthlyPriceMmk(cfg.monthlyPriceMmk);
-      setYearlyPriceMmk(cfg.yearlyPriceMmk);
+      applyAiConfigToState(cfg);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load AI configuration.");
     }
-  }, []);
+  }, [applyAiConfigToState]);
 
   useEffect(() => {
-    if (!open) {
-      if (receiptPreview?.blobUrl) {
-        URL.revokeObjectURL(receiptPreview.blobUrl);
-      }
-      setReceiptPreview(null);
-      return;
-    }
+    if (!open) return;
     void loadOverview();
     void loadAiConfig();
   }, [open, loadOverview, loadAiConfig]);
@@ -173,8 +218,93 @@ export function AdminDashboardModal({
   useEffect(() => {
     if (!open) return;
     if (tab === "users") void loadUsers();
-    if (tab === "payments") void loadPayments();
-  }, [open, tab, loadUsers, loadPayments]);
+  }, [open, tab, loadUsers]);
+
+  const fetchSectionModels = useCallback(
+    async (target: "managed" | "trial") => {
+      const isTrial = target === "trial";
+      const abortRef = isTrial ? trialAbortRef : managedAbortRef;
+      const cacheRef = isTrial ? trialModelCacheRef : managedModelCacheRef;
+      const setModelsState = isTrial ? setTrialModelsState : setManagedModelsState;
+      const provider = isTrial ? trialProvider : managedProvider;
+      const baseUrl = isTrial ? trialBaseUrl : managedBaseUrl;
+      const typedKey = (isTrial ? trialApiKeyInput : managedApiKeyInput).trim();
+
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+
+      setModelsState((prev) => ({ ...prev, loading: true, error: null }));
+      try {
+        const result = await fetchLiveModelsWithFallback(
+          {
+            provider,
+            mode: "managed",
+            adminTarget: target,
+            apiKey: typedKey || undefined,
+            baseUrl: provider === "custom" ? baseUrl : undefined,
+            signal: controller.signal,
+          },
+          cacheRef.current
+        );
+        if (controller.signal.aborted) return;
+        setModelsState({
+          models: result.models,
+          loading: false,
+          source: result.source,
+          error: result.error || null,
+        });
+      } catch (err) {
+        if (
+          (err instanceof DOMException && err.name === "AbortError") ||
+          (err instanceof Error && err.name === "AbortError")
+        ) {
+          return;
+        }
+        if (!controller.signal.aborted) {
+          setModelsState({
+            models: getProviderFallbackModels(provider),
+            loading: false,
+            source: "fallback",
+            error: err instanceof Error ? err.message : "Failed to load live models.",
+          });
+        }
+      }
+    },
+    [
+      trialProvider,
+      managedProvider,
+      trialBaseUrl,
+      managedBaseUrl,
+      trialApiKeyInput,
+      managedApiKeyInput,
+    ]
+  );
+
+  const fetchManagedRef = useRef(() => fetchSectionModels("managed"));
+  fetchManagedRef.current = () => fetchSectionModels("managed");
+  const fetchTrialRef = useRef(() => fetchSectionModels("trial"));
+  fetchTrialRef.current = () => fetchSectionModels("trial");
+
+  // Fetch live models for Managed AI whenever the AI tab opens or managedProvider/config changes
+  useEffect(() => {
+    if (!open || tab !== "ai") {
+      managedAbortRef.current?.abort();
+      return;
+    }
+    void fetchManagedRef.current();
+    return () => managedAbortRef.current?.abort();
+  }, [open, tab, managedProvider, aiConfig?.hasManagedKey, aiConfig?.managedProvider]);
+
+  // Fetch live models for Free Trial AI whenever the AI tab opens or trialProvider/config changes
+  useEffect(() => {
+    if (!open || tab !== "ai") {
+      trialAbortRef.current?.abort();
+      return;
+    }
+    void fetchTrialRef.current();
+    return () => trialAbortRef.current?.abort();
+  }, [open, tab, trialProvider, aiConfig?.hasTrialKey, aiConfig?.trialProvider]);
 
   const handleUserAction = async (
     uid: string,
@@ -193,41 +323,6 @@ export function AdminDashboardModal({
     }
   };
 
-  const handleReviewPayment = async (paymentId: string, action: "approve" | "reject") => {
-    const reviewNote =
-      action === "reject"
-        ? window.prompt("Optional rejection reason shown to the user:", "Screenshot unclear") ?? ""
-        : "";
-    setError(null);
-    setNotice(null);
-    try {
-      await reviewAdminPayment(paymentId, { action, reviewNote });
-      const msg = action === "approve" ? "Payment approved and plan activated." : "Payment rejected.";
-      setNotice(msg);
-      onAnnounce(msg);
-      if (receiptPreview?.payment.id === paymentId) {
-        URL.revokeObjectURL(receiptPreview.blobUrl);
-        setReceiptPreview(null);
-      }
-      await Promise.all([loadPayments(), loadOverview(), loadUsers(), onRefreshAccount()]);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to review payment.");
-    }
-  };
-
-  const handleViewReceipt = async (payment: PaymentSubmission) => {
-    setError(null);
-    try {
-      if (receiptPreview?.blobUrl) {
-        URL.revokeObjectURL(receiptPreview.blobUrl);
-      }
-      const blobUrl = await fetchAdminReceiptBlobUrl(payment.id);
-      setReceiptPreview({ payment, blobUrl });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load receipt image.");
-    }
-  };
-
   const handleSaveAiConfig = async (e: FormEvent) => {
     e.preventDefault();
     setSavingAi(true);
@@ -235,20 +330,26 @@ export function AdminDashboardModal({
     setNotice(null);
     try {
       const res = await saveAdminAiConfig({
-        managedModel: managedModel.trim(),
-        trialModel: trialModel.trim(),
+        managedProvider,
+        managedModel: managedModel.trim() || LLM_PROVIDER_META[managedProvider].defaultModel,
+        managedBaseUrl: managedProvider === "custom" ? managedBaseUrl.trim() : "",
+        managedTemperature,
+        managedSystemPromptOverride: managedSystemPromptOverride.trim(),
+        trialProvider,
+        trialModel: trialModel.trim() || LLM_PROVIDER_META[trialProvider].defaultModel,
+        trialBaseUrl: trialProvider === "custom" ? trialBaseUrl.trim() : "",
+        trialTemperature,
+        trialSystemPromptOverride: trialSystemPromptOverride.trim(),
         monthlyQuota,
         dailyQuota,
         maxTrialCount,
-        monthlyPriceMmk,
-        yearlyPriceMmk,
         managedApiKey: managedApiKeyInput.trim() || undefined,
         trialApiKey: trialApiKeyInput.trim() || undefined,
       });
-      setAiConfig(res.config);
+      applyAiConfigToState(res.config);
       setManagedApiKeyInput("");
       setTrialApiKeyInput("");
-      setNotice("Saved AI model, quota, pricing, and encrypted API keys.");
+      setNotice("Saved Admin Managed and Free Trial AI configurations.");
       onAnnounce("Admin AI settings saved");
       await onRefreshAccount();
     } catch (err) {
@@ -265,7 +366,7 @@ export function AdminDashboardModal({
       const res = await saveAdminAiConfig(
         target === "managed" ? { clearManagedKey: true } : { clearTrialKey: true }
       );
-      setAiConfig(res.config);
+      applyAiConfigToState(res.config);
       setNotice(`Cleared vaulted ${target} API key.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to clear key.");
@@ -278,36 +379,37 @@ export function AdminDashboardModal({
     setTestingTarget(target);
     setError(null);
     setNotice(null);
+    const provider = target === "managed" ? managedProvider : trialProvider;
+    const baseUrl = target === "managed" ? managedBaseUrl : trialBaseUrl;
+    const temperature = target === "managed" ? managedTemperature : trialTemperature;
     try {
       const res = await testAdminAiKey({
         target,
+        provider,
+        baseUrl: provider === "custom" ? baseUrl.trim() : undefined,
         apiKey: (target === "managed" ? managedApiKeyInput : trialApiKeyInput).trim() || undefined,
         model: (target === "managed" ? managedModel : trialModel).trim() || undefined,
+        temperature,
       });
-      setNotice(`Gemini ${target} test passed on ${res.model}: "${res.reply}"`);
+      const label = LLM_PROVIDER_META[res.provider || provider]?.label || provider;
+      setNotice(`${label} ${target} test passed on ${res.model}: "${res.reply}"`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Gemini test request failed.");
+      setError(err instanceof Error ? err.message : "AI key test request failed.");
     } finally {
       setTestingTarget(null);
     }
   };
 
   const usersTableVars = {
-    "--label-2": '"Plan"',
-    "--label-3": '"Trials"',
-    "--label-4": '"Monthly AI"',
-    "--label-5": '"Signals"',
-    "--label-6": '"Status"',
-    "--label-7": '"Actions"',
-  } as CSSProperties;
-
-  const paymentsTableVars = {
-    "--label-2": '"Plan & MMK"',
-    "--label-3": '"Tx ID"',
-    "--label-4": '"Status"',
-    "--label-5": '"Receipt"',
+    "--label-2": '"Trials"',
+    "--label-3": '"Monthly AI"',
+    "--label-4": '"Signals"',
+    "--label-5": '"Status"',
     "--label-6": '"Actions"',
   } as CSSProperties;
+
+  const managedProviderMeta = LLM_PROVIDER_META[managedProvider];
+  const trialProviderMeta = LLM_PROVIDER_META[trialProvider];
 
   return (
     <NativeDialog open={open} onClose={onClose} title="Admin Dashboard" maxWidth="1040px">
@@ -317,14 +419,6 @@ export function AdminDashboardModal({
             <div className="mf-kpi-card">
               <span>Total Users</span>
               <strong>{overview.totalUsers}</strong>
-            </div>
-            <div className="mf-kpi-card">
-              <span>Active Pro</span>
-              <strong>{overview.activeSubscribers}</strong>
-            </div>
-            <div className="mf-kpi-card">
-              <span>Pending KBZPay</span>
-              <strong>{overview.pendingPayments}</strong>
             </div>
             <div className="mf-kpi-card">
               <span>Trials Used</span>
@@ -346,18 +440,6 @@ export function AdminDashboardModal({
             onClick={() => setTab("users")}
           >
             <Users size={14} aria-hidden="true" /> Users
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "payments"}
-            className={`mf-chip-btn ${tab === "payments" ? "is-active" : ""}`}
-            onClick={() => setTab("payments")}
-          >
-            <Wallet size={14} aria-hidden="true" /> KBZPay Payments
-            {overview && overview.pendingPayments > 0 && (
-              <span className="mf-llm-badge-count">{overview.pendingPayments}</span>
-            )}
           </button>
           <button
             type="button"
@@ -398,17 +480,15 @@ export function AdminDashboardModal({
               />
               <select
                 className="mf-select"
-                aria-label="Filter by plan"
-                value={usersPlanFilter}
+                aria-label="Filter by role"
+                value={usersRoleFilter}
                 onChange={(e) => {
-                  setUsersPlanFilter(e.target.value);
+                  setUsersRoleFilter(e.target.value);
                   setUsersPage(1);
                 }}
               >
-                <option value="all">All Plans</option>
-                <option value="monthly">Monthly</option>
-                <option value="yearly">Yearly</option>
-                <option value="free">Free</option>
+                <option value="all">All Roles</option>
+                <option value="user">Users</option>
                 <option value="admin">Admins</option>
               </select>
               <select
@@ -421,8 +501,7 @@ export function AdminDashboardModal({
                 }}
               >
                 <option value="all">All Statuses</option>
-                <option value="active">Active Sub</option>
-                <option value="pending">Pending Sub</option>
+                <option value="active">Active</option>
                 <option value="suspended">Suspended</option>
               </select>
               <select
@@ -456,7 +535,6 @@ export function AdminDashboardModal({
                 <thead>
                   <tr>
                     <th scope="col">User</th>
-                    <th scope="col">Plan</th>
                     <th scope="col">Trials</th>
                     <th scope="col">Monthly AI</th>
                     <th scope="col">Signals</th>
@@ -480,16 +558,6 @@ export function AdminDashboardModal({
                         </div>
                       </th>
                       <td>
-                        <div className="mf-cell-title">
-                          {u.subscription.plan} ({u.subscription.status})
-                        </div>
-                        {u.subscription.expiresAt && (
-                          <div className="mf-cell-sub">
-                            Exp: {new Date(u.subscription.expiresAt).toLocaleDateString()}
-                          </div>
-                        )}
-                      </td>
-                      <td>
                         {u.trial.used} / {u.trial.limit}
                       </td>
                       <td>
@@ -510,32 +578,6 @@ export function AdminDashboardModal({
                       </td>
                       <td>
                         <div className="mf-table-actions">
-                          <button
-                            type="button"
-                            className="mf-chip-btn"
-                            onClick={() =>
-                              void handleUserAction(
-                                u.uid,
-                                { grantPlan: "monthly" },
-                                `Granted 30d Monthly Pro to ${u.email || u.uid}`
-                              )
-                            }
-                          >
-                            +30d
-                          </button>
-                          <button
-                            type="button"
-                            className="mf-chip-btn"
-                            onClick={() =>
-                              void handleUserAction(
-                                u.uid,
-                                { grantPlan: "yearly" },
-                                `Granted 365d Yearly Pro to ${u.email || u.uid}`
-                              )
-                            }
-                          >
-                            +1yr
-                          </button>
                           <button
                             type="button"
                             className="mf-chip-btn"
@@ -566,21 +608,6 @@ export function AdminDashboardModal({
                           >
                             {u.status === "suspended" ? "Activate" : "Suspend"}
                           </button>
-                          {u.subscription.status === "active" && (
-                            <button
-                              type="button"
-                              className="mf-chip-btn"
-                              onClick={() =>
-                                void handleUserAction(
-                                  u.uid,
-                                  { revokeSubscription: true },
-                                  `Revoked Pro plan for ${u.email || u.uid}`
-                                )
-                              }
-                            >
-                              Revoke
-                            </button>
-                          )}
                           <button
                             type="button"
                             className="mf-chip-btn"
@@ -600,7 +627,7 @@ export function AdminDashboardModal({
                   ))}
                   {!loadingUsers && (usersData?.items.length || 0) === 0 && (
                     <tr>
-                      <td colSpan={7} className="mf-empty-cell">
+                      <td colSpan={6} className="mf-empty-cell">
                         No users match the current filter.
                       </td>
                     </tr>
@@ -637,366 +664,432 @@ export function AdminDashboardModal({
           </div>
         )}
 
-        {tab === "payments" && (
-          <div className="mf-admin-section">
-            <div className="mf-admin-filters">
-              <input
-                type="search"
-                aria-label="Search payments"
-                placeholder="Search email, Tx ID, ref code…"
-                value={paymentsSearch}
-                onChange={(e) => {
-                  setPaymentsSearch(e.target.value);
-                  setPaymentsPage(1);
-                }}
-              />
-              <select
-                className="mf-select"
-                aria-label="Filter payments by status"
-                value={paymentsStatusFilter}
-                onChange={(e) => {
-                  setPaymentsStatusFilter(e.target.value);
-                  setPaymentsPage(1);
-                }}
+        {tab === "ai" && (
+          <form className="mf-admin-ai-form" onSubmit={handleSaveAiConfig}>
+            <div className="mf-admin-ai-sections">
+              {/* Section 1: Admin Managed AI */}
+              <section
+                className="mf-admin-ai-section"
+                aria-labelledby={managedSectionId}
               >
-                <option value="pending">Pending Review</option>
-                <option value="approved">Approved</option>
-                <option value="rejected">Rejected</option>
-                <option value="all">All Submissions</option>
-              </select>
-              <select
-                className="mf-select"
-                aria-label="Payments per page"
-                value={paymentsPageSize}
-                onChange={(e) => {
-                  setPaymentsPageSize(Number(e.target.value));
-                  setPaymentsPage(1);
-                }}
-              >
-                <option value={10}>10 / page</option>
-                <option value={20}>20 / page</option>
-                <option value={50}>50 / page</option>
-              </select>
-              <button type="button" className="mf-btn" onClick={() => void loadPayments()}>
-                <RefreshCw
-                  size={14}
-                  className={loadingPayments ? "mf-spin" : ""}
-                  aria-hidden="true"
-                />
-              </button>
-            </div>
-
-            {receiptPreview && (
-              <div className="mf-admin-receipt-drawer">
-                <div className="mf-admin-receipt-head">
-                  <strong>
-                    Receipt · {receiptPreview.payment.userEmail || receiptPreview.payment.uid} · Tx{" "}
-                    <code>{receiptPreview.payment.transactionId}</code>
-                  </strong>
-                  <button
-                    type="button"
-                    className="mf-btn"
-                    onClick={() => {
-                      URL.revokeObjectURL(receiptPreview.blobUrl);
-                      setReceiptPreview(null);
-                    }}
-                  >
-                    <X size={14} aria-hidden="true" /> Close Preview
-                  </button>
+                <div className="mf-admin-ai-section-head">
+                  <div className="mf-admin-ai-section-title">
+                    <ShieldCheck size={16} aria-hidden="true" />
+                    <h3 id={managedSectionId}>Admin Managed AI</h3>
+                  </div>
+                  <span className="mf-pill-badge is-admin">
+                    {aiConfig?.hasManagedKey
+                      ? `${aiConfig.managedKeyHint} · ${aiConfig.managedKeySource}`
+                      : "Key not set"}
+                  </span>
                 </div>
-                <img
-                  src={receiptPreview.blobUrl}
-                  alt={`KBZPay receipt for ${receiptPreview.payment.transactionId}`}
-                  className="mf-admin-receipt-img"
-                />
-              </div>
-            )}
+                <p className="mf-help-text" style={{ margin: 0 }}>
+                  Powers unlimited AI usage for administrator accounts across any supported
+                  provider.
+                </p>
 
-            <div
-              tabIndex={0}
-              role="region"
-              aria-labelledby={paymentsCaptionId}
-              className="mf-table-wrapper"
-            >
-              <table style={paymentsTableVars}>
-                <caption id={paymentsCaptionId} className="sr-only">
-                  KBZPay payment submissions (server-side paginated)
-                </caption>
-                <thead>
-                  <tr>
-                    <th scope="col">User</th>
-                    <th scope="col">Plan &amp; MMK</th>
-                    <th scope="col">Tx ID</th>
-                    <th scope="col">Status</th>
-                    <th scope="col">Receipt</th>
-                    <th scope="col">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(paymentsData?.items || []).map((p) => (
-                    <tr key={p.id}>
-                      <th scope="row">
-                        <div className="mf-cell-title">{p.userEmail || p.uid}</div>
-                        <div className="mf-cell-sub">
-                          {new Date(p.createdAt).toLocaleString()} · Ref {p.referenceCode}
-                        </div>
-                      </th>
-                      <td>
-                        <strong>{p.plan}</strong> · {p.amountMmk.toLocaleString()} MMK
-                      </td>
-                      <td>
-                        <code>{p.transactionId}</code>
-                        {p.note && <div className="mf-cell-sub">{p.note}</div>}
-                      </td>
-                      <td>
-                        <span className={`mf-status-pill is-${p.status}`}>{p.status}</span>
-                      </td>
-                      <td>
-                        {p.hasReceipt ? (
-                          <button
-                            type="button"
-                            className="mf-chip-btn"
-                            onClick={() => void handleViewReceipt(p)}
-                          >
-                            <Eye size={12} aria-hidden="true" /> View Image
-                          </button>
-                        ) : (
-                          "—"
-                        )}
-                      </td>
-                      <td>
-                        {p.status === "pending" ? (
-                          <div className="mf-table-actions">
-                            <button
-                              type="button"
-                              className="mf-chip-btn is-active"
-                              onClick={() => void handleReviewPayment(p.id, "approve")}
-                            >
-                              <Check size={12} aria-hidden="true" /> Approve
-                            </button>
+                <div className="mf-admin-ai-section-grid">
+                  <div className="mf-form-field">
+                    <label htmlFor={managedProviderId}>Provider</label>
+                    <select
+                      id={managedProviderId}
+                      className="mf-select"
+                      value={managedProvider}
+                      onChange={(e) => {
+                        const nextProv = e.target.value as LlmProviderId;
+                        setManagedProvider(nextProv);
+                        setManagedModel(LLM_PROVIDER_META[nextProv].defaultModel);
+                      }}
+                    >
+                      {LLM_PROVIDER_IDS.map((pid) => (
+                        <option key={pid} value={pid}>
+                          {LLM_PROVIDER_META[pid].label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="mf-form-field">
+                    <label htmlFor={managedModelId}>Model (Live Discovery)</label>
+                    <AiModelCombobox
+                      id={managedModelId}
+                      value={managedModel}
+                      onChange={setManagedModel}
+                      models={managedModelsState.models}
+                      loading={managedModelsState.loading}
+                      source={managedModelsState.source}
+                      error={managedModelsState.error}
+                      placeholder={managedProviderMeta.defaultModel}
+                      onRefresh={() => void fetchSectionModels("managed")}
+                    />
+                  </div>
+                </div>
+
+                <div className="mf-form-field">
+                  <label htmlFor={managedKeyId}>
+                    Managed API Key{" "}
+                    {aiConfig?.hasManagedKey
+                      ? `(${aiConfig.managedKeyHint} · ${aiConfig.managedKeySource})`
+                      : "(Not set)"}
+                  </label>
+                  <div className="mf-password-row">
+                    <input
+                      id={managedKeyId}
+                      type={showManagedKey ? "text" : "password"}
+                      autoComplete="off"
+                      value={managedApiKeyInput}
+                      onChange={(e) => setManagedApiKeyInput(e.target.value)}
+                      placeholder={
+                        aiConfig?.hasManagedKey
+                          ? "Enter new key to encrypt & rotate…"
+                          : managedProviderMeta.keyPlaceholder
+                      }
+                    />
+                    <button
+                      type="button"
+                      className="mf-btn"
+                      aria-label={showManagedKey ? "Hide managed API key" : "Show managed API key"}
+                      onClick={() => setShowManagedKey((s) => !s)}
+                    >
+                      {showManagedKey ? <EyeOff size={14} /> : <Eye size={14} />}
+                    </button>
+                    <button
+                      type="button"
+                      className="mf-btn"
+                      disabled={testingTarget !== null}
+                      onClick={() => void handleTestKey("managed")}
+                    >
+                      {testingTarget === "managed" ? "Testing…" : "Test"}
+                    </button>
+                    {aiConfig?.managedKeySource === "vault" && (
+                      <button
+                        type="button"
+                        className="mf-btn"
+                        onClick={() => void handleClearKey("managed")}
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <details
+                  className="mf-llm-advanced-details"
+                  open={managedProvider === "custom" ? true : undefined}
+                >
+                  <summary className="mf-llm-advanced-summary">
+                    Advanced tuning, endpoint &amp; quotas
+                  </summary>
+                  <div className="mf-llm-advanced-body">
+                    <div className="mf-form-field">
+                      <label htmlFor={managedBaseUrlId}>
+                        {managedProvider === "custom"
+                          ? "Custom Base URL (HTTPS only)"
+                          : "Provider Base URL"}
+                      </label>
+                      {managedProvider === "custom" ? (
+                        <input
+                          id={managedBaseUrlId}
+                          type="url"
+                          value={managedBaseUrl}
+                          onChange={(e) => setManagedBaseUrl(e.target.value)}
+                          placeholder={
+                            managedProviderMeta.baseUrlPlaceholder || "https://api.example.com/v1"
+                          }
+                        />
+                      ) : (
+                        <input
+                          id={managedBaseUrlId}
+                          type="url"
+                          readOnly
+                          value={managedProviderMeta.defaultBaseUrl || ""}
+                          aria-readonly="true"
+                        />
+                      )}
+                    </div>
+
+                    <div className="mf-llm-field">
+                      <div className="mf-llm-range-header">
+                        <label htmlFor={managedTempId}>Default Temperature</label>
+                        <div className="mf-llm-range-actions">
+                          <span className="mf-llm-range-value">
+                            {managedTemperature.toFixed(1)}
+                          </span>
+                          {Math.abs(managedTemperature - 0.2) > 0.01 && (
                             <button
                               type="button"
                               className="mf-chip-btn"
-                              onClick={() => void handleReviewPayment(p.id, "reject")}
+                              onClick={() => setManagedTemperature(0.2)}
                             >
-                              <X size={12} aria-hidden="true" /> Reject
+                              Reset
                             </button>
-                          </div>
-                        ) : (
-                          <span className="mf-cell-sub">
-                            {p.reviewedBy ? `By ${p.reviewedBy}` : "Reviewed"}
+                          )}
+                        </div>
+                      </div>
+                      <input
+                        id={managedTempId}
+                        type="range"
+                        min={0}
+                        max={managedProvider === "anthropic" ? 1 : 2}
+                        step={0.1}
+                        value={
+                          managedProvider === "anthropic"
+                            ? Math.min(1, managedTemperature)
+                            : managedTemperature
+                        }
+                        onChange={(e) => setManagedTemperature(Number(e.target.value))}
+                      />
+                    </div>
+
+                    <div className="mf-form-field">
+                      <label htmlFor={managedPromptId}>
+                        Custom Admin System Instructions (optional)
+                      </label>
+                      <textarea
+                        id={managedPromptId}
+                        rows={2}
+                        className="mf-llm-textarea"
+                        value={managedSystemPromptOverride}
+                        onChange={(e) => setManagedSystemPromptOverride(e.target.value)}
+                        placeholder="Optional extra instructions appended to Admin Managed AI requests…"
+                      />
+                    </div>
+
+                    <div className="mf-admin-ai-section-grid">
+                      <div className="mf-form-field">
+                        <label htmlFor="admin-monthly-quota">Monthly Fair-Use Msg Cap</label>
+                        <input
+                          id="admin-monthly-quota"
+                          type="number"
+                          min={1}
+                          max={10000}
+                          value={monthlyQuota}
+                          onChange={(e) => setMonthlyQuota(Number(e.target.value))}
+                        />
+                      </div>
+
+                      <div className="mf-form-field">
+                        <label htmlFor="admin-daily-quota">Daily Fair-Use Msg Cap</label>
+                        <input
+                          id="admin-daily-quota"
+                          type="number"
+                          min={1}
+                          max={2000}
+                          value={dailyQuota}
+                          onChange={(e) => setDailyQuota(Number(e.target.value))}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </details>
+              </section>
+
+              {/* Section 2: Free Trial AI */}
+              <section
+                className="mf-admin-ai-section"
+                aria-labelledby={trialSectionId}
+              >
+                <div className="mf-admin-ai-section-head">
+                  <div className="mf-admin-ai-section-title">
+                    <Sparkles size={16} aria-hidden="true" />
+                    <h3 id={trialSectionId}>Free Trial AI</h3>
+                  </div>
+                  <span className="mf-pill-badge">
+                    {aiConfig?.hasTrialKey
+                      ? `${aiConfig.trialKeyHint} · ${aiConfig.trialKeySource}`
+                      : trialProvider === managedProvider && aiConfig?.hasManagedKey
+                      ? "Falls back to Managed key"
+                      : "Key not set"}
+                  </span>
+                </div>
+                <p className="mf-help-text" style={{ margin: 0 }}>
+                  Powers limited free trials for verified signed-in users before they switch to
+                  BYOK.
+                </p>
+
+                <div className="mf-admin-ai-section-grid">
+                  <div className="mf-form-field">
+                    <label htmlFor={trialProviderId}>Provider</label>
+                    <select
+                      id={trialProviderId}
+                      className="mf-select"
+                      value={trialProvider}
+                      onChange={(e) => {
+                        const nextProv = e.target.value as LlmProviderId;
+                        setTrialProvider(nextProv);
+                        setTrialModel(LLM_PROVIDER_META[nextProv].defaultModel);
+                      }}
+                    >
+                      {LLM_PROVIDER_IDS.map((pid) => (
+                        <option key={pid} value={pid}>
+                          {LLM_PROVIDER_META[pid].label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="mf-form-field">
+                    <label htmlFor={trialModelId}>Model (Live Discovery)</label>
+                    <AiModelCombobox
+                      id={trialModelId}
+                      value={trialModel}
+                      onChange={setTrialModel}
+                      models={trialModelsState.models}
+                      loading={trialModelsState.loading}
+                      source={trialModelsState.source}
+                      error={trialModelsState.error}
+                      placeholder={trialProviderMeta.defaultModel}
+                      onRefresh={() => void fetchSectionModels("trial")}
+                    />
+                  </div>
+                </div>
+
+                <div className="mf-form-field">
+                  <label htmlFor={trialKeyId}>
+                    Trial API Key{" "}
+                    {aiConfig?.hasTrialKey
+                      ? `(${aiConfig.trialKeyHint} · ${aiConfig.trialKeySource})`
+                      : trialProvider === managedProvider
+                      ? "(Falls back to Managed key)"
+                      : "(Required for separate provider)"}
+                  </label>
+                  <div className="mf-password-row">
+                    <input
+                      id={trialKeyId}
+                      type={showTrialKey ? "text" : "password"}
+                      autoComplete="off"
+                      value={trialApiKeyInput}
+                      onChange={(e) => setTrialApiKeyInput(e.target.value)}
+                      placeholder={
+                        aiConfig?.hasTrialKey
+                          ? "Enter new trial key to encrypt & rotate…"
+                          : trialProviderMeta.keyPlaceholder
+                      }
+                    />
+                    <button
+                      type="button"
+                      className="mf-btn"
+                      aria-label={showTrialKey ? "Hide trial API key" : "Show trial API key"}
+                      onClick={() => setShowTrialKey((s) => !s)}
+                    >
+                      {showTrialKey ? <EyeOff size={14} /> : <Eye size={14} />}
+                    </button>
+                    <button
+                      type="button"
+                      className="mf-btn"
+                      disabled={testingTarget !== null}
+                      onClick={() => void handleTestKey("trial")}
+                    >
+                      {testingTarget === "trial" ? "Testing…" : "Test"}
+                    </button>
+                    {aiConfig?.trialKeySource === "vault" && (
+                      <button
+                        type="button"
+                        className="mf-btn"
+                        onClick={() => void handleClearKey("trial")}
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <details
+                  className="mf-llm-advanced-details"
+                  open={trialProvider === "custom" ? true : undefined}
+                >
+                  <summary className="mf-llm-advanced-summary">
+                    Advanced tuning, endpoint &amp; trial cap
+                  </summary>
+                  <div className="mf-llm-advanced-body">
+                    <div className="mf-form-field">
+                      <label htmlFor={trialBaseUrlId}>
+                        {trialProvider === "custom"
+                          ? "Custom Base URL (HTTPS only)"
+                          : "Provider Base URL"}
+                      </label>
+                      {trialProvider === "custom" ? (
+                        <input
+                          id={trialBaseUrlId}
+                          type="url"
+                          value={trialBaseUrl}
+                          onChange={(e) => setTrialBaseUrl(e.target.value)}
+                          placeholder={
+                            trialProviderMeta.baseUrlPlaceholder || "https://api.example.com/v1"
+                          }
+                        />
+                      ) : (
+                        <input
+                          id={trialBaseUrlId}
+                          type="url"
+                          readOnly
+                          value={trialProviderMeta.defaultBaseUrl || ""}
+                          aria-readonly="true"
+                        />
+                      )}
+                    </div>
+
+                    <div className="mf-llm-field">
+                      <div className="mf-llm-range-header">
+                        <label htmlFor={trialTempId}>Default Temperature</label>
+                        <div className="mf-llm-range-actions">
+                          <span className="mf-llm-range-value">
+                            {trialTemperature.toFixed(1)}
                           </span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                  {!loadingPayments && (paymentsData?.items.length || 0) === 0 && (
-                    <tr>
-                      <td colSpan={6} className="mf-empty-cell">
-                        No KBZPay submissions match this filter.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+                          {Math.abs(trialTemperature - 0.2) > 0.01 && (
+                            <button
+                              type="button"
+                              className="mf-chip-btn"
+                              onClick={() => setTrialTemperature(0.2)}
+                            >
+                              Reset
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <input
+                        id={trialTempId}
+                        type="range"
+                        min={0}
+                        max={trialProvider === "anthropic" ? 1 : 2}
+                        step={0.1}
+                        value={
+                          trialProvider === "anthropic"
+                            ? Math.min(1, trialTemperature)
+                            : trialTemperature
+                        }
+                        onChange={(e) => setTrialTemperature(Number(e.target.value))}
+                      />
+                    </div>
 
-            {paymentsData && (
-              <div className="mf-pagination-bar">
-                <span>
-                  Page {paymentsData.page} of {paymentsData.totalPages} ({paymentsData.total} total)
-                </span>
-                <div className="mf-inline-actions">
-                  <button
-                    type="button"
-                    className="mf-btn"
-                    disabled={!paymentsData.hasPrevPage || loadingPayments}
-                    onClick={() => setPaymentsPage((p) => Math.max(1, p - 1))}
-                  >
-                    <ChevronLeft size={14} aria-hidden="true" /> Prev
-                  </button>
-                  <button
-                    type="button"
-                    className="mf-btn"
-                    disabled={!paymentsData.hasNextPage || loadingPayments}
-                    onClick={() => setPaymentsPage((p) => p + 1)}
-                  >
-                    Next <ChevronRight size={14} aria-hidden="true" />
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
+                    <div className="mf-form-field">
+                      <label htmlFor={trialPromptId}>
+                        Custom Trial System Instructions (optional)
+                      </label>
+                      <textarea
+                        id={trialPromptId}
+                        rows={2}
+                        className="mf-llm-textarea"
+                        value={trialSystemPromptOverride}
+                        onChange={(e) => setTrialSystemPromptOverride(e.target.value)}
+                        placeholder="Optional extra instructions appended to Free Trial AI requests…"
+                      />
+                    </div>
 
-        {tab === "ai" && (
-          <form className="mf-admin-ai-form" onSubmit={handleSaveAiConfig}>
-            <datalist id={modelListId}>
-              {(
-                aiConfig?.curatedModels || [
-                  "gemini-3.1-flash-lite",
-                  "gemini-3.1-flash",
-                  "gemini-2.5-flash",
-                  "gemini-2.5-flash-lite",
-                  "gemini-2.5-pro",
-                ]
-              ).map((m) => (
-                <option key={m} value={m} />
-              ))}
-            </datalist>
-
-            <div className="mf-admin-ai-grid">
-              <div className="mf-form-field">
-                <label htmlFor="admin-managed-model">Managed Pro Gemini Model</label>
-                <input
-                  id="admin-managed-model"
-                  type="text"
-                  list={modelListId}
-                  value={managedModel}
-                  onChange={(e) => setManagedModel(e.target.value)}
-                  required
-                />
-              </div>
-
-              <div className="mf-form-field">
-                <label htmlFor="admin-trial-model">Free Trial (AI Studio) Model</label>
-                <input
-                  id="admin-trial-model"
-                  type="text"
-                  list={modelListId}
-                  value={trialModel}
-                  onChange={(e) => setTrialModel(e.target.value)}
-                  required
-                />
-              </div>
-
-              <div className="mf-form-field">
-                <label htmlFor="admin-managed-key">
-                  Managed Gemini API Key{" "}
-                  {aiConfig?.hasManagedKey ? `(${aiConfig.managedKeyHint} · ${aiConfig.managedKeySource})` : "(Not set)"}
-                </label>
-                <div className="mf-password-row">
-                  <input
-                    id="admin-managed-key"
-                    type="password"
-                    autoComplete="off"
-                    value={managedApiKeyInput}
-                    onChange={(e) => setManagedApiKeyInput(e.target.value)}
-                    placeholder="Enter new key to encrypt & rotate…"
-                  />
-                  <button
-                    type="button"
-                    className="mf-btn"
-                    disabled={testingTarget !== null}
-                    onClick={() => void handleTestKey("managed")}
-                  >
-                    {testingTarget === "managed" ? "Testing…" : "Test"}
-                  </button>
-                  {aiConfig?.managedKeySource === "vault" && (
-                    <button
-                      type="button"
-                      className="mf-btn"
-                      onClick={() => void handleClearKey("managed")}
-                    >
-                      Clear
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <div className="mf-form-field">
-                <label htmlFor="admin-trial-key">
-                  Trial AI Studio API Key{" "}
-                  {aiConfig?.hasTrialKey ? `(${aiConfig.trialKeyHint} · ${aiConfig.trialKeySource})` : "(Falls back to Managed key)"}
-                </label>
-                <div className="mf-password-row">
-                  <input
-                    id="admin-trial-key"
-                    type="password"
-                    autoComplete="off"
-                    value={trialApiKeyInput}
-                    onChange={(e) => setTrialApiKeyInput(e.target.value)}
-                    placeholder="Enter AI Studio key to encrypt & save…"
-                  />
-                  <button
-                    type="button"
-                    className="mf-btn"
-                    disabled={testingTarget !== null}
-                    onClick={() => void handleTestKey("trial")}
-                  >
-                    {testingTarget === "trial" ? "Testing…" : "Test"}
-                  </button>
-                  {aiConfig?.trialKeySource === "vault" && (
-                    <button
-                      type="button"
-                      className="mf-btn"
-                      onClick={() => void handleClearKey("trial")}
-                    >
-                      Clear
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <div className="mf-form-field">
-                <label htmlFor="admin-monthly-quota">Monthly Fair-Use Msg Cap</label>
-                <input
-                  id="admin-monthly-quota"
-                  type="number"
-                  min={1}
-                  max={10000}
-                  value={monthlyQuota}
-                  onChange={(e) => setMonthlyQuota(Number(e.target.value))}
-                />
-              </div>
-
-              <div className="mf-form-field">
-                <label htmlFor="admin-daily-quota">Daily Fair-Use Msg Cap</label>
-                <input
-                  id="admin-daily-quota"
-                  type="number"
-                  min={1}
-                  max={2000}
-                  value={dailyQuota}
-                  onChange={(e) => setDailyQuota(Number(e.target.value))}
-                />
-              </div>
-
-              <div className="mf-form-field">
-                <label htmlFor="admin-trial-count">Free Trials Per Account/Device</label>
-                <input
-                  id="admin-trial-count"
-                  type="number"
-                  min={0}
-                  max={20}
-                  value={maxTrialCount}
-                  onChange={(e) => setMaxTrialCount(Number(e.target.value))}
-                />
-              </div>
-
-              <div className="mf-form-field">
-                <label htmlFor="admin-monthly-price">Monthly Price (MMK)</label>
-                <input
-                  id="admin-monthly-price"
-                  type="number"
-                  min={100}
-                  step={100}
-                  value={monthlyPriceMmk}
-                  onChange={(e) => setMonthlyPriceMmk(Number(e.target.value))}
-                />
-              </div>
-
-              <div className="mf-form-field">
-                <label htmlFor="admin-yearly-price">Yearly Price (MMK)</label>
-                <input
-                  id="admin-yearly-price"
-                  type="number"
-                  min={100}
-                  step={100}
-                  value={yearlyPriceMmk}
-                  onChange={(e) => setYearlyPriceMmk(Number(e.target.value))}
-                />
-              </div>
+                    <div className="mf-form-field">
+                      <label htmlFor="admin-trial-count">Free Trials Per Account/Device</label>
+                      <input
+                        id="admin-trial-count"
+                        type="number"
+                        min={0}
+                        max={20}
+                        value={maxTrialCount}
+                        onChange={(e) => setMaxTrialCount(Number(e.target.value))}
+                      />
+                    </div>
+                  </div>
+                </details>
+              </section>
             </div>
 
             <div className="mf-admin-ai-footer">

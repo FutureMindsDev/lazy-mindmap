@@ -16,11 +16,16 @@ export const CURATED_GEMINI_MODELS = [
 export const DEFAULT_AI_CONFIG = {
   managedProvider: "gemini",
   managedModel: "gemini-3.1-flash-lite",
+  managedBaseUrl: "",
+  managedTemperature: 0.2,
+  managedSystemPromptOverride: "",
+  trialProvider: "gemini",
   trialModel: "gemini-3.1-flash-lite",
+  trialBaseUrl: "",
+  trialTemperature: 0.2,
+  trialSystemPromptOverride: "",
   monthlyQuota: 150,
   dailyQuota: 15,
-  monthlyPriceMmk: 1000,
-  yearlyPriceMmk: 10000,
   maxTrialCount: 3,
   managedApiKeyEnc: null,
   managedKeyHint: "",
@@ -34,16 +39,8 @@ export function sanitizeId(raw) {
   return String(raw || "").replace(/[^a-zA-Z0-9_.-]/g, "").slice(0, 128);
 }
 
-function getExtFromMime(mimeType) {
-  const m = String(mimeType || "").toLowerCase();
-  if (m.includes("png")) return "png";
-  if (m.includes("webp")) return "webp";
-  return "jpg";
-}
-
 export function normalizeUserRecord(uid, raw = {}) {
   const now = new Date().toISOString();
-  const sub = raw.subscription && typeof raw.subscription === "object" ? raw.subscription : {};
   const trial = raw.trial && typeof raw.trial === "object" ? raw.trial : {};
   const quota = raw.quota && typeof raw.quota === "object" ? raw.quota : {};
 
@@ -56,15 +53,6 @@ export function normalizeUserRecord(uid, raw = {}) {
     providers: Array.isArray(raw.providers) ? raw.providers.filter((p) => typeof p === "string") : [],
     role: raw.role === "admin" ? "admin" : "user",
     status: raw.status === "suspended" ? "suspended" : "active",
-    subscription: {
-      plan: sub.plan === "monthly" || sub.plan === "yearly" ? sub.plan : "free",
-      status: ["none", "pending", "active", "expired", "revoked"].includes(sub.status)
-        ? sub.status
-        : "none",
-      startedAt: sub.startedAt || null,
-      expiresAt: sub.expiresAt || null,
-      paymentId: sub.paymentId || null,
-    },
     trial: {
       used: Number.isFinite(Number(trial.used)) ? Math.max(0, Number(trial.used)) : 0,
       lastUsedAt: trial.lastUsedAt || null,
@@ -202,7 +190,7 @@ export function getDefaultDataDir() {
 }
 
 /**
- * Creates a unified async database & receipt storage adapter.
+ * Creates a unified async database & upload storage adapter.
  * Priority:
  * 1. MongoDB Atlas (`MONGODB_URI`, paired with Firebase Auth token verification)
  * 2. Cloud Firestore + Firebase Storage (`FIREBASE_SERVICE_ACCOUNT_JSON` / `GOOGLE_APPLICATION_CREDENTIALS`)
@@ -231,7 +219,6 @@ export function createDatabase(
   const resolvedDataDir = path.resolve(dataDir);
   const dbDir = path.join(resolvedDataDir, "db");
   const userMapsDir = path.join(dbDir, "user_maps");
-  const receiptsDir = path.join(resolvedDataDir, "receipts");
   const uploadsDir = path.join(resolvedDataDir, "uploads");
 
   let dirsPromise = null;
@@ -240,7 +227,6 @@ export function createDatabase(
       dirsPromise = Promise.all([
         fs.mkdir(dbDir, { recursive: true }),
         fs.mkdir(userMapsDir, { recursive: true }),
-        fs.mkdir(receiptsDir, { recursive: true }),
         fs.mkdir(uploadsDir, { recursive: true }),
       ]).catch((err) => {
         dirsPromise = null;
@@ -347,9 +333,6 @@ export function createDatabase(
           const merged = normalizeUserRecord(cleanUid, {
             ...(existing || {}),
             ...patch,
-            subscription: patch.subscription
-              ? { ...(existing?.subscription || {}), ...patch.subscription }
-              : existing?.subscription,
             trial: patch.trial ? { ...(existing?.trial || {}), ...patch.trial } : existing?.trial,
             quota: patch.quota ? { ...(existing?.quota || {}), ...patch.quota } : existing?.quota,
             role:
@@ -377,9 +360,6 @@ export function createDatabase(
           const merged = normalizeUserRecord(cleanUid, {
             ...existing,
             ...patch,
-            subscription: patch.subscription
-              ? { ...existing.subscription, ...patch.subscription }
-              : existing.subscription,
             trial: patch.trial ? { ...existing.trial, ...patch.trial } : existing.trial,
             quota: patch.quota ? { ...existing.quota, ...patch.quota } : existing.quota,
             updatedAt: now,
@@ -393,6 +373,7 @@ export function createDatabase(
         page = 1,
         pageSize = 20,
         search = "",
+        roleFilter = "all",
         planFilter = "all",
         statusFilter = "all",
         sortBy = "updatedAt",
@@ -403,9 +384,10 @@ export function createDatabase(
         const cleanPage = Math.max(1, Number(page) || 1);
         const q = String(search || "").trim().toLowerCase();
         const dir = sortDir === "asc" ? "asc" : "desc";
+        const effectiveRole = roleFilter !== "all" ? roleFilter : planFilter === "admin" ? "admin" : "all";
 
         // Fast pure Firestore server-side pagination when no in-memory text search or nested filter
-        if (!q && planFilter === "all" && statusFilter === "all" && sortBy === "updatedAt") {
+        if (!q && effectiveRole === "all" && statusFilter === "all" && sortBy === "updatedAt") {
           const col = fsDb.collection("users");
           const countSnap = await col.count().get();
           const total = countSnap.data().count || 0;
@@ -430,7 +412,7 @@ export function createDatabase(
 
         const snap = await fsDb.collection("users").orderBy("updatedAt", "desc").limit(2000).get();
         let rows = snap.docs.map((d) => normalizeUserRecord(d.id, d.data()));
-        rows = filterAndSortUsers(rows, { search: q, planFilter, statusFilter, sortBy, sortDir });
+        rows = filterAndSortUsers(rows, { search: q, roleFilter: effectiveRole, statusFilter, sortBy, sortDir });
         return paginateItems(rows, cleanPage, cleanPageSize);
       },
 
@@ -570,193 +552,6 @@ export function createDatabase(
         };
       },
 
-      async findPaymentByTransactionId(txIdNorm) {
-        const { firestore: fsDb } = await getFirestoreRuntime(cfg);
-        const snap = await fsDb
-          .collection("payment_submissions")
-          .where("transactionIdNorm", "==", txIdNorm)
-          .limit(10)
-          .get();
-        const active = snap.docs
-          .map((d) => d.data())
-          .find((p) => p.status === "pending" || p.status === "approved");
-        return active || null;
-      },
-
-      async createPaymentSubmission(record) {
-        const { firestore: fsDb } = await getFirestoreRuntime(cfg);
-        await fsDb.collection("payment_submissions").doc(record.id).set(record);
-        return record;
-      },
-
-      async listUserPayments(uid) {
-        const { firestore: fsDb } = await getFirestoreRuntime(cfg);
-        const snap = await fsDb
-          .collection("payment_submissions")
-          .where("uid", "==", uid)
-          .orderBy("createdAt", "desc")
-          .limit(30)
-          .get();
-        return snap.docs.map((d) => d.data());
-      },
-
-      async getPaymentSubmission(id) {
-        const { firestore: fsDb } = await getFirestoreRuntime(cfg);
-        const snap = await fsDb.collection("payment_submissions").doc(sanitizeId(id)).get();
-        return snap.exists ? snap.data() : null;
-      },
-
-      async reviewPaymentSubmission(id, { action, reviewedBy, reviewNote = "" }) {
-        const { firestore: fsDb } = await getFirestoreRuntime(cfg);
-        const payRef = fsDb.collection("payment_submissions").doc(sanitizeId(id));
-        const now = new Date();
-        const nowIso = now.toISOString();
-
-        return fsDb.runTransaction(async (tx) => {
-          const paySnap = await tx.get(payRef);
-          if (!paySnap.exists) return { error: "not_found" };
-          const payment = paySnap.data();
-          if (payment.status !== "pending") {
-            return { error: "already_reviewed", payment };
-          }
-
-          const userRef = fsDb.collection("users").doc(payment.uid);
-          const userSnap = await tx.get(userRef);
-          const user = userSnap.exists ? normalizeUserRecord(payment.uid, userSnap.data()) : null;
-
-          const updatedPayment = {
-            ...payment,
-            status: action === "approve" ? "approved" : "rejected",
-            reviewedBy,
-            reviewedAt: nowIso,
-            reviewNote: String(reviewNote || "").trim(),
-          };
-          tx.set(payRef, updatedPayment);
-
-          let updatedUser = user;
-          if (user) {
-            if (action === "approve") {
-              const days = payment.plan === "yearly" ? 365 : 30;
-              const existingEnd = user.subscription?.expiresAt
-                ? new Date(user.subscription.expiresAt).getTime()
-                : 0;
-              const baseMs = Math.max(now.getTime(), Number.isFinite(existingEnd) ? existingEnd : 0);
-              const nextExpires = new Date(baseMs + days * 24 * 60 * 60 * 1000).toISOString();
-              updatedUser = normalizeUserRecord(payment.uid, {
-                ...user,
-                subscription: {
-                  plan: payment.plan,
-                  status: "active",
-                  startedAt: user.subscription?.startedAt || nowIso,
-                  expiresAt: nextExpires,
-                  paymentId: payment.id,
-                },
-                updatedAt: nowIso,
-              });
-              tx.set(userRef, updatedUser);
-            } else if (user.subscription?.status === "pending") {
-              updatedUser = normalizeUserRecord(payment.uid, {
-                ...user,
-                subscription: {
-                  ...user.subscription,
-                  status: "none",
-                },
-                updatedAt: nowIso,
-              });
-              tx.set(userRef, updatedUser);
-            }
-          }
-
-          return { payment: updatedPayment, user: updatedUser };
-        });
-      },
-
-      async listPaymentsPaginated({
-        page = 1,
-        pageSize = 20,
-        statusFilter = "all",
-        search = "",
-      } = {}) {
-        const { firestore: fsDb } = await getFirestoreRuntime(cfg);
-        const cleanPageSize = Math.min(100, Math.max(1, Number(pageSize) || 20));
-        const cleanPage = Math.max(1, Number(page) || 1);
-        const q = String(search || "").trim().toLowerCase();
-
-        if (!q) {
-          let baseQuery = fsDb.collection("payment_submissions");
-          if (statusFilter !== "all") {
-            baseQuery = baseQuery.where("status", "==", statusFilter);
-          }
-          const countSnap = await baseQuery.count().get();
-          const total = countSnap.data().count || 0;
-          const totalPages = Math.max(1, Math.ceil(total / cleanPageSize));
-          const safePage = Math.min(totalPages, cleanPage);
-          const offset = (safePage - 1) * cleanPageSize;
-          const snap = await baseQuery
-            .orderBy("createdAt", "desc")
-            .offset(offset)
-            .limit(cleanPageSize)
-            .get();
-          return {
-            items: snap.docs.map((d) => d.data()),
-            page: safePage,
-            pageSize: cleanPageSize,
-            total,
-            totalPages,
-            hasNextPage: safePage < totalPages,
-            hasPrevPage: safePage > 1,
-          };
-        }
-
-        let snapQuery = fsDb.collection("payment_submissions").orderBy("createdAt", "desc").limit(1000);
-        const snap = await snapQuery.get();
-        let rows = snap.docs.map((d) => d.data());
-        rows = filterPayments(rows, { statusFilter, search: q });
-        return paginateItems(rows, cleanPage, cleanPageSize);
-      },
-
-      async saveReceiptImage(paymentId, buffer, mimeType) {
-        const ext = getExtFromMime(mimeType);
-        const filename = `${sanitizeId(paymentId)}.${ext}`;
-        const { bucket } = await getFirestoreRuntime(cfg);
-        if (bucket) {
-          const objectPath = `receipts/${filename}`;
-          await bucket.file(objectPath).save(buffer, {
-            resumable: false,
-            metadata: {
-              contentType: mimeType || "image/jpeg",
-              cacheControl: "private, max-age=0, no-store",
-            },
-          });
-          return { storagePath: `gs://${objectPath}`, size: buffer.length, mimeType };
-        }
-        await ensureLocalDirs();
-        await fs.writeFile(path.join(receiptsDir, filename), buffer);
-        return { storagePath: `local:${filename}`, size: buffer.length, mimeType };
-      },
-
-      async readReceiptImage(storagePath) {
-        const raw = String(storagePath || "");
-        const { bucket } = await getFirestoreRuntime(cfg);
-        if (raw.startsWith("gs://") && bucket) {
-          const objectPath = raw.slice("gs://".length);
-          const file = bucket.file(objectPath);
-          const [exists] = await file.exists();
-          if (!exists) return null;
-          const [buffer] = await file.download();
-          const [meta] = await file.getMetadata();
-          return { buffer, mimeType: meta?.contentType || "image/jpeg" };
-        }
-        const safeName = path.basename(raw.replace(/^local:/, ""));
-        if (!safeName) return null;
-        try {
-          const buffer = await fs.readFile(path.join(receiptsDir, safeName));
-          return { buffer, mimeType: safeName.endsWith(".png") ? "image/png" : "image/jpeg" };
-        } catch {
-          return null;
-        }
-      },
-
       async saveUploadedFile(filename, buffer, { mimeType, originalName } = {}) {
         const safeFilename = path.basename(String(filename || ""));
         if (!safeFilename || safeFilename !== filename) {
@@ -856,23 +651,14 @@ export function createDatabase(
         const nowIso = new Date().toISOString();
         const monthKey = nowIso.slice(0, 7);
         const dayKey = nowIso.slice(0, 10);
-        const [usersSnap, pendingSnap, trialsSnap] = await Promise.all([
+        const [usersSnap, trialsSnap] = await Promise.all([
           fsDb.collection("users").get(),
-          fsDb.collection("payment_submissions").where("status", "==", "pending").count().get(),
           fsDb.collection("trial_ledger").count().get(),
         ]);
-        let activeSubscribers = 0;
         let monthlyManagedCalls = 0;
         let dailyManagedCalls = 0;
         for (const doc of usersSnap.docs) {
           const u = normalizeUserRecord(doc.id, doc.data());
-          if (
-            u.subscription.status === "active" &&
-            u.subscription.expiresAt &&
-            u.subscription.expiresAt > nowIso
-          ) {
-            activeSubscribers += 1;
-          }
           if (u.quota.monthlyResetKey === monthKey) {
             monthlyManagedCalls += u.quota.monthlyUsed || 0;
           }
@@ -882,8 +668,6 @@ export function createDatabase(
         }
         return {
           totalUsers: usersSnap.size,
-          activeSubscribers,
-          pendingPayments: pendingSnap.data().count || 0,
           totalTrialsUsed: trialsSnap.data().count || 0,
           monthlyManagedCalls,
           dailyManagedCalls,
@@ -915,9 +699,6 @@ export function createDatabase(
         const merged = normalizeUserRecord(cleanUid, {
           ...(existing || {}),
           ...patch,
-          subscription: patch.subscription
-            ? { ...(existing?.subscription || {}), ...patch.subscription }
-            : existing?.subscription,
           trial: patch.trial ? { ...(existing?.trial || {}), ...patch.trial } : existing?.trial,
           quota: patch.quota ? { ...(existing?.quota || {}), ...patch.quota } : existing?.quota,
           role:
@@ -942,9 +723,6 @@ export function createDatabase(
         const merged = normalizeUserRecord(cleanUid, {
           ...existing,
           ...patch,
-          subscription: patch.subscription
-            ? { ...existing.subscription, ...patch.subscription }
-            : existing.subscription,
           trial: patch.trial ? { ...existing.trial, ...patch.trial } : existing.trial,
           quota: patch.quota ? { ...existing.quota, ...patch.quota } : existing.quota,
           updatedAt: now,
@@ -958,6 +736,7 @@ export function createDatabase(
       page = 1,
       pageSize = 20,
       search = "",
+      roleFilter = "all",
       planFilter = "all",
       statusFilter = "all",
       sortBy = "updatedAt",
@@ -965,9 +744,10 @@ export function createDatabase(
     } = {}) {
       const usersMap = await readCollectionMap("users");
       const all = Object.entries(usersMap).map(([id, raw]) => normalizeUserRecord(id, raw));
+      const effectiveRole = roleFilter !== "all" ? roleFilter : planFilter === "admin" ? "admin" : "all";
       const filtered = filterAndSortUsers(all, {
         search: String(search || "").trim().toLowerCase(),
-        planFilter,
+        roleFilter: effectiveRole,
         statusFilter,
         sortBy,
         sortDir,
@@ -1123,152 +903,6 @@ export function createDatabase(
       };
     },
 
-    async findPaymentByTransactionId(txIdNorm) {
-      const list = await readCollectionList("payment_submissions");
-      return (
-        list.find(
-          (p) =>
-            p.transactionIdNorm === txIdNorm &&
-            (p.status === "pending" || p.status === "approved")
-        ) || null
-      );
-    },
-
-    async createPaymentSubmission(record) {
-      return mutateCollectionList("payment_submissions", (list) => {
-        list.unshift(record);
-        return record;
-      });
-    },
-
-    async listUserPayments(uid) {
-      const list = await readCollectionList("payment_submissions");
-      return list
-        .filter((p) => p.uid === uid)
-        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-    },
-
-    async getPaymentSubmission(id) {
-      const list = await readCollectionList("payment_submissions");
-      return list.find((p) => p.id === id) || null;
-    },
-
-    async reviewPaymentSubmission(id, { action, reviewedBy, reviewNote = "" }) {
-      const now = new Date();
-      const nowIso = now.toISOString();
-
-      return withFileLock("review-payment", async () => {
-        const list = await readCollectionList("payment_submissions");
-        const idx = list.findIndex((p) => p.id === id);
-        if (idx < 0) return { error: "not_found" };
-        const payment = list[idx];
-        if (payment.status !== "pending") {
-          return { error: "already_reviewed", payment };
-        }
-
-        const updatedPayment = {
-          ...payment,
-          status: action === "approve" ? "approved" : "rejected",
-          reviewedBy,
-          reviewedAt: nowIso,
-          reviewNote: String(reviewNote || "").trim(),
-        };
-        list[idx] = updatedPayment;
-        await ensureLocalDirs();
-        await fs.writeFile(
-          path.join(dbDir, "payment_submissions.json"),
-          JSON.stringify(list, null, 2),
-          "utf8"
-        );
-
-        const updatedUser = await mutateCollectionMap("users", (users) => {
-          const existing = users[payment.uid]
-            ? normalizeUserRecord(payment.uid, users[payment.uid])
-            : null;
-          if (!existing) return null;
-
-          if (action === "approve") {
-            const days = payment.plan === "yearly" ? 365 : 30;
-            const existingEnd = existing.subscription?.expiresAt
-              ? new Date(existing.subscription.expiresAt).getTime()
-              : 0;
-            const baseMs = Math.max(now.getTime(), Number.isFinite(existingEnd) ? existingEnd : 0);
-            const nextExpires = new Date(baseMs + days * 24 * 60 * 60 * 1000).toISOString();
-            const nextUser = normalizeUserRecord(payment.uid, {
-              ...existing,
-              subscription: {
-                plan: payment.plan,
-                status: "active",
-                startedAt: existing.subscription?.startedAt || nowIso,
-                expiresAt: nextExpires,
-                paymentId: payment.id,
-              },
-              updatedAt: nowIso,
-            });
-            users[payment.uid] = nextUser;
-            return nextUser;
-          }
-
-          if (existing.subscription?.status === "pending") {
-            const nextUser = normalizeUserRecord(payment.uid, {
-              ...existing,
-              subscription: {
-                ...existing.subscription,
-                status: "none",
-              },
-              updatedAt: nowIso,
-            });
-            users[payment.uid] = nextUser;
-            return nextUser;
-          }
-          return existing;
-        });
-
-        return { payment: updatedPayment, user: updatedUser };
-      });
-    },
-
-    async listPaymentsPaginated({
-      page = 1,
-      pageSize = 20,
-      statusFilter = "all",
-      search = "",
-    } = {}) {
-      const list = await readCollectionList("payment_submissions");
-      const sorted = [...list].sort(
-        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-      );
-      const filtered = filterPayments(sorted, {
-        statusFilter,
-        search: String(search || "").trim().toLowerCase(),
-      });
-      return paginateItems(filtered, page, pageSize);
-    },
-
-    async saveReceiptImage(paymentId, buffer, mimeType) {
-      await ensureLocalDirs();
-      const ext = getExtFromMime(mimeType);
-      const filename = `${sanitizeId(paymentId)}.${ext}`;
-      await fs.writeFile(path.join(receiptsDir, filename), buffer);
-      return { storagePath: `local:${filename}`, size: buffer.length, mimeType };
-    },
-
-    async readReceiptImage(storagePath) {
-      await ensureLocalDirs();
-      const safeName = path.basename(String(storagePath || "").replace(/^local:/, ""));
-      if (!safeName) return null;
-      try {
-        const buffer = await fs.readFile(path.join(receiptsDir, safeName));
-        const ext = path.extname(safeName).toLowerCase();
-        const mimeType =
-          ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : "image/jpeg";
-        return { buffer, mimeType };
-      } catch (err) {
-        if (err && err.code === "ENOENT") return null;
-        throw err;
-      }
-    },
-
     async saveUploadedFile(filename, buffer, { mimeType, originalName } = {}) {
       await ensureLocalDirs();
       const safeFilename = path.basename(String(filename || ""));
@@ -1335,23 +969,14 @@ export function createDatabase(
       const nowIso = new Date().toISOString();
       const monthKey = nowIso.slice(0, 7);
       const dayKey = nowIso.slice(0, 10);
-      const [usersMap, payments, trials] = await Promise.all([
+      const [usersMap, trials] = await Promise.all([
         readCollectionMap("users"),
-        readCollectionList("payment_submissions"),
         readCollectionList("trial_ledger"),
       ]);
       const users = Object.entries(usersMap).map(([id, raw]) => normalizeUserRecord(id, raw));
-      let activeSubscribers = 0;
       let monthlyManagedCalls = 0;
       let dailyManagedCalls = 0;
       for (const u of users) {
-        if (
-          u.subscription.status === "active" &&
-          u.subscription.expiresAt &&
-          u.subscription.expiresAt > nowIso
-        ) {
-          activeSubscribers += 1;
-        }
         if (u.quota.monthlyResetKey === monthKey) {
           monthlyManagedCalls += u.quota.monthlyUsed || 0;
         }
@@ -1361,8 +986,6 @@ export function createDatabase(
       }
       return {
         totalUsers: users.length,
-        activeSubscribers,
-        pendingPayments: payments.filter((p) => p.status === "pending").length,
         totalTrialsUsed: trials.length,
         monthlyManagedCalls,
         dailyManagedCalls,
@@ -1371,21 +994,17 @@ export function createDatabase(
   };
 }
 
-function filterAndSortUsers(rows, { search, planFilter, statusFilter, sortBy, sortDir }) {
+function filterAndSortUsers(rows, { search, roleFilter = "all", planFilter = "all", statusFilter, sortBy, sortDir }) {
+  const effectiveRole = roleFilter !== "all" ? roleFilter : planFilter === "admin" ? "admin" : "all";
   const filtered = rows.filter((u) => {
-    if (planFilter && planFilter !== "all") {
-      if (planFilter === "admin") {
-        if (u.role !== "admin") return false;
-      } else if (u.subscription.plan !== planFilter) {
-        return false;
-      }
+    if (effectiveRole === "admin" || effectiveRole === "user") {
+      if (u.role !== effectiveRole) return false;
     }
     if (statusFilter && statusFilter !== "all") {
-      if (statusFilter === "suspended" || statusFilter === "active_account") {
-        const want = statusFilter === "suspended" ? "suspended" : "active";
-        if (u.status !== want) return false;
-      } else if (u.subscription.status !== statusFilter) {
-        return false;
+      if (statusFilter === "suspended") {
+        if (u.status !== "suspended") return false;
+      } else if (statusFilter === "active" || statusFilter === "active_account") {
+        if (u.status !== "active") return false;
       }
     }
     if (search) {
@@ -1407,17 +1026,4 @@ function filterAndSortUsers(rows, { search, planFilter, statusFilter, sortBy, so
     );
   });
   return filtered;
-}
-
-function filterPayments(rows, { statusFilter, search }) {
-  return rows.filter((p) => {
-    if (statusFilter && statusFilter !== "all" && p.status !== statusFilter) return false;
-    if (search) {
-      const hay = `${p.id} ${p.uid} ${p.userEmail || ""} ${p.transactionId || ""} ${
-        p.referenceCode || ""
-      }`.toLowerCase();
-      if (!hay.includes(search)) return false;
-    }
-    return true;
-  });
 }

@@ -5,7 +5,6 @@ import type {
   ByokVaultInfo,
   LlmProviderId,
   PaginatedResponse,
-  PaymentSubmission,
   UserAccountState,
 } from "../types/mindmap";
 import { getDeviceFingerprint } from "./deviceFingerprint";
@@ -97,28 +96,6 @@ export function deleteByokVaultKey(): Promise<{ ok: boolean; configured: boolean
   });
 }
 
-export function fetchBillingStatus(): Promise<{
-  subscription: UserAccountState["subscription"];
-  trial: UserAccountState["trial"];
-  quota: UserAccountState["quota"];
-  billing: UserAccountState["billing"];
-  submissions: PaymentSubmission[];
-}> {
-  return apiFetchJson("/api/billing/status");
-}
-
-export function submitKbzPayPayment(payload: {
-  plan: "monthly" | "yearly";
-  transactionId: string;
-  note?: string;
-  screenshotDataUrl: string;
-}): Promise<{ ok: boolean; submission: PaymentSubmission }> {
-  return apiFetchJson("/api/billing/kbzpay", {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
-}
-
 // -----------------------------------------------------------------------------
 // Admin Dashboard APIs
 // -----------------------------------------------------------------------------
@@ -130,7 +107,7 @@ export function fetchAdminUsers(params: {
   page: number;
   pageSize: number;
   search?: string;
-  plan?: string;
+  role?: string;
   status?: string;
   sortBy?: string;
   sortDir?: "asc" | "desc";
@@ -139,7 +116,7 @@ export function fetchAdminUsers(params: {
   qs.set("page", String(params.page));
   qs.set("pageSize", String(params.pageSize));
   if (params.search?.trim()) qs.set("search", params.search.trim());
-  if (params.plan && params.plan !== "all") qs.set("plan", params.plan);
+  if (params.role && params.role !== "all") qs.set("role", params.role);
   if (params.status && params.status !== "all") qs.set("status", params.status);
   if (params.sortBy) qs.set("sortBy", params.sortBy);
   if (params.sortDir) qs.set("sortDir", params.sortDir);
@@ -153,8 +130,6 @@ export function patchAdminUser(
     status?: "active" | "suspended";
     resetTrials?: boolean;
     resetQuota?: boolean;
-    grantPlan?: "monthly" | "yearly";
-    revokeSubscription?: boolean;
   }
 ): Promise<{ ok: boolean; user: AdminUserRow }> {
   return apiFetchJson(`/api/admin/users/${encodeURIComponent(uid)}`, {
@@ -163,56 +138,23 @@ export function patchAdminUser(
   });
 }
 
-export function fetchAdminPayments(params: {
-  page: number;
-  pageSize: number;
-  status?: string;
-  search?: string;
-}): Promise<PaginatedResponse<PaymentSubmission>> {
-  const qs = new URLSearchParams();
-  qs.set("page", String(params.page));
-  qs.set("pageSize", String(params.pageSize));
-  if (params.status && params.status !== "all") qs.set("status", params.status);
-  if (params.search?.trim()) qs.set("search", params.search.trim());
-  return apiFetchJson<PaginatedResponse<PaymentSubmission>>(
-    `/api/admin/payments?${qs.toString()}`
-  );
-}
-
-export function reviewAdminPayment(
-  paymentId: string,
-  payload: { action: "approve" | "reject"; reviewNote?: string }
-): Promise<{ ok: boolean; payment: PaymentSubmission; user: AdminUserRow | null }> {
-  return apiFetchJson(`/api/admin/payments/${encodeURIComponent(paymentId)}/review`, {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
-}
-
-export async function fetchAdminReceiptBlobUrl(paymentId: string): Promise<string> {
-  const [token, fp] = await Promise.all([getActiveAuthToken(), getDeviceFingerprint()]);
-  const headers = new Headers();
-  if (token) headers.set("Authorization", `Bearer ${token}`);
-  if (fp) headers.set("X-Device-Fingerprint", fp);
-  const res = await fetch(`/api/admin/receipts/${encodeURIComponent(paymentId)}`, { headers });
-  if (!res.ok) {
-    throw new Error(`Failed to load receipt (${res.status})`);
-  }
-  const blob = await res.blob();
-  return URL.createObjectURL(blob);
-}
-
 export function fetchAdminAiConfig(): Promise<AdminAiConfig> {
   return apiFetchJson<AdminAiConfig>("/api/admin/ai-config");
 }
 
 export function saveAdminAiConfig(payload: {
+  managedProvider?: LlmProviderId;
   managedModel?: string;
+  managedBaseUrl?: string;
+  managedTemperature?: number;
+  managedSystemPromptOverride?: string;
+  trialProvider?: LlmProviderId;
   trialModel?: string;
+  trialBaseUrl?: string;
+  trialTemperature?: number;
+  trialSystemPromptOverride?: string;
   monthlyQuota?: number;
   dailyQuota?: number;
-  monthlyPriceMmk?: number;
-  yearlyPriceMmk?: number;
   maxTrialCount?: number;
   managedApiKey?: string;
   trialApiKey?: string;
@@ -227,9 +169,12 @@ export function saveAdminAiConfig(payload: {
 
 export function testAdminAiKey(payload: {
   target: "managed" | "trial";
+  provider?: LlmProviderId;
+  baseUrl?: string;
   apiKey?: string;
   model?: string;
-}): Promise<{ ok: boolean; model: string; target: string; reply: string }> {
+  temperature?: number;
+}): Promise<{ ok: boolean; provider: LlmProviderId; model: string; target: string; reply: string }> {
   return apiFetchJson("/api/admin/ai-config/test", {
     method: "POST",
     body: JSON.stringify(payload),

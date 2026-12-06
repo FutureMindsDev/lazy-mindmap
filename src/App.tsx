@@ -5,22 +5,37 @@ import {
   useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
 } from "react";
 import { Analytics } from "@vercel/analytics/react";
-import { AlertTriangle, Crosshair, Maximize2, Minimize2, ZoomIn, ZoomOut } from "lucide-react";
+import {
+  AlertTriangle,
+  ChevronDown,
+  ChevronUp,
+  Crosshair,
+  Maximize2,
+  Minimize2,
+  Search,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
 import { AdminDashboardModal } from "./components/AdminDashboardModal";
 import { AuthModal } from "./components/AuthModal";
+import { DonateModal } from "./components/DonateModal";
 import { FloatingCrossLinkToolbar } from "./components/FloatingCrossLinkToolbar";
 import { FloatingNodeToolbar } from "./components/FloatingNodeToolbar";
+import { PrivacyModal, TermsModal } from "./components/LegalModals";
 import { LlmAssistantDrawer } from "./components/LlmAssistantDrawer";
 import { ImageLightboxModal, ImagePickerModal, ShortcutsModal, SubtreePasteModal } from "./components/Modals";
 import { MindMapNodeCard } from "./components/MindMapNodeCard";
 import { NodeSideDrawer } from "./components/NodeSideDrawer";
-import { SubscriptionModal } from "./components/SubscriptionModal";
+import { SearchResultsPanel } from "./components/SearchResultsPanel";
 import { TopToolbar } from "./components/TopToolbar";
 import { useAccount } from "./hooks/useAccount";
 import { useColorScheme } from "./hooks/useColorScheme";
 import { useMindMupShortcuts } from "./hooks/useMindMupShortcuts";
+import { useVisualViewport } from "./hooks/useVisualViewport";
 import type {
   CanvasTool,
   CrossLink,
@@ -47,16 +62,40 @@ import {
   buildConnectorPath,
   buildCrossLinkPath,
   clampCrossLinkLabel,
+  clampViewport,
   computeFitViewport,
   computeMindMapLayout,
   DEFAULT_HORIZONTAL_GAP,
   getNodeEdgeMidpoint,
   wrapCrossLinkLabelLines,
   type SizeMap,
+  type ViewportOverlayLock,
 } from "./utils/layoutEngine";
 import { getNodeShortLabel } from "./utils/llmMindMapAgent";
 import { extractMarkdownFromClipboard } from "./utils/llmMathNormalizer";
 import { parseMarkdownToSubtree } from "./utils/markdownToSubtree";
+import {
+  applyPinchAndPanTransform,
+  computeDampedZoomFactor,
+  computeNodeKeyboardPanOffset,
+  getTwoPointerMetrics,
+  hasExceededSlop,
+  isTouchOrPenPointer,
+  LONG_PRESS_DURATION_MS,
+  LONG_PRESS_MOVE_SLOP_PX,
+  MAX_ZOOM_SCALE,
+  MIN_ZOOM_SCALE,
+  MOBILE_SHEET_BREAKPOINT_PX,
+  type PinchFrame,
+  type Point2D,
+} from "./utils/pointerGestures";
+import {
+  findSearchMatches,
+  formatSearchIndexBadge,
+  getPageForMatchIndex,
+  getWrappedSearchIndex,
+  SEARCH_PAGE_SIZE,
+} from "./utils/searchUtils";
 import {
   deleteMapDual,
   getLastOpenedMapId,
@@ -83,6 +122,7 @@ import {
   type DragDropHint,
   duplicateNodes,
   expandAllNodes,
+  expandAncestors,
   getMaxDepth,
   getNodeMoveCapabilities,
   getSiblingIds,
@@ -102,6 +142,7 @@ import {
   setNodesAlign,
   setNodesColor,
   setNodesShape,
+  tidyUpDocument,
   toggleAllTasksInNodes,
   toggleBatchFormatting,
   toggleCollapseNode,
@@ -146,14 +187,22 @@ export function App() {
   const [subtreePrefill, setSubtreePrefill] = useState("");
   const [lightboxImage, setLightboxImage] = useState<NodeImage | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [subscriptionModalOpen, setSubscriptionModalOpen] = useState(false);
+  const [donateModalOpen, setDonateModalOpen] = useState(false);
+  const [termsModalOpen, setTermsModalOpen] = useState(false);
+  const [privacyModalOpen, setPrivacyModalOpen] = useState(false);
   const [adminModalOpen, setAdminModalOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerFocusSection, setDrawerFocusSection] = useState<"notes" | "attachments" | null>(null);
   const [llmChatOpen, setLlmChatOpen] = useState(false);
   const [stylePopoverOpen, setStylePopoverOpen] = useState(false);
   const [stickerPopoverOpen, setStickerPopoverOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [activeSearchIndex, setActiveSearchIndex] = useState(-1);
+  const [searchPage, setSearchPage] = useState(1);
+  const [isSmoothPanning, setIsSmoothPanning] = useState(false);
+  const [isTidying, setIsTidying] = useState(false);
+  const [uploadingImageCounts, setUploadingImageCounts] = useState<Record<string, number>>({});
   const [crossLinkSourceId, setCrossLinkSourceId] = useState<string | null>(null);
   const [crossLinkPointer, setCrossLinkPointer] = useState<{ x: number; y: number } | null>(null);
   const [selectedCrossLinkId, setSelectedCrossLinkId] = useState<string | null>(null);
@@ -173,6 +222,10 @@ export function App() {
   const internalClipboardRef = useRef<{ nodes: MindMapNode[]; plainFingerprint: string } | null>(null);
   const saveTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const smoothPanTimerRef = useRef<number | null>(null);
+  const tidyTimerRef = useRef<number | null>(null);
+  const pendingCenterNodeRef = useRef<string | null>(null);
+  const lastSearchSyncKeyRef = useRef<string>("");
   const initializedRef = useRef(false);
   const initialFitPendingRef = useRef(true);
   const initialFitTimerRef = useRef<number | null>(null);
@@ -182,6 +235,7 @@ export function App() {
   const saveSeqRef = useRef(0);
 
   const { isDark, toggleDarkLight } = useColorScheme();
+  const visualViewport = useVisualViewport();
   const {
     account,
     loading: accountLoading,
@@ -223,6 +277,43 @@ export function App() {
   isDarkRef.current = isDark;
   const viewportStateRef = useRef(viewport);
   viewportStateRef.current = viewport;
+  const overlayLockRef = useRef<ViewportOverlayLock | null>(null);
+  const containerRectRef = useRef(containerRect);
+  containerRectRef.current = containerRect;
+
+  const clampWithCurrentBounds = useCallback(
+    (v: ViewportTransform, lockOverride?: ViewportOverlayLock | null): ViewportTransform => {
+      const el = viewportRef.current;
+      const w = containerRectRef.current.width || el?.clientWidth || 0;
+      const h = containerRectRef.current.height || el?.clientHeight || 0;
+      const lock = lockOverride !== undefined ? lockOverride : overlayLockRef.current;
+      return clampViewport(v, layoutsRef.current, w, h, lock);
+    },
+    []
+  );
+
+  const handleActivePopoverLockChange = useCallback(
+    (lock: ViewportOverlayLock | null) => {
+      const prev = overlayLockRef.current;
+      const same =
+        prev === lock ||
+        (prev !== null &&
+          lock !== null &&
+          prev.targetX === lock.targetX &&
+          prev.targetY === lock.targetY &&
+          prev.targetWidth === lock.targetWidth &&
+          prev.targetHeight === lock.targetHeight &&
+          prev.topClearance === lock.topClearance &&
+          prev.bottomClearance === lock.bottomClearance &&
+          prev.halfWidth === lock.halfWidth);
+      if (same) return;
+      overlayLockRef.current = lock;
+      if (lock) {
+        setViewport((v) => clampWithCurrentBounds(v, lock));
+      }
+    },
+    [clampWithCurrentBounds]
+  );
 
   const maxDepth = useMemo(() => getMaxDepth(doc), [doc]);
   const levelOptions = useMemo(
@@ -469,17 +560,47 @@ export function App() {
     }
   }, [layouts]);
 
+  useEffect(() => {
+    return () => {
+      if (smoothPanTimerRef.current) window.clearTimeout(smoothPanTimerRef.current);
+      if (tidyTimerRef.current) window.clearTimeout(tidyTimerRef.current);
+    };
+  }, []);
+
+  const cancelCanvasTransitions = useCallback(() => {
+    if (smoothPanTimerRef.current) {
+      window.clearTimeout(smoothPanTimerRef.current);
+      smoothPanTimerRef.current = null;
+    }
+    if (tidyTimerRef.current) {
+      window.clearTimeout(tidyTimerRef.current);
+      tidyTimerRef.current = null;
+    }
+    setIsSmoothPanning(false);
+    setIsTidying(false);
+  }, []);
+
   const centerOnNode = useCallback(
-    (nodeId: string, rightOverlayWidth = 0) => {
+    (nodeId: string, rightOverlayWidth = 0, leftOverlayWidth = 0, smooth = false) => {
       const el = viewportRef.current;
       const info = layouts[nodeId];
       if (!el || !info) return;
+      if (smooth) {
+        if (smoothPanTimerRef.current) window.clearTimeout(smoothPanTimerRef.current);
+        setIsSmoothPanning(true);
+        smoothPanTimerRef.current = window.setTimeout(() => {
+          setIsSmoothPanning(false);
+          smoothPanTimerRef.current = null;
+        }, 340);
+      } else {
+        setIsSmoothPanning(false);
+      }
       const cx = info.x + info.width / 2;
       const cy = info.y + info.height / 2;
-      const usableWidth = Math.max(220, el.clientWidth - rightOverlayWidth);
+      const usableWidth = Math.max(220, el.clientWidth - rightOverlayWidth - leftOverlayWidth);
       setViewport((v) => ({
         ...v,
-        x: usableWidth / 2 - cx * v.scale,
+        x: leftOverlayWidth + usableWidth / 2 - cx * v.scale,
         y: el.clientHeight / 2 - cy * v.scale,
       }));
     },
@@ -492,10 +613,15 @@ export function App() {
     if (!el || typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver((entries) => {
       for (const entry of entries) {
-        setContainerRect({
-          width: Math.round(entry.contentRect.width),
-          height: Math.round(entry.contentRect.height),
-        });
+        const nextW = Math.round(entry.contentRect.width);
+        const nextH = Math.round(entry.contentRect.height);
+        containerRectRef.current = { width: nextW, height: nextH };
+        setContainerRect({ width: nextW, height: nextH });
+        if (initializedRef.current) {
+          setViewport((v) =>
+            clampViewport(v, layoutsRef.current, nextW, nextH, overlayLockRef.current)
+          );
+        }
       }
     });
     ro.observe(el);
@@ -529,19 +655,20 @@ export function App() {
         let nextY = v.y - panY;
         let nextScale = v.scale;
         if (zoomDelta !== 0) {
-          const factor = Math.exp(-zoomDelta * 0.00495);
-          nextScale = Math.min(2.6, Math.max(0.2, v.scale * factor));
+          const factor = computeDampedZoomFactor(-zoomDelta);
+          nextScale = Math.min(MAX_ZOOM_SCALE, Math.max(MIN_ZOOM_SCALE, v.scale * factor));
           const ratio = nextScale / v.scale;
           nextX = cx - (cx - nextX) * ratio;
           nextY = cy - (cy - nextY) * ratio;
         }
-        return { x: nextX, y: nextY, scale: nextScale };
+        return clampWithCurrentBounds({ x: nextX, y: nextY, scale: nextScale });
       });
     };
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       initialFitPendingRef.current = false;
+      setIsSmoothPanning(false);
       const rawX = e.deltaMode === 1 ? e.deltaX * 16 : e.deltaX;
       const rawY = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
       if (e.ctrlKey || e.metaKey) {
@@ -564,47 +691,87 @@ export function App() {
       el.removeEventListener("wheel", onWheel);
       if (rafId !== null) window.cancelAnimationFrame(rafId);
     };
-  }, []);
+  }, [clampWithCurrentBounds]);
+
+  // Pan active inline node editor into view when mobile soft keyboard shrinks visualViewport
+  useEffect(() => {
+    if (!editingId || visualViewport.keyboardInset <= 0) return;
+    const el = viewportRef.current;
+    const info = layoutsRef.current[editingId];
+    if (!el || !info) return;
+    const rect = el.getBoundingClientRect();
+    const vp = viewportStateRef.current;
+    const screenTop = rect.top + vp.y + info.y * vp.scale;
+    const screenBottom = rect.top + vp.y + (info.y + info.height) * vp.scale;
+    const visibleTop = Math.max(rect.top, visualViewport.offsetTop);
+    const visibleBottom = visualViewport.offsetTop + visualViewport.height;
+    const deltaY = computeNodeKeyboardPanOffset(screenTop, screenBottom, visibleTop, visibleBottom, 16);
+    if (deltaY !== 0) {
+      setViewport((v) => ({ ...v, y: v.y + deltaY }));
+    }
+  }, [editingId, visualViewport.keyboardInset, visualViewport.height, visualViewport.offsetTop]);
 
   const attachFilesToNode = useCallback(
     async (nodeId: string, files: FileList | File[]) => {
       const list = Array.from(files);
       if (list.length === 0) return;
 
+      const imageCount = list.filter((f) => f.type.startsWith("image/")).length;
+      if (imageCount > 0) {
+        setUploadingImageCounts((prev) => ({
+          ...prev,
+          [nodeId]: (prev[nodeId] || 0) + imageCount,
+        }));
+      }
+
       const addedImages: NodeImage[] = [];
       const addedAttachments: NodeAttachment[] = [];
 
-      for (const file of list) {
-        const uploaded = await uploadFileDual(file);
-        if (uploaded.mimeType.startsWith("image/")) {
-          addedImages.push({
-            id: makeId("img"),
-            url: uploaded.url,
-            name: uploaded.name,
-            width: 210,
-          });
-        } else {
-          addedAttachments.push({
-            id: makeId("att"),
-            url: uploaded.url,
-            name: uploaded.name,
-            mimeType: uploaded.mimeType,
-            size: uploaded.size,
+      try {
+        for (const file of list) {
+          const uploaded = await uploadFileDual(file);
+          if (uploaded.mimeType.startsWith("image/")) {
+            addedImages.push({
+              id: makeId("img"),
+              url: uploaded.url,
+              name: uploaded.name,
+              width: 210,
+            });
+          } else {
+            addedAttachments.push({
+              id: makeId("att"),
+              url: uploaded.url,
+              name: uploaded.name,
+              mimeType: uploaded.mimeType,
+              size: uploaded.size,
+            });
+          }
+        }
+
+        commitDoc(
+          updateNodesStyle(docRef.current, [nodeId], (n) => {
+            if (addedImages.length > 0) {
+              n.images = [...(n.images || []), ...addedImages];
+            }
+            if (addedAttachments.length > 0) {
+              n.attachments = [...(n.attachments || []), ...addedAttachments];
+            }
+          })
+        );
+        announce(`Attached ${list.length} file(s) to node`);
+      } finally {
+        if (imageCount > 0) {
+          setUploadingImageCounts((prev) => {
+            const nextCount = (prev[nodeId] || 0) - imageCount;
+            if (nextCount <= 0) {
+              const rest = { ...prev };
+              delete rest[nodeId];
+              return rest;
+            }
+            return { ...prev, [nodeId]: nextCount };
           });
         }
       }
-
-      commitDoc(
-        updateNodesStyle(docRef.current, [nodeId], (n) => {
-          if (addedImages.length > 0) {
-            n.images = [...(n.images || []), ...addedImages];
-          }
-          if (addedAttachments.length > 0) {
-            n.attachments = [...(n.attachments || []), ...addedAttachments];
-          }
-        })
-      );
-      announce(`Attached ${list.length} file(s) to node`);
     },
     [commitDoc, announce]
   );
@@ -612,7 +779,18 @@ export function App() {
   // Global canvas Paste handler (Ctrl/Cmd+V outside editor)
   useEffect(() => {
     const onPaste = async (e: ClipboardEvent) => {
-      if (editingId || shortcutsOpen || imageModalOpen || subtreeModalOpen) return;
+      if (
+        editingId ||
+        shortcutsOpen ||
+        imageModalOpen ||
+        subtreeModalOpen ||
+        authModalOpen ||
+        donateModalOpen ||
+        termsModalOpen ||
+        privacyModalOpen ||
+        adminModalOpen
+      )
+        return;
       const activeEl = document.activeElement as HTMLElement | null;
       const activeTag = activeEl?.tagName;
       if (
@@ -689,6 +867,11 @@ export function App() {
     shortcutsOpen,
     imageModalOpen,
     subtreeModalOpen,
+    authModalOpen,
+    donateModalOpen,
+    termsModalOpen,
+    privacyModalOpen,
+    adminModalOpen,
     doc,
     primarySelectedId,
     attachFilesToNode,
@@ -937,7 +1120,15 @@ export function App() {
   }, [hasSelection, selectedIds.length, doc, primarySelectedId]);
 
   const anyDialogOpen =
-    shortcutsOpen || imageModalOpen || subtreeModalOpen || Boolean(lightboxImage);
+    shortcutsOpen ||
+    imageModalOpen ||
+    subtreeModalOpen ||
+    authModalOpen ||
+    donateModalOpen ||
+    termsModalOpen ||
+    privacyModalOpen ||
+    adminModalOpen ||
+    Boolean(lightboxImage);
 
   useMindMupShortcuts({
     doc,
@@ -1054,11 +1245,132 @@ export function App() {
       commitDoc({ ...doc, theme: nextTheme, updatedAt: new Date().toISOString() });
       announce(`Theme changed to ${nextTheme}`);
     },
+    onTidyUp: () => handleTidyUp(),
   });
 
+  type CanvasGestureState =
+    | { mode: "idle" }
+    | {
+        mode: "pan";
+        pointerId: number;
+        pointerType: string;
+        startX: number;
+        startY: number;
+        prevX: number;
+        prevY: number;
+        latestX: number;
+        latestY: number;
+        moved: boolean;
+        rafId: number | null;
+      }
+    | {
+        mode: "marquee";
+        pointerId: number;
+        rectLeft: number;
+        rectTop: number;
+        startX: number;
+        startY: number;
+        moved: boolean;
+      }
+    | {
+        mode: "pinch";
+        prevFrame: PinchFrame;
+        latestFrame: PinchFrame;
+        rafId: number | null;
+      };
+
+  const activeCanvasPointersRef = useRef<Map<number, Point2D>>(new Map());
+  const canvasGestureRef = useRef<CanvasGestureState>({ mode: "idle" });
+  const cancelActiveNodeDragRef = useRef<(() => void) | null>(null);
+  const cancelCrossLinkLongPressRef = useRef<(() => void) | null>(null);
+
+  const tryCapturePointer = (el: Element | null, pointerId: number) => {
+    if (!el) return;
+    try {
+      el.setPointerCapture(pointerId);
+    } catch {
+      // Ignore synthetic/unsupported capture errors
+    }
+  };
+
+  const tryReleasePointer = (el: Element | null, pointerId: number) => {
+    if (!el) return;
+    try {
+      if (el.hasPointerCapture(pointerId)) {
+        el.releasePointerCapture(pointerId);
+      }
+    } catch {
+      // Ignore synthetic/unsupported release errors
+    }
+  };
+
+  const cancelCanvasGestureRaf = (gesture: CanvasGestureState) => {
+    if ((gesture.mode === "pan" || gesture.mode === "pinch") && gesture.rafId !== null) {
+      window.cancelAnimationFrame(gesture.rafId);
+      gesture.rafId = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      cancelActiveNodeDragRef.current?.();
+      cancelCrossLinkLongPressRef.current?.();
+      cancelCanvasGestureRaf(canvasGestureRef.current);
+      cancelCanvasTransitions();
+      canvasGestureRef.current = { mode: "idle" };
+      activeCanvasPointersRef.current.clear();
+    };
+  }, []);
+
+  const handleCanvasPointerDownCapture = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const targetEl = e.target as HTMLElement | null;
+    if (
+      targetEl?.closest(
+        ".mf-context-toolbar-wrap, .mf-side-drawer, .mf-llm-drawer, .mf-crosslink-mode-banner, .mf-search-bar, .mf-search-panel"
+      )
+    ) {
+      return;
+    }
+    if (editingId && targetEl?.closest(".mf-inline-editor-wrap")) {
+      return;
+    }
+
+    activeCanvasPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (activeCanvasPointersRef.current.size === 2) {
+      cancelActiveNodeDragRef.current?.();
+      cancelCrossLinkLongPressRef.current?.();
+      cancelCanvasGestureRaf(canvasGestureRef.current);
+      cancelCanvasTransitions();
+      setMarquee(null);
+      setStylePopoverOpen(false);
+      setStickerPopoverOpen(false);
+      initialFitPendingRef.current = false;
+
+      const entries = Array.from(activeCanvasPointersRef.current.entries());
+      const [id1, p1] = entries[0];
+      const [id2, p2] = entries[1];
+      const frame = getTwoPointerMetrics(p1, p2);
+      const el = viewportRef.current;
+      tryCapturePointer(el, id1);
+      tryCapturePointer(el, id2);
+      canvasGestureRef.current = {
+        mode: "pinch",
+        prevFrame: frame,
+        latestFrame: frame,
+        rafId: null,
+      };
+      setIsPanning(true);
+    }
+  };
+
   // Canvas pointer pan / marquee select
-  const handleCanvasMouseDown = (e: ReactMouseEvent<HTMLDivElement>) => {
+  const handleCanvasPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (canvasGestureRef.current.mode === "pinch" || activeCanvasPointersRef.current.size >= 2) {
+      return;
+    }
     initialFitPendingRef.current = false;
+    cancelCanvasTransitions();
     setStylePopoverOpen(false);
     setStickerPopoverOpen(false);
 
@@ -1067,86 +1379,207 @@ export function App() {
       return;
     }
 
-    const usePan = tool === "hand" || e.button === 1;
+    if (e.button !== 0 && e.button !== 1) return;
+
+    const el = viewportRef.current;
+    if (!el) return;
+    tryCapturePointer(el, e.pointerId);
+
+    const usePan = tool === "hand" || e.button === 1 || e.pointerType === "touch";
     if (usePan) {
-      setIsPanning(true);
-      const startX = e.clientX;
-      const startY = e.clientY;
-      const origX = viewport.x;
-      const origY = viewport.y;
-      let rafId: number | null = null;
-      let latestClientX = startX;
-      let latestClientY = startY;
-
-      const flushPan = () => {
-        rafId = null;
-        const dx = latestClientX - startX;
-        const dy = latestClientY - startY;
-        setViewport((v) => ({
-          ...v,
-          x: origX + dx,
-          y: origY + dy,
-        }));
+      const immediatePan = tool === "hand" || e.button === 1;
+      if (immediatePan) {
+        setIsPanning(true);
+      }
+      canvasGestureRef.current = {
+        mode: "pan",
+        pointerId: e.pointerId,
+        pointerType: e.pointerType,
+        startX: e.clientX,
+        startY: e.clientY,
+        prevX: e.clientX,
+        prevY: e.clientY,
+        latestX: e.clientX,
+        latestY: e.clientY,
+        moved: immediatePan,
+        rafId: null,
       };
-
-      const onMove = (ev: MouseEvent) => {
-        latestClientX = ev.clientX;
-        latestClientY = ev.clientY;
-        if (rafId === null) {
-          rafId = window.requestAnimationFrame(flushPan);
-        }
-      };
-      const onUp = () => {
-        if (rafId !== null) {
-          window.cancelAnimationFrame(rafId);
-          flushPan();
-        }
-        setIsPanning(false);
-        window.removeEventListener("mousemove", onMove);
-        window.removeEventListener("mouseup", onUp);
-      };
-      window.addEventListener("mousemove", onMove);
-      window.addEventListener("mouseup", onUp);
       return;
     }
 
-    // Marquee selection in Select tool
-    const rect = viewportRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const startX = e.clientX - rect.left;
-    const startY = e.clientY - rect.top;
-    let moved = false;
+    // Marquee selection in Select tool (mouse / stylus)
+    const rect = el.getBoundingClientRect();
+    canvasGestureRef.current = {
+      mode: "marquee",
+      pointerId: e.pointerId,
+      rectLeft: rect.left,
+      rectTop: rect.top,
+      startX: e.clientX - rect.left,
+      startY: e.clientY - rect.top,
+      moved: false,
+    };
+  };
 
-    const onMove = (ev: MouseEvent) => {
-      const curX = ev.clientX - rect.left;
-      const curY = ev.clientY - rect.top;
-      if (Math.abs(curX - startX) > 4 || Math.abs(curY - startY) > 4) {
-        moved = true;
+  const handleCanvasPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (crossLinkSourceId) {
+      const rect = viewportRef.current?.getBoundingClientRect();
+      if (rect) {
+        const vp = viewportStateRef.current;
+        setCrossLinkPointer({
+          x: (e.clientX - rect.left - vp.x) / vp.scale,
+          y: (e.clientY - rect.top - vp.y) / vp.scale,
+        });
+      }
+    }
+
+    if (activeCanvasPointersRef.current.has(e.pointerId)) {
+      activeCanvasPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+
+    const gesture = canvasGestureRef.current;
+    if (gesture.mode === "pinch") {
+      if (activeCanvasPointersRef.current.size < 2) return;
+      const pts = Array.from(activeCanvasPointersRef.current.values());
+      gesture.latestFrame = getTwoPointerMetrics(pts[0], pts[1]);
+      if (gesture.rafId === null) {
+        gesture.rafId = window.requestAnimationFrame(() => {
+          gesture.rafId = null;
+          if (canvasGestureRef.current !== gesture) return;
+          const rect = viewportRef.current?.getBoundingClientRect();
+          const origin = rect ? { x: rect.left, y: rect.top } : { x: 0, y: 0 };
+          const prevFrame = gesture.prevFrame;
+          const nextFrame = gesture.latestFrame;
+          gesture.prevFrame = nextFrame;
+          setViewport((v) =>
+            clampWithCurrentBounds(
+              applyPinchAndPanTransform(v, prevFrame, nextFrame, origin, {
+                minScale: MIN_ZOOM_SCALE,
+                maxScale: MAX_ZOOM_SCALE,
+              })
+            )
+          );
+        });
+      }
+      return;
+    }
+
+    if (gesture.mode === "pan" && e.pointerId === gesture.pointerId) {
+      gesture.latestX = e.clientX;
+      gesture.latestY = e.clientY;
+      if (
+        !gesture.moved &&
+        hasExceededSlop({ x: gesture.startX, y: gesture.startY }, { x: e.clientX, y: e.clientY }, 4)
+      ) {
+        gesture.moved = true;
+        setIsPanning(true);
+      }
+      if (!gesture.moved) return;
+      if (gesture.rafId === null) {
+        gesture.rafId = window.requestAnimationFrame(() => {
+          gesture.rafId = null;
+          if (canvasGestureRef.current !== gesture) return;
+          const dx = gesture.latestX - gesture.prevX;
+          const dy = gesture.latestY - gesture.prevY;
+          gesture.prevX = gesture.latestX;
+          gesture.prevY = gesture.latestY;
+          if (dx === 0 && dy === 0) return;
+          setViewport((v) => clampWithCurrentBounds({ ...v, x: v.x + dx, y: v.y + dy }));
+        });
+      }
+      return;
+    }
+
+    if (gesture.mode === "marquee" && e.pointerId === gesture.pointerId) {
+      const curX = e.clientX - gesture.rectLeft;
+      const curY = e.clientY - gesture.rectTop;
+      if (
+        !gesture.moved &&
+        (Math.abs(curX - gesture.startX) > 4 || Math.abs(curY - gesture.startY) > 4)
+      ) {
+        gesture.moved = true;
         setSelectedCrossLinkId(null);
         setAutoEditCrossLinkId(null);
       }
-      if (!moved) return;
+      if (!gesture.moved) return;
       const box = {
-        x: Math.min(startX, curX),
-        y: Math.min(startY, curY),
-        w: Math.abs(curX - startX),
-        h: Math.abs(curY - startY),
+        x: Math.min(gesture.startX, curX),
+        y: Math.min(gesture.startY, curY),
+        w: Math.abs(curX - gesture.startX),
+        h: Math.abs(curY - gesture.startY),
       };
       setMarquee(box);
 
-      const wx1 = (box.x - viewport.x) / viewport.scale;
-      const wy1 = (box.y - viewport.y) / viewport.scale;
-      const wx2 = (box.x + box.w - viewport.x) / viewport.scale;
-      const wy2 = (box.y + box.h - viewport.y) / viewport.scale;
+      const vp = viewportStateRef.current;
+      const wx1 = (box.x - vp.x) / vp.scale;
+      const wy1 = (box.y - vp.y) / vp.scale;
+      const wx2 = (box.x + box.w - vp.x) / vp.scale;
+      const wy2 = (box.y + box.h - vp.y) / vp.scale;
 
-      const hits = Object.values(layouts)
+      const hits = Object.values(layoutsRef.current)
         .filter((n) => n.x < wx2 && n.x + n.width > wx1 && n.y < wy2 && n.y + n.height > wy1)
         .map((n) => n.id);
       setSelectedIds(hits);
-    };
+    }
+  };
 
-    const onUp = () => {
-      if (!moved) {
+  const finishCanvasPointer = (pointerId: number, pointerType: string, isCancel: boolean) => {
+    activeCanvasPointersRef.current.delete(pointerId);
+    tryReleasePointer(viewportRef.current, pointerId);
+
+    const gesture = canvasGestureRef.current;
+    if (gesture.mode === "pinch") {
+      cancelCanvasGestureRaf(gesture);
+      if (activeCanvasPointersRef.current.size === 1) {
+        const [remId, remPos] = Array.from(activeCanvasPointersRef.current.entries())[0];
+        canvasGestureRef.current = {
+          mode: "pan",
+          pointerId: remId,
+          pointerType,
+          startX: remPos.x,
+          startY: remPos.y,
+          prevX: remPos.x,
+          prevY: remPos.y,
+          latestX: remPos.x,
+          latestY: remPos.y,
+          moved: true,
+          rafId: null,
+        };
+        setIsPanning(true);
+      } else if (activeCanvasPointersRef.current.size === 0) {
+        canvasGestureRef.current = { mode: "idle" };
+        setIsPanning(false);
+      }
+      return;
+    }
+
+    if (gesture.mode === "pan" && gesture.pointerId === pointerId) {
+      if (gesture.rafId !== null) {
+        window.cancelAnimationFrame(gesture.rafId);
+        gesture.rafId = null;
+        if (gesture.moved) {
+          const dx = gesture.latestX - gesture.prevX;
+          const dy = gesture.latestY - gesture.prevY;
+          gesture.prevX = gesture.latestX;
+          gesture.prevY = gesture.latestY;
+          if (dx !== 0 || dy !== 0) {
+            setViewport((v) => clampWithCurrentBounds({ ...v, x: v.x + dx, y: v.y + dy }));
+          }
+        }
+      }
+      setIsPanning(false);
+      canvasGestureRef.current = { mode: "idle" };
+      if (!isCancel && !gesture.moved && gesture.pointerType === "touch" && tool !== "hand") {
+        setSelectedIds([]);
+        setCrossLinkSourceId(null);
+        setSelectedCrossLinkId(null);
+        setAutoEditCrossLinkId(null);
+        setDrawerOpen(false);
+      }
+      return;
+    }
+
+    if (gesture.mode === "marquee" && gesture.pointerId === pointerId) {
+      if (!isCancel && !gesture.moved) {
         setSelectedIds([]);
         setCrossLinkSourceId(null);
         setSelectedCrossLinkId(null);
@@ -1154,24 +1587,40 @@ export function App() {
         setDrawerOpen(false);
       }
       setMarquee(null);
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
-    };
+      canvasGestureRef.current = { mode: "idle" };
+    }
+  };
 
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
+  const handleCanvasPointerEndCapture = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const isCancel = e.type === "pointercancel";
+    if (canvasGestureRef.current.mode === "pinch" || activeCanvasPointersRef.current.has(e.pointerId)) {
+      finishCanvasPointer(e.pointerId, e.pointerType, isCancel);
+    }
   };
 
   // Drag root nodes freely in 2D, or drag non-root nodes to reorder/flip sides/reparent
   const handleDragNodeStart = useCallback(
-    (nodeId: string, e: ReactMouseEvent) => {
-      if (e.button !== 0 || crossLinkSourceId) return;
+    (nodeId: string, e: ReactPointerEvent<HTMLElement>) => {
+      if (
+        e.button !== 0 ||
+        !e.isPrimary ||
+        crossLinkSourceId ||
+        activeCanvasPointersRef.current.size >= 2
+      ) {
+        return;
+      }
       const node = docRef.current.nodes[nodeId];
       const layoutInfo = layoutsRef.current[nodeId];
       if (!node || !layoutInfo) return;
 
+      cancelActiveNodeDragRef.current?.();
+
+      const pointerId = e.pointerId;
       const startClientX = e.clientX;
       const startClientY = e.clientY;
+      const viewportEl = viewportRef.current;
+      tryCapturePointer(viewportEl, pointerId);
+      cancelCanvasTransitions();
       setIsMovingNode(true);
 
       if (node.parentId === null) {
@@ -1204,6 +1653,9 @@ export function App() {
         };
 
         const cleanupRootDrag = () => {
+          if (cancelActiveNodeDragRef.current === cancelDrag) {
+            cancelActiveNodeDragRef.current = null;
+          }
           setIsMovingNode(false);
           setDraggingRootId(null);
           setDragDropHint(null);
@@ -1211,31 +1663,40 @@ export function App() {
             window.cancelAnimationFrame(rafId);
             rafId = null;
           }
-          window.removeEventListener("mousemove", onMove);
-          window.removeEventListener("mouseup", onUp);
-          window.removeEventListener("blur", onUp);
+          tryReleasePointer(viewportEl, pointerId);
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onUp);
+          window.removeEventListener("pointercancel", onCancel);
+          window.removeEventListener("blur", onCancel);
           window.removeEventListener("keydown", onKeyDown, true);
         };
+
+        const cancelDrag = () => {
+          if (cancelled) return;
+          cancelled = true;
+          cleanupRootDrag();
+          if (moved) {
+            setDoc(preDragDoc);
+          }
+        };
+        cancelActiveNodeDragRef.current = cancelDrag;
 
         const onKeyDown = (kev: KeyboardEvent) => {
           if (kev.key === "Escape") {
             kev.preventDefault();
             kev.stopPropagation();
-            cancelled = true;
-            cleanupRootDrag();
-            if (moved) {
-              setDoc(preDragDoc);
-            }
+            cancelDrag();
             announce("Node move cancelled");
           }
         };
 
-        const onMove = (ev: MouseEvent) => {
-          if (cancelled) return;
+        const onMove = (ev: PointerEvent) => {
+          if (cancelled || ev.pointerId !== pointerId) return;
           const vp = viewportStateRef.current;
-          const dx = (ev.clientX - startClientX) / vp.scale;
-          const dy = (ev.clientY - startClientY) / vp.scale;
-          if (!moved && (Math.abs(dx) > 4 || Math.abs(dy) > 4)) {
+          if (
+            !moved &&
+            hasExceededSlop({ x: startClientX, y: startClientY }, { x: ev.clientX, y: ev.clientY }, 4)
+          ) {
             moved = true;
             setDraggingRootId(nodeId);
           }
@@ -1262,7 +1723,8 @@ export function App() {
           }
         };
 
-        const onUp = () => {
+        const onUp = (ev: PointerEvent) => {
+          if (ev.pointerId !== pointerId) return;
           const hintToApply = moved && !cancelled ? latestHint : null;
           cleanupRootDrag();
           if (cancelled) return;
@@ -1314,9 +1776,16 @@ export function App() {
             setDoc(next);
           }
         };
-        window.addEventListener("mousemove", onMove);
-        window.addEventListener("mouseup", onUp);
-        window.addEventListener("blur", onUp);
+
+        const onCancel = (ev?: Event) => {
+          if (ev && "pointerId" in ev && (ev as PointerEvent).pointerId !== pointerId) return;
+          cancelDrag();
+        };
+
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+        window.addEventListener("pointercancel", onCancel);
+        window.addEventListener("blur", onCancel);
         window.addEventListener("keydown", onKeyDown, true);
         return;
       }
@@ -1326,35 +1795,53 @@ export function App() {
       let latestHint: DragDropHint | null = null;
 
       const cleanup = () => {
+        if (cancelActiveNodeDragRef.current === cancelSubtreeDrag) {
+          cancelActiveNodeDragRef.current = null;
+        }
         setIsMovingNode(false);
         setDragState(null);
         setDragDropHint(null);
-        window.removeEventListener("mousemove", onMove);
-        window.removeEventListener("mouseup", onUp);
-        window.removeEventListener("blur", onUp);
+        tryReleasePointer(viewportEl, pointerId);
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onCancel);
+        window.removeEventListener("blur", onCancel);
         window.removeEventListener("keydown", onKeyDown, true);
       };
+
+      const cancelSubtreeDrag = () => {
+        if (cancelled) return;
+        cancelled = true;
+        cleanup();
+      };
+      cancelActiveNodeDragRef.current = cancelSubtreeDrag;
 
       const onKeyDown = (kev: KeyboardEvent) => {
         if (kev.key === "Escape") {
           kev.preventDefault();
           kev.stopPropagation();
-          cancelled = true;
-          cleanup();
+          cancelSubtreeDrag();
           announce("Node move cancelled");
         }
       };
 
-      const onMove = (ev: MouseEvent) => {
-        if (cancelled) return;
+      const onMove = (ev: PointerEvent) => {
+        if (cancelled || ev.pointerId !== pointerId) return;
         const vp = viewportStateRef.current;
-        const dx = (ev.clientX - startClientX) / vp.scale;
-        const dy = (ev.clientY - startClientY) / vp.scale;
-        if (!moved && Math.hypot(dx, dy) > 6) {
+        if (
+          !moved &&
+          hasExceededSlop(
+            { x: startClientX, y: startClientY },
+            { x: ev.clientX, y: ev.clientY },
+            LONG_PRESS_MOVE_SLOP_PX
+          )
+        ) {
           moved = true;
         }
         if (!moved) return;
 
+        const dx = (ev.clientX - startClientX) / vp.scale;
+        const dy = (ev.clientY - startClientY) / vp.scale;
         setDragState({ nodeId, dx, dy });
 
         const rect = viewportRef.current?.getBoundingClientRect();
@@ -1373,7 +1860,8 @@ export function App() {
         setDragDropHint(hint);
       };
 
-      const onUp = () => {
+      const onUp = (ev: PointerEvent) => {
+        if (ev.pointerId !== pointerId) return;
         const hintToApply = moved && !cancelled ? latestHint : null;
         cleanup();
         if (hintToApply) {
@@ -1405,22 +1893,148 @@ export function App() {
         }
       };
 
-      window.addEventListener("mousemove", onMove);
-      window.addEventListener("mouseup", onUp);
-      window.addEventListener("blur", onUp);
+      const onCancel = (ev?: Event) => {
+        if (ev && "pointerId" in ev && (ev as PointerEvent).pointerId !== pointerId) return;
+        cancelSubtreeDrag();
+      };
+
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onCancel);
+      window.addEventListener("blur", onCancel);
       window.addEventListener("keydown", onKeyDown, true);
     },
     [crossLinkSourceId, commitDoc, announce]
   );
 
   const searchMatches = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return [];
-    return Object.values(doc.nodes).filter(
-      (n) =>
-        n.text.toLowerCase().includes(q) || (n.notes && n.notes.toLowerCase().includes(q))
-    );
-  }, [doc.nodes, searchQuery]);
+    if (!searchOpen) return [];
+    return findSearchMatches(doc, searchQuery);
+  }, [doc, searchQuery, searchOpen]);
+
+  const searchMatchIdSet = useMemo(
+    () => new Set(searchMatches.map((m) => m.nodeId)),
+    [searchMatches]
+  );
+
+  const activeSearchNodeId =
+    activeSearchIndex >= 0 && activeSearchIndex < searchMatches.length
+      ? searchMatches[activeSearchIndex].nodeId
+      : null;
+
+  const getSearchOverlayInsets = useCallback(() => {
+    const leftOverlayW =
+      searchOpen && searchQuery.trim().length > 0 && containerRect.width > 720
+        ? Math.min(354, containerRect.width * 0.42)
+        : 0;
+    const rightOverlayW =
+      (llmChatOpen ? Math.min(420, containerRect.width * 0.94) : 0) +
+      (drawerOpen ? Math.min(400, containerRect.width * 0.9) : 0);
+    return { leftOverlayW, rightOverlayW };
+  }, [searchOpen, searchQuery, containerRect.width, llmChatOpen, drawerOpen]);
+
+  const focusSearchMatch = useCallback(
+    (index: number) => {
+      if (index < 0 || index >= searchMatches.length) return;
+      const match = searchMatches[index];
+      setActiveSearchIndex(index);
+      setSearchPage(getPageForMatchIndex(index, SEARCH_PAGE_SIZE));
+      setSelectedCrossLinkId(null);
+      setSelectedIds([match.nodeId]);
+
+      const { leftOverlayW, rightOverlayW } = getSearchOverlayInsets();
+      if (match.isHiddenByCollapse) {
+        pendingCenterNodeRef.current = match.nodeId;
+        commitDoc(expandAncestors(docRef.current, match.nodeId), false);
+      } else {
+        pendingCenterNodeRef.current = null;
+        centerOnNode(match.nodeId, rightOverlayW, leftOverlayW, true);
+      }
+    },
+    [searchMatches, getSearchOverlayInsets, commitDoc, centerOnNode]
+  );
+
+  const stepSearchMatch = useCallback(
+    (delta: 1 | -1) => {
+      const nextIdx = getWrappedSearchIndex(activeSearchIndex, searchMatches.length, delta);
+      if (nextIdx >= 0) {
+        focusSearchMatch(nextIdx);
+      }
+    },
+    [activeSearchIndex, searchMatches.length, focusSearchMatch]
+  );
+
+  useEffect(() => {
+    if (!searchOpen) {
+      lastSearchSyncKeyRef.current = "";
+      setActiveSearchIndex(-1);
+      setSearchPage(1);
+      return;
+    }
+    const trimmed = searchQuery.trim();
+    if (!trimmed) {
+      lastSearchSyncKeyRef.current = "";
+      setActiveSearchIndex(-1);
+      setSearchPage(1);
+      return;
+    }
+    if (searchMatches.length === 0) {
+      lastSearchSyncKeyRef.current = `${trimmed}::empty`;
+      setActiveSearchIndex(-1);
+      setSearchPage(1);
+      return;
+    }
+    const firstId = searchMatches[0].nodeId;
+    const queryKey = `${trimmed}::${firstId}`;
+    if (lastSearchSyncKeyRef.current !== queryKey) {
+      lastSearchSyncKeyRef.current = queryKey;
+      setActiveSearchIndex(0);
+      setSearchPage(1);
+      setSelectedCrossLinkId(null);
+      setSelectedIds([firstId]);
+      const { leftOverlayW, rightOverlayW } = getSearchOverlayInsets();
+      if (!searchMatches[0].isHiddenByCollapse) {
+        centerOnNode(firstId, rightOverlayW, leftOverlayW, true);
+      }
+      return;
+    }
+    if (activeSearchIndex >= searchMatches.length) {
+      const clamped = searchMatches.length - 1;
+      setActiveSearchIndex(clamped);
+      setSearchPage(getPageForMatchIndex(clamped, SEARCH_PAGE_SIZE));
+    }
+  }, [
+    searchOpen,
+    searchQuery,
+    searchMatches,
+    activeSearchIndex,
+    getSearchOverlayInsets,
+    centerOnNode,
+  ]);
+
+  useEffect(() => {
+    const targetId = pendingCenterNodeRef.current;
+    if (!targetId || !layouts[targetId]) return;
+    pendingCenterNodeRef.current = null;
+    const { leftOverlayW, rightOverlayW } = getSearchOverlayInsets();
+    centerOnNode(targetId, rightOverlayW, leftOverlayW, true);
+  }, [layouts, getSearchOverlayInsets, centerOnNode]);
+
+  const handleTidyUp = useCallback(() => {
+    const res = tidyUpDocument(docRef.current, measuredSizesRef.current, isDarkRef.current);
+    if (!res.changed) {
+      announce("Layout is already tidy");
+      return;
+    }
+    cancelCanvasTransitions();
+    setIsTidying(true);
+    tidyTimerRef.current = window.setTimeout(() => {
+      setIsTidying(false);
+      tidyTimerRef.current = null;
+    }, 420);
+    commitDoc(res.doc, true);
+    announce("Tidied up layout (Ctrl+Z to undo)");
+  }, [announce, cancelCanvasTransitions, commitDoc]);
 
   const primaryNode = hasSelection ? doc.nodes[primarySelectedId] || null : null;
 
@@ -1499,6 +2113,9 @@ export function App() {
   }, [selectedCrossLinkId, selectedIds.length, doc.crossLinks, crossLinkPathMap]);
 
   const getZoomScale = useCallback(() => viewportStateRef.current.scale, []);
+  const cancelActiveNodeDrag = useCallback(() => {
+    cancelActiveNodeDragRef.current?.();
+  }, []);
 
   const handleCommitEdit = useCallback(
     (id: string, nextText: string) => {
@@ -1615,15 +2232,86 @@ export function App() {
           : [];
 
       const makeSelectHandlers = (xlId: string) => ({
-        onMouseDown: (e: ReactMouseEvent) => {
-          if (e.button !== 0 || editingId || crossLinkSourceId) return;
+        onPointerDown: (e: ReactPointerEvent<SVGElement>) => {
+          if (
+            e.button !== 0 ||
+            !e.isPrimary ||
+            editingId ||
+            crossLinkSourceId ||
+            activeCanvasPointersRef.current.size >= 2
+          ) {
+            return;
+          }
           e.stopPropagation();
-          setStylePopoverOpen(false);
-          setStickerPopoverOpen(false);
-          setSelectedIds([]);
-          setSelectedCrossLinkId(xlId);
+
+          const selectThisCrossLink = () => {
+            setStylePopoverOpen(false);
+            setStickerPopoverOpen(false);
+            setSelectedIds([]);
+            setSelectedCrossLinkId(xlId);
+          };
+
+          if (!isTouchOrPenPointer(e.pointerType)) {
+            selectThisCrossLink();
+            return;
+          }
+
+          cancelCrossLinkLongPressRef.current?.();
+          const pointerId = e.pointerId;
+          const startPos: Point2D = { x: e.clientX, y: e.clientY };
+          let moved = false;
+          let longPressFired = false;
+
+          const cleanupCrossLinkTouch = () => {
+            if (cancelCrossLinkLongPressRef.current === cancelTouch) {
+              cancelCrossLinkLongPressRef.current = null;
+            }
+            window.clearTimeout(timerId);
+            window.removeEventListener("pointermove", onMove);
+            window.removeEventListener("pointerup", onUp);
+            window.removeEventListener("pointercancel", onCancel);
+          };
+
+          const cancelTouch = () => {
+            cleanupCrossLinkTouch();
+          };
+          cancelCrossLinkLongPressRef.current = cancelTouch;
+
+          const timerId = window.setTimeout(() => {
+            if (moved) return;
+            longPressFired = true;
+            cleanupCrossLinkTouch();
+            selectThisCrossLink();
+            navigator.vibrate?.(12);
+            announce("Cross-link selected");
+          }, LONG_PRESS_DURATION_MS);
+
+          const onMove = (ev: PointerEvent) => {
+            if (ev.pointerId !== pointerId) return;
+            if (hasExceededSlop(startPos, { x: ev.clientX, y: ev.clientY }, LONG_PRESS_MOVE_SLOP_PX)) {
+              moved = true;
+              cleanupCrossLinkTouch();
+            }
+          };
+
+          const onUp = (ev: PointerEvent) => {
+            if (ev.pointerId !== pointerId) return;
+            cleanupCrossLinkTouch();
+            if (!moved && !longPressFired) {
+              selectThisCrossLink();
+            }
+          };
+
+          const onCancel = (ev: PointerEvent) => {
+            if (ev.pointerId !== pointerId) return;
+            cleanupCrossLinkTouch();
+          };
+
+          window.addEventListener("pointermove", onMove);
+          window.addEventListener("pointerup", onUp);
+          window.addEventListener("pointercancel", onCancel);
         },
-        onDoubleClick: (e: ReactMouseEvent) => {
+        onDoubleClick: (e: ReactMouseEvent<SVGElement>) => {
           if (editingId || crossLinkSourceId) return;
           e.stopPropagation();
           setStylePopoverOpen(false);
@@ -1631,6 +2319,10 @@ export function App() {
           setSelectedIds([]);
           setSelectedCrossLinkId(xlId);
           setAutoEditCrossLinkId(xlId);
+        },
+        onContextMenu: (e: ReactMouseEvent<SVGElement>) => {
+          e.preventDefault();
+          e.stopPropagation();
         },
       });
 
@@ -1654,8 +2346,9 @@ export function App() {
             fontSize="12"
             fontWeight="700"
             className="mf-crosslink-label mf-crosslink-label-hit"
-            onMouseDown={handlers.onMouseDown}
+            onPointerDown={handlers.onPointerDown}
             onDoubleClick={handlers.onDoubleClick}
+            onContextMenu={handlers.onContextMenu}
           >
             {lines.map((line, idx) => (
               <tspan key={idx} x={labelX} dy={idx === 0 ? 0 : lineHeight}>
@@ -1781,10 +2474,11 @@ export function App() {
                   d={path}
                   fill="none"
                   stroke="transparent"
-                  strokeWidth={16}
+                  strokeWidth={22}
                   className="mf-crosslink-hit"
-                  onMouseDown={handlers.onMouseDown}
+                  onPointerDown={handlers.onPointerDown}
                   onDoubleClick={handlers.onDoubleClick}
+                  onContextMenu={handlers.onContextMenu}
                 />
                 <path
                   d={path}
@@ -1850,6 +2544,7 @@ export function App() {
       crossLinkPointer,
       selectedCrossLinkId,
       selectedIds.length,
+      announce,
     ]
   );
 
@@ -1924,10 +2619,15 @@ export function App() {
               colorMode={doc.colorMode || "colorful"}
               getZoomScale={getZoomScale}
               isSelected={selectedIds.includes(node.id)}
+              isSoleSelected={selectedIds.length === 1 && selectedIds[0] === node.id}
               isEditing={editingId === node.id}
               isCrossLinkSource={crossLinkSourceId === node.id}
+              isCrossLinkMode={Boolean(crossLinkSourceId)}
               isPrimaryRoot={node.id === doc.rootIds[0]}
               isDragging={inPreview}
+              isSearchMatch={searchOpen && searchMatchIdSet.has(node.id)}
+              isActiveSearchMatch={searchOpen && activeSearchNodeId === node.id}
+              uploadingImageCount={uploadingImageCounts[node.id] || 0}
               dragOffset={inPreview && sharedDragOffset ? sharedDragOffset : null}
               onSelect={handleSelectNode}
               onStartEdit={setEditingId}
@@ -1947,6 +2647,7 @@ export function App() {
               onSizeChange={handleSizeChange}
               onAnnounce={announce}
               onDragNodeStart={handleDragNodeStart}
+              onCancelDrag={cancelActiveNodeDrag}
             />
           );
         })}
@@ -2004,6 +2705,9 @@ export function App() {
     dragState,
     dragPreviewIds,
     dragDropHint,
+    searchOpen,
+    searchMatchIdSet,
+    activeSearchNodeId,
     getZoomScale,
     handleSelectNode,
     handleCommitEdit,
@@ -2174,8 +2878,11 @@ export function App() {
         onImportFile={() => importInputRef.current?.click()}
         onOpenShortcuts={() => setShortcutsOpen(true)}
         onOpenAuth={() => setAuthModalOpen(true)}
-        onOpenSubscription={() => setSubscriptionModalOpen(true)}
+        onOpenDonate={() => setDonateModalOpen(true)}
+        onOpenTerms={() => setTermsModalOpen(true)}
+        onOpenPrivacy={() => setPrivacyModalOpen(true)}
         onOpenAdmin={() => setAdminModalOpen(true)}
+        onTidyUp={handleTidyUp}
       />
 
       <input
@@ -2209,7 +2916,20 @@ export function App() {
         }}
       />
 
-      <div className="mf-workspace">
+      <div
+        className={`mf-workspace${
+          containerRect.width > 0 &&
+          containerRect.width < MOBILE_SHEET_BREAKPOINT_PX &&
+          !editingId &&
+          !anyDialogOpen &&
+          !dragState &&
+          !isMovingNode &&
+          !marquee &&
+          (selectedIds.length > 0 || Boolean(activeCrossLinkData))
+            ? " has-mobile-sheet"
+            : ""
+        }`}
+      >
         <div
           ref={viewportRef}
           className={[
@@ -2221,20 +2941,21 @@ export function App() {
           ]
             .filter(Boolean)
             .join(" ")}
-          onMouseDown={handleCanvasMouseDown}
-          onMouseMove={(e) => {
-            if (!crossLinkSourceId) return;
-            const rect = viewportRef.current?.getBoundingClientRect();
-            if (!rect) return;
-            setCrossLinkPointer({
-              x: (e.clientX - rect.left - viewport.x) / viewport.scale,
-              y: (e.clientY - rect.top - viewport.y) / viewport.scale,
-            });
-          }}
+          onPointerDownCapture={handleCanvasPointerDownCapture}
+          onPointerDown={handleCanvasPointerDown}
+          onPointerMove={handleCanvasPointerMove}
+          onPointerUpCapture={handleCanvasPointerEndCapture}
+          onPointerCancelCapture={handleCanvasPointerEndCapture}
         >
           <div
             ref={canvasWorldRef}
-            className="mf-canvas-world"
+            className={[
+              "mf-canvas-world",
+              isSmoothPanning ? "is-smooth-pan" : "",
+              isTidying ? "is-tidying" : "",
+            ]
+              .filter(Boolean)
+              .join(" ")}
             style={{
               transform: `translate3d(${viewport.x}px, ${viewport.y}px, 0) scale(${viewport.scale})`,
             }}
@@ -2246,7 +2967,7 @@ export function App() {
             <div
               className="mf-crosslink-mode-banner"
               role="status"
-              onMouseDown={(e) => e.stopPropagation()}
+              onPointerDown={(e) => e.stopPropagation()}
             >
               <span>
                 Click any target node to connect from{" "}
@@ -2281,6 +3002,7 @@ export function App() {
                 setSelectedCrossLinkId(null);
                 setAutoEditCrossLinkId(null);
               }}
+              onActivePopoverLockChange={handleActivePopoverLockChange}
             />
           )}
 
@@ -2316,7 +3038,6 @@ export function App() {
                   );
                 }
               }}
-              onAdjustFontSize={(mode) => commitDoc(adjustFontSize(doc, selectedIds, mode))}
               onSetShape={(sh) => commitDoc(setNodesShape(doc, selectedIds, sh))}
               onResizeNodes={(dims) => {
                 commitDoc(resizeNodesBatch(doc, selectedIds, dims));
@@ -2346,7 +3067,11 @@ export function App() {
                 commitDoc(removeAllPhotosFromNodes(doc, selectedIds));
                 announce("Removed photo(s) from selected node(s)");
               }}
-              onOpenDrawer={() => setDrawerOpen(true)}
+              onOpenLlmChat={() => setLlmChatOpen(true)}
+              onOpenDrawer={(section?: "notes" | "attachments") => {
+                setDrawerFocusSection(section ?? null);
+                setDrawerOpen(true);
+              }}
               onToggleStickers={() => {
                 setStylePopoverOpen(false);
                 setStickerPopoverOpen((o) => !o);
@@ -2370,6 +3095,7 @@ export function App() {
                 if (nextSelectedId) setSelectedIds([nextSelectedId]);
                 announce("Deleted selected node(s)");
               }}
+              onActivePopoverLockChange={handleActivePopoverLockChange}
             />
           )}
 
@@ -2389,7 +3115,11 @@ export function App() {
         {drawerOpen && primaryNode && (
           <NodeSideDrawer
             node={primaryNode}
-            onClose={() => setDrawerOpen(false)}
+            focusSection={drawerFocusSection}
+            onClose={() => {
+              setDrawerOpen(false);
+              setDrawerFocusSection(null);
+            }}
             onUpdateText={(id, text) =>
               commitDoc(
                 updateNodesStyle(doc, [id], (n) => {
@@ -2447,8 +3177,19 @@ export function App() {
           }}
           onOpenClassicMarkdownPaste={handleTriggerSubtreeModal}
           onOpenAuth={() => setAuthModalOpen(true)}
-          onOpenSubscription={() => setSubscriptionModalOpen(true)}
           onRefreshAccount={refreshAccount}
+          onRequestQuotaIncrease={(kind) => {
+            if (!account.authenticated) {
+              setAuthModalOpen(true);
+              announce("Sign in to request a higher quota or switch to free BYOK.");
+              return;
+            }
+            announce(
+              kind === "ai"
+                ? "AI quota limit reached. Request a higher quota or switch to free BYOK."
+                : "Upload quota limit reached."
+            );
+          }}
           onAnnounce={announce}
         />
       </div>
@@ -2600,45 +3341,87 @@ export function App() {
         </div>
       )}
 
-      {/* Search Bar (Ctrl+F) */}
+      {/* Search Bar & Paginated Side Results Panel (Ctrl+F) */}
       {searchOpen && (
-        <div className="mf-search-bar" role="search">
-          <input
-            ref={searchInputRef}
-            type="search"
-            placeholder="Search nodes, formulas, or code…"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") {
-                setSearchOpen(false);
-              } else if (e.key === "Enter" && searchMatches.length > 0) {
-                const targetId = searchMatches[0].id;
-                setSelectedIds([targetId]);
-                centerOnNode(targetId);
-              }
-            }}
-          />
-          <span style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>
-            {searchMatches.length} match(es)
-          </span>
-          {searchMatches.slice(0, 3).map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              className="mf-chip-btn"
-              onClick={() => {
-                setSelectedIds([m.id]);
-                centerOnNode(m.id);
+        <>
+          <div
+            className="mf-search-bar"
+            role="search"
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            <label htmlFor="mf-search-input" className="sr-only">
+              Search nodes
+            </label>
+            <Search size={15} className="mf-search-icon" aria-hidden="true" />
+            <input
+              id="mf-search-input"
+              ref={searchInputRef}
+              type="search"
+              placeholder="Search nodes, formulas, or code…"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  setSearchOpen(false);
+                } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") {
+                  e.preventDefault();
+                  e.currentTarget.select();
+                } else if (e.key === "Enter") {
+                  e.preventDefault();
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) {
+                    return;
+                  }
+                  stepSearchMatch(e.shiftKey ? -1 : 1);
+                }
               }}
+            />
+            <span className="mf-search-index-badge" aria-live="polite">
+              {formatSearchIndexBadge(activeSearchIndex, searchMatches.length)}
+            </span>
+            <button
+              type="button"
+              className="mf-btn mf-search-nav-btn"
+              aria-label="Previous match (Shift+Enter)"
+              title="Previous match (Shift+Enter)"
+              disabled={searchMatches.length === 0}
+              onClick={() => stepSearchMatch(-1)}
             >
-              {m.text.split("\n")[0].slice(0, 18)}
+              <ChevronUp size={15} aria-hidden="true" />
             </button>
-          ))}
-          <button type="button" className="mf-chip-btn" onClick={() => setSearchOpen(false)}>
-            Close
-          </button>
-        </div>
+            <button
+              type="button"
+              className="mf-btn mf-search-nav-btn"
+              aria-label="Next match (Enter)"
+              title="Next match (Enter)"
+              disabled={searchMatches.length === 0}
+              onClick={() => stepSearchMatch(1)}
+            >
+              <ChevronDown size={15} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="mf-btn mf-search-nav-btn"
+              aria-label="Close search (Esc)"
+              title="Close search (Esc)"
+              onClick={() => setSearchOpen(false)}
+            >
+              <X size={15} aria-hidden="true" />
+            </button>
+          </div>
+
+          {searchQuery.trim().length > 0 && (
+            <SearchResultsPanel
+              query={searchQuery}
+              matches={searchMatches}
+              activeIndex={activeSearchIndex}
+              page={searchPage}
+              onPageChange={setSearchPage}
+              onSelectMatch={focusSearchMatch}
+              onClose={() => setSearchOpen(false)}
+            />
+          )}
+        </>
       )}
 
       {/* Bottom Zoom & Outline Level HUD */}
@@ -2647,7 +3430,11 @@ export function App() {
           type="button"
           className="mf-btn"
           aria-label="Zoom out"
-          onClick={() => setViewport((v) => ({ ...v, scale: Math.max(0.2, v.scale - 0.15) }))}
+          onClick={() =>
+            setViewport((v) =>
+              clampWithCurrentBounds({ ...v, scale: Math.max(0.2, v.scale - 0.15) })
+            )
+          }
         >
           <ZoomOut size={17} aria-hidden="true" />
         </button>
@@ -2656,7 +3443,11 @@ export function App() {
           type="button"
           className="mf-btn"
           aria-label="Zoom in"
-          onClick={() => setViewport((v) => ({ ...v, scale: Math.min(2.6, v.scale + 0.15) }))}
+          onClick={() =>
+            setViewport((v) =>
+              clampWithCurrentBounds({ ...v, scale: Math.min(2.6, v.scale + 0.15) })
+            )
+          }
         >
           <ZoomIn size={17} aria-hidden="true" />
         </button>
@@ -2768,17 +3559,31 @@ export function App() {
         onRefreshAccount={refreshAccount}
         onSignInDevUser={signInDevUser}
         onSignOut={signOut}
-        onOpenSubscription={() => setSubscriptionModalOpen(true)}
+        onOpenDonate={() => setDonateModalOpen(true)}
+        onOpenTerms={() => setTermsModalOpen(true)}
+        onOpenPrivacy={() => setPrivacyModalOpen(true)}
         onOpenAdmin={() => setAdminModalOpen(true)}
         onAnnounce={announce}
       />
-      <SubscriptionModal
-        open={subscriptionModalOpen}
-        onClose={() => setSubscriptionModalOpen(false)}
-        account={account}
-        onOpenAuth={() => setAuthModalOpen(true)}
-        onRefreshAccount={refreshAccount}
-        onAnnounce={announce}
+      <DonateModal
+        open={donateModalOpen}
+        onClose={() => setDonateModalOpen(false)}
+      />
+      <TermsModal
+        open={termsModalOpen}
+        onClose={() => setTermsModalOpen(false)}
+        onOpenPrivacy={() => {
+          setTermsModalOpen(false);
+          setPrivacyModalOpen(true);
+        }}
+      />
+      <PrivacyModal
+        open={privacyModalOpen}
+        onClose={() => setPrivacyModalOpen(false)}
+        onOpenTerms={() => {
+          setPrivacyModalOpen(false);
+          setTermsModalOpen(true);
+        }}
       />
       {account.isAdmin && (
         <AdminDashboardModal

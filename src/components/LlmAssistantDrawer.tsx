@@ -1,39 +1,21 @@
 import {
+  useCallback,
   useEffect,
   useId,
   useMemo,
   useRef,
   useState,
-  type ClipboardEvent,
   type DragEvent,
   type FormEvent,
   type KeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import {
-  AlertCircle,
-  Check,
-  ChevronDown,
-  ChevronRight,
-  Cpu,
-  Crown,
-  Eye,
-  EyeOff,
-  FileText,
   GripVertical,
   History,
   KeyRound,
-  Loader2,
-  Lock,
-  MessageSquare,
   MessageSquarePlus,
-  Paperclip,
-  RotateCcw,
-  Send,
-  ShieldCheck,
   Sparkles,
-  Trash2,
-  UserCheck,
   X,
 } from "lucide-react";
 import type {
@@ -43,21 +25,20 @@ import type {
   LlmChatMessage,
   LlmConfig,
   LlmConversation,
-  LlmNodeChangeRecord,
-  LlmProviderId,
+  LlmModelInfo,
   MindMapDocument,
   UserAccountState,
 } from "../types/mindmap";
 import { deleteByokVaultKey, saveByokVaultKey } from "../utils/accountApi";
-import { renderRichNodeContent } from "../utils/llmMathNormalizer";
 import {
   buildMindMapSystemPrompt,
   callLlmProvider,
   clearLlmComposerDraft,
   createNewConversation,
   deriveConversationTitle,
+  fetchLiveModelsWithFallback,
   findRelatedNodes,
-  getNodeShortLabel,
+  getProviderFallbackModels,
   LLM_PROVIDER_META,
   LlmApiError,
   loadActiveConversationId,
@@ -75,6 +56,9 @@ import {
   saveLlmConversations,
 } from "../utils/llmMindMapAgent";
 import { makeId } from "../utils/treeOps";
+import { AiChatView } from "./ai/AiChatView";
+import { AiHistoryView } from "./ai/AiHistoryView";
+import { AiSettingsPanel } from "./ai/AiSettingsPanel";
 
 interface LlmAssistantDrawerProps {
   open: boolean;
@@ -88,36 +72,9 @@ interface LlmAssistantDrawerProps {
   onFocusNode: (nodeId: string) => void;
   onOpenClassicMarkdownPaste: () => void;
   onOpenAuth: () => void;
-  onOpenSubscription: () => void;
   onRefreshAccount: () => Promise<unknown>;
+  onRequestQuotaIncrease?: (kind: "ai" | "photo") => void;
   onAnnounce: (msg: string) => void;
-}
-
-function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function formatTime(iso: string): string {
-  try {
-    return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  } catch {
-    return "";
-  }
-}
-
-function formatDateTime(iso: string): string {
-  try {
-    return new Date(iso).toLocaleString([], {
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  } catch {
-    return "";
-  }
 }
 
 const DRAWER_WIDTH_STORAGE_KEY = "lazymindmap_llm_drawer_width";
@@ -148,20 +105,6 @@ function loadSavedDrawerWidth(): number {
   return DEFAULT_DRAWER_WIDTH;
 }
 
-function actionLabel(action: LlmNodeChangeRecord["action"]): string {
-  switch (action) {
-    case "modified":
-      return "Modified";
-    case "created_under":
-      return "Added under";
-    case "created_root":
-      return "New root";
-    case "created_node":
-    default:
-      return "Created";
-  }
-}
-
 export function LlmAssistantDrawer({
   open,
   doc,
@@ -174,8 +117,8 @@ export function LlmAssistantDrawer({
   onFocusNode,
   onOpenClassicMarkdownPaste,
   onOpenAuth,
-  onOpenSubscription,
   onRefreshAccount,
+  onRequestQuotaIncrease,
   onAnnounce,
 }: LlmAssistantDrawerProps) {
   const [config, setConfig] = useState<LlmConfig>(() => loadLlmConfig());
@@ -183,8 +126,17 @@ export function LlmAssistantDrawer({
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
   const [savingSettings, setSavingSettings] = useState<boolean>(false);
   const [settingsFeedback, setSettingsFeedback] = useState<string | null>(null);
-  const [showKey, setShowKey] = useState(false);
   const [historyViewOpen, setHistoryViewOpen] = useState(false);
+
+  // Memory-only live model discovery state (never persisted to localStorage)
+  const modelCacheRef = useRef<Map<string, LlmModelInfo[]>>(new Map());
+  const modelsAbortRef = useRef<AbortController | null>(null);
+  const [liveModels, setLiveModels] = useState<LlmModelInfo[]>(() =>
+    getProviderFallbackModels(config.provider)
+  );
+  const [modelsLoading, setModelsLoading] = useState(false);
+  const [modelsSource, setModelsSource] = useState<"live" | "cache" | "fallback" | "idle">("idle");
+  const [modelsError, setModelsError] = useState<string | null>(null);
 
   const [conversations, setConversations] = useState<LlmConversation[]>(() =>
     loadLlmConversations()
@@ -216,12 +168,6 @@ export function LlmAssistantDrawer({
   const draftIdbTimerRef = useRef<number | null>(null);
 
   const drawerId = useId();
-  const inputId = useId();
-  const providerSelectId = useId();
-  const modelInputId = useId();
-  const apiKeyInputId = useId();
-  const baseUrlInputId = useId();
-
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const apiKeyInputRef = useRef<HTMLInputElement>(null);
@@ -241,16 +187,14 @@ export function LlmAssistantDrawer({
 
   const isUsingByok = config.mode === "byok_vault" || config.mode === "byok_session";
   const isDraftByok = draftConfig.mode === "byok_vault" || draftConfig.mode === "byok_session";
-  const isProActive = Boolean(
-    account.authenticated && (account.isAdmin || account.subscription?.status === "active")
-  );
+  const isAdminManaged = Boolean(account.authenticated && account.isAdmin);
 
   const effectiveRunMode: AiAccessMode = useMemo(() => {
     if (isUsingByok) {
       return config.byokStorage === "session" ? "byok_session" : "byok_vault";
     }
-    return isProActive ? "managed" : "trial";
-  }, [isUsingByok, config.byokStorage, isProActive]);
+    return isAdminManaged ? "managed" : "trial";
+  }, [isUsingByok, config.byokStorage, isAdminManaged]);
 
   const isAiReady = useMemo(() => {
     if (effectiveRunMode === "byok_session") return Boolean(config.apiKey.trim());
@@ -258,13 +202,7 @@ export function LlmAssistantDrawer({
       return Boolean(account.authenticated && account.byok?.configured);
     }
     if (effectiveRunMode === "managed") {
-      return Boolean(
-        account.authenticated &&
-          (account.isAdmin ||
-            (account.subscription?.status === "active" &&
-              (account.quota?.monthlyRemaining ?? 0) > 0 &&
-              (account.quota?.dailyRemaining ?? 0) > 0))
-      );
+      return Boolean(account.authenticated && account.isAdmin);
     }
     return Boolean(
       account.authenticated &&
@@ -284,29 +222,154 @@ export function LlmAssistantDrawer({
     }
     if (effectiveRunMode === "byok_vault") {
       const p = account.byok?.provider || config.provider;
+      const meta = LLM_PROVIDER_META[p] || LLM_PROVIDER_META.openai;
       return {
-        activeModelName:
-          account.byok?.model ||
-          config.model.trim() ||
-          LLM_PROVIDER_META[p].defaultModel,
-        activeModeBadge: `BYOK Vault · ${LLM_PROVIDER_META[p].label}`,
+        activeModelName: account.byok?.model || config.model.trim() || meta.defaultModel,
+        activeModeBadge: `BYOK Vault · ${meta.label}`,
       };
     }
     if (effectiveRunMode === "managed") {
+      const mp = account.aiLimits.managedProvider || "gemini";
+      const label = LLM_PROVIDER_META[mp]?.label || mp;
       return {
-        activeModelName: account.billing.managedModel,
-        activeModeBadge: account.isAdmin ? "Admin · Unlimited" : "Pro",
+        activeModelName: account.aiLimits.managedModel,
+        activeModeBadge: `Admin · ${label} · Unlimited`,
       };
     }
+    const tp = account.aiLimits.trialProvider || "gemini";
+    const tLabel = LLM_PROVIDER_META[tp]?.label || tp;
     return {
-      activeModelName: account.billing.trialModel,
+      activeModelName: account.aiLimits.trialModel,
       activeModeBadge: !account.authenticated
-        ? `Trial (${account.billing.maxTrialCount} Free)`
+        ? `Trial (${account.aiLimits.maxTrialCount} Free)`
         : account.isAdmin
-        ? "Admin · Unlimited"
-        : `Trial (${account.trial?.remaining ?? 0}/${account.billing.maxTrialCount})`,
+        ? `Admin · ${tLabel} · Unlimited`
+        : `Trial · ${tLabel} (${account.trial?.remaining ?? 0}/${account.aiLimits.maxTrialCount})`,
     };
   }, [effectiveRunMode, config.provider, config.model, account]);
+
+  const triggerFetchModels = useCallback(async () => {
+    modelsAbortRef.current?.abort();
+    const controller = new AbortController();
+    modelsAbortRef.current = controller;
+
+    const provider = !isDraftByok
+      ? isAdminManaged
+        ? account.aiLimits.managedProvider || "gemini"
+        : account.aiLimits.trialProvider || "gemini"
+      : draftConfig.provider;
+    const typedKey = draftConfig.apiKey.trim();
+    const byokStorage = draftConfig.byokStorage === "session" ? "session" : "vault";
+
+    let fetchMode: AiAccessMode;
+    let apiKeyForFetch = "";
+
+    if (!isDraftByok) {
+      fetchMode = isAdminManaged ? "managed" : "trial";
+    } else if (typedKey) {
+      // Allow live discovery using a newly entered key before saving
+      fetchMode = "byok_session";
+      apiKeyForFetch = typedKey;
+    } else if (
+      byokStorage === "vault" &&
+      account.authenticated &&
+      account.byok?.configured &&
+      account.byok.provider === provider
+    ) {
+      fetchMode = "byok_vault";
+    } else {
+      fetchMode = "byok_session";
+      apiKeyForFetch = config.provider === provider ? config.apiKey.trim() : "";
+    }
+
+    if (fetchMode === "byok_session" && !apiKeyForFetch) {
+      const cacheKey = `${provider}:${provider === "custom" ? (draftConfig.baseUrl || "").trim() : ""}`;
+      const cached = modelCacheRef.current.get(cacheKey);
+      if (cached && cached.length > 0) {
+        setLiveModels(cached);
+        setModelsSource("cache");
+        setModelsError("Enter an API key and click Refresh for live models.");
+      } else {
+        setLiveModels(getProviderFallbackModels(provider));
+        setModelsSource("fallback");
+        setModelsError("Enter an API key and click Refresh to fetch live models.");
+      }
+      setModelsLoading(false);
+      return;
+    }
+
+    setModelsLoading(true);
+    setModelsError(null);
+    try {
+      const result = await fetchLiveModelsWithFallback(
+        {
+          provider,
+          mode: fetchMode,
+          apiKey: apiKeyForFetch,
+          baseUrl: draftConfig.baseUrl,
+          signal: controller.signal,
+        },
+        modelCacheRef.current
+      );
+      if (controller.signal.aborted) return;
+      setLiveModels(result.models);
+      setModelsSource(result.source);
+      setModelsError(result.error || null);
+    } catch (err) {
+      if (
+        (err instanceof DOMException && err.name === "AbortError") ||
+        (err instanceof Error && err.name === "AbortError")
+      ) {
+        return;
+      }
+      if (!controller.signal.aborted) {
+        setLiveModels(getProviderFallbackModels(provider));
+        setModelsSource("fallback");
+        setModelsError(err instanceof Error ? err.message : "Failed to load models.");
+      }
+    } finally {
+      if (!controller.signal.aborted) {
+        setModelsLoading(false);
+      }
+    }
+  }, [
+    draftConfig.provider,
+    draftConfig.apiKey,
+    draftConfig.baseUrl,
+    draftConfig.byokStorage,
+    isDraftByok,
+    isAdminManaged,
+    account.authenticated,
+    account.byok?.configured,
+    account.byok?.provider,
+    account.aiLimits.managedProvider,
+    account.aiLimits.trialProvider,
+    config.provider,
+    config.apiKey,
+  ]);
+
+  const triggerFetchModelsRef = useRef(triggerFetchModels);
+  triggerFetchModelsRef.current = triggerFetchModels;
+
+  // Fetch live models every time the AI settings screen opens or provider/auth changes while open
+  useEffect(() => {
+    if (!open || !settingsOpen) {
+      modelsAbortRef.current?.abort();
+      return;
+    }
+    void triggerFetchModelsRef.current();
+    return () => {
+      modelsAbortRef.current?.abort();
+    };
+  }, [
+    open,
+    settingsOpen,
+    draftConfig.provider,
+    draftConfig.byokStorage,
+    draftConfig.mode,
+    account.authenticated,
+    account.byok?.configured,
+  ]);
 
   useEffect(() => {
     if (isResizing) return;
@@ -373,13 +436,14 @@ export function LlmAssistantDrawer({
     }
   };
 
-  // Wipe in-memory session key if user signs out so keys never leak across sessions
+  // Wipe in-memory session key and model cache if user signs out
   const prevUidRef = useRef<string | null>(account.user?.uid || null);
   useEffect(() => {
     const nextUid = account.user?.uid || null;
     if (prevUidRef.current && prevUidRef.current !== nextUid) {
       setConfig((prev) => ({ ...prev, apiKey: "" }));
       setDraftConfig((prev) => ({ ...prev, apiKey: "" }));
+      modelCacheRef.current.clear();
     }
     prevUidRef.current = nextUid;
   }, [account.user?.uid]);
@@ -406,7 +470,7 @@ export function LlmAssistantDrawer({
     }
   }, [activeConversation?.id]);
 
-  // Hydrate oversized draft files (and any IDB-only draft) without overwriting edits made before IDB resolves
+  // Hydrate oversized draft files without overwriting edits made before IDB resolves
   useEffect(() => {
     let cancelled = false;
     const initial = initialDraftRef.current;
@@ -492,20 +556,19 @@ export function LlmAssistantDrawer({
   };
 
   useEffect(() => {
-    if (open) {
+    if (open && !historyViewOpen && !settingsOpen) {
       requestAnimationFrame(() => {
-        if (!historyViewOpen) {
-          textareaRef.current?.focus();
-        }
+        textareaRef.current?.focus();
       });
     }
-  }, [open, historyViewOpen]);
+  }, [open, historyViewOpen, settingsOpen]);
 
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
       if (e.key === "Escape") {
         if (document.querySelector("dialog[open]")) return;
+        if (document.querySelector(".mf-llm-combobox-listbox")) return;
         e.stopPropagation();
         onClose();
       }
@@ -515,12 +578,11 @@ export function LlmAssistantDrawer({
   }, [open, onClose]);
 
   useEffect(() => {
-    if (open && !historyViewOpen) {
+    if (open && !historyViewOpen && !settingsOpen) {
       messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
     }
-  }, [messages.length, sending, open, historyViewOpen]);
+  }, [messages.length, sending, open, historyViewOpen, settingsOpen]);
 
-  // Live preview of existing nodes related to the prompt / selection that may be modified
   const relatedTargetNodes = useMemo(
     () => findRelatedNodes(doc, prompt, selectedIds),
     [doc, prompt, selectedIds]
@@ -551,7 +613,7 @@ export function LlmAssistantDrawer({
         ? draftConfig.byokStorage === "session"
           ? "byok_session"
           : "byok_vault"
-        : isProActive
+        : isAdminManaged
         ? "managed"
         : "trial";
     const nextCfg: LlmConfig = { ...config, mode: resolvedMode };
@@ -587,10 +649,17 @@ export function LlmAssistantDrawer({
       draftConfig.model.trim() || LLM_PROVIDER_META[draftConfig.provider].defaultModel;
     const baseUrl = draftConfig.baseUrl?.trim() || "";
     const trimmedKey = draftConfig.apiKey.trim();
+    const temperature =
+      typeof draftConfig.temperature === "number" && Number.isFinite(draftConfig.temperature)
+        ? draftConfig.temperature
+        : 0.2;
+    const systemPromptOverride = draftConfig.systemPromptOverride?.trim() || "";
 
     if (storageMode === "vault") {
       if (!account.authenticated) {
-        setSettingsFeedback("Sign in to store your key in the AES-256-GCM Encrypted Cloud Vault, or pick Session-Only (RAM).");
+        setSettingsFeedback(
+          "Sign in to store your key in the AES-256-GCM Encrypted Cloud Vault, or pick Session-Only (RAM)."
+        );
         onOpenAuth();
         return;
       }
@@ -614,6 +683,8 @@ export function LlmAssistantDrawer({
           baseUrl,
           mode: "byok_vault",
           byokStorage: "vault",
+          temperature,
+          systemPromptOverride,
         };
         setConfig(cleaned);
         setDraftConfig(cleaned);
@@ -641,6 +712,8 @@ export function LlmAssistantDrawer({
       baseUrl,
       mode: resolvedMode,
       byokStorage: "session",
+      temperature,
+      systemPromptOverride,
     };
     setConfig(sessionCfg);
     setDraftConfig(sessionCfg);
@@ -672,6 +745,7 @@ export function LlmAssistantDrawer({
   const handleNewConversation = () => {
     if (activeConversation && activeConversation.messages.length === 0) {
       setHistoryViewOpen(false);
+      setSettingsOpen(false);
       requestAnimationFrame(() => textareaRef.current?.focus());
       return;
     }
@@ -679,6 +753,7 @@ export function LlmAssistantDrawer({
     setConversations((prev) => [fresh, ...prev]);
     setActiveConversationId(fresh.id);
     setHistoryViewOpen(false);
+    setSettingsOpen(false);
     resetComposerDraft();
     onAnnounce("Started a new AI conversation");
     requestAnimationFrame(() => textareaRef.current?.focus());
@@ -717,7 +792,12 @@ export function LlmAssistantDrawer({
       const curDoc = docRef.current;
       const curSelected = selectedIdsRef.current;
       const curPrimary = primarySelectedIdRef.current;
-      const systemPrompt = buildMindMapSystemPrompt(curDoc, curSelected, userFiles);
+      const systemPrompt = buildMindMapSystemPrompt(
+        curDoc,
+        curSelected,
+        userFiles,
+        config.systemPromptOverride
+      );
       let replyMeta: { truncated?: boolean; finishReason?: string } = {};
       const rawReply = await callLlmProvider({
         config,
@@ -774,6 +854,10 @@ export function LlmAssistantDrawer({
           rawError,
         },
       ]);
+
+      if (errCode === "AI_QUOTA_EXCEEDED" && account.authenticated && onRequestQuotaIncrease) {
+        onRequestQuotaIncrease("ai");
+      }
     } finally {
       setSending(false);
     }
@@ -796,9 +880,10 @@ export function LlmAssistantDrawer({
   const checkPreflightAccess = (convId: string): boolean => {
     if (effectiveRunMode === "byok_session" && !config.apiKey.trim()) {
       setSettingsOpen(true);
+      setHistoryViewOpen(false);
       pushPreflightError(
         convId,
-        "Your Session BYOK key is empty (RAM-only keys reset on reload). Add your API key above or switch to Managed AI.",
+        "Your Session BYOK key is empty (RAM-only keys reset on reload). Add your API key in Settings or switch to Managed AI.",
         "BYOK_MISSING"
       );
       requestAnimationFrame(() => apiKeyInputRef.current?.focus());
@@ -815,9 +900,10 @@ export function LlmAssistantDrawer({
       }
       if (!account.byok?.configured) {
         setSettingsOpen(true);
+        setHistoryViewOpen(false);
         pushPreflightError(
           convId,
-          "No API key is saved in your Encrypted Cloud Vault yet. Save your key above and click Retry.",
+          "No API key is saved in your Encrypted Cloud Vault yet. Save your key in Settings and click Retry.",
           "BYOK_NOT_CONFIGURED"
         );
         return false;
@@ -827,7 +913,7 @@ export function LlmAssistantDrawer({
       if (!account.authenticated) {
         pushPreflightError(
           convId,
-          `Sign in (Email or Google) to use your ${account.billing.maxTrialCount} free AI trials — or switch to BYOK for free.`,
+          `Sign in (Email or Google) to use your ${account.aiLimits.maxTrialCount} free AI trials — or switch to BYOK for free.`,
           "AUTH_REQUIRED"
         );
         return false;
@@ -843,7 +929,7 @@ export function LlmAssistantDrawer({
       if (!account.isAdmin && (account.trial?.remaining ?? 0) <= 0) {
         pushPreflightError(
           convId,
-          `You have used all ${account.billing.maxTrialCount} free AI trials. Upgrade via KBZPay (${account.billing.monthlyPriceMmk.toLocaleString()} MMK/mo) or switch to free BYOK.`,
+          `You have used all ${account.aiLimits.maxTrialCount} free AI trials. Switch to free BYOK to continue using AI with your own API key.`,
           "TRIAL_EXHAUSTED"
         );
         return false;
@@ -871,6 +957,7 @@ export function LlmAssistantDrawer({
     updateConversationMessages(convId, () => nextHistory);
     resetComposerDraft();
     setHistoryViewOpen(false);
+    setSettingsOpen(false);
 
     if (!checkPreflightAccess(convId)) return;
 
@@ -906,24 +993,6 @@ export function LlmAssistantDrawer({
     await executeLlmTurn(convId, retryHistory, userFiles);
   };
 
-  const handleTextareaKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      if (e.nativeEvent.isComposing || e.keyCode === 229) {
-        return;
-      }
-      void submitPrompt();
-    }
-  };
-
-  const handlePaste = async (e: ClipboardEvent<HTMLTextAreaElement>) => {
-    const files = Array.from(e.clipboardData?.files || []);
-    if (files.length > 0) {
-      e.preventDefault();
-      await handleFilesSelected(files);
-    }
-  };
-
   const handleDrop = async (e: DragEvent<HTMLElement>) => {
     e.preventDefault();
     setDragActive(false);
@@ -945,7 +1014,9 @@ export function LlmAssistantDrawer({
       <button
         type="button"
         className={`mf-llm-fab ${open ? "is-open" : ""}`}
-        aria-label={open ? "Close AI Mind Map Assistant" : "Open AI Mind Map Assistant (Ctrl+Shift+V)"}
+        aria-label={
+          open ? "Close AI Mind Map Assistant" : "Open AI Mind Map Assistant (Ctrl+Shift+V)"
+        }
         aria-expanded={open}
         aria-controls={drawerId}
         title="AI Mind Map Assistant (Ctrl+Shift+V)"
@@ -964,7 +1035,7 @@ export function LlmAssistantDrawer({
         className={`mf-llm-drawer ${open ? "is-open" : ""} ${dragActive ? "is-drag-over" : ""} ${
           isResizing ? "is-resizing" : ""
         }`}
-        style={{ width: `min(${drawerWidth}px, calc(100vw - 20px))` }}
+        style={{ "--llm-drawer-width": `${drawerWidth}px` } as React.CSSProperties}
         aria-label="AI Mind Map Assistant Chat"
         aria-hidden={!open}
         {...(!open ? ({ inert: "" } as Record<string, string>) : {})}
@@ -976,7 +1047,7 @@ export function LlmAssistantDrawer({
           if (e.currentTarget === e.target) setDragActive(false);
         }}
         onDrop={(e) => void handleDrop(e)}
-        onMouseDown={(e) => e.stopPropagation()}
+        onPointerDown={(e) => e.stopPropagation()}
       >
         <button
           type="button"
@@ -998,821 +1069,141 @@ export function LlmAssistantDrawer({
         </button>
 
         <div className="mf-llm-drawer-inner">
-        <header className="mf-llm-drawer-header">
-          <div className="mf-llm-drawer-title">
-            <Sparkles size={17} aria-hidden="true" />
-            <span>AI Assistant</span>
-          </div>
+          <header className="mf-llm-drawer-header">
+            <div className="mf-llm-drawer-title">
+              <Sparkles size={17} aria-hidden="true" />
+              <span>AI Assistant</span>
+            </div>
 
-          <div className="mf-llm-header-actions">
-            <button
-              type="button"
-              className="mf-btn"
-              title="Start New Conversation"
-              aria-label="Start New Conversation"
-              onClick={handleNewConversation}
-            >
-              <MessageSquarePlus size={16} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className={`mf-btn ${historyViewOpen ? "is-active" : ""}`}
-              aria-pressed={historyViewOpen}
-              title="Conversations History"
-              aria-label="Conversations History"
-              onClick={() => setHistoryViewOpen((v) => !v)}
-            >
-              <History size={16} aria-hidden="true" />
-              <span className="mf-llm-badge-count">{conversations.length}</span>
-            </button>
-            <button
-              type="button"
-              className={`mf-btn ${settingsOpen ? "is-active" : ""}`}
-              aria-pressed={settingsOpen}
-              title="AI Plan &amp; BYOK Key Settings"
-              aria-label="AI Plan &amp; BYOK Key Settings"
-              onClick={() => setSettingsOpen((v) => !v)}
-            >
-              <KeyRound size={16} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className="mf-btn"
-              title="Close AI Assistant (Esc)"
-              aria-label="Close AI Assistant"
-              onClick={onClose}
-            >
-              <X size={16} aria-hidden="true" />
-            </button>
-          </div>
-        </header>
-
-        {/* Compact AI Mode & Status Bar */}
-        <div className="mf-llm-mode-bar">
-          <div className="mf-llm-mode-tabs" role="tablist" aria-label="AI access mode">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={!isUsingByok}
-              className={`mf-chip-btn ${!isUsingByok ? "is-active" : ""}`}
-              onClick={() => handleSwitchMode("managed")}
-            >
-              <Crown size={14} aria-hidden="true" /> Managed AI
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={isUsingByok}
-              className={`mf-chip-btn ${isUsingByok ? "is-active" : ""}`}
-              onClick={() => handleSwitchMode("byok")}
-            >
-              <KeyRound size={14} aria-hidden="true" /> BYOK (Free)
-            </button>
-          </div>
-
-          {!isUsingByok ? (
-            !account.authenticated ? (
-              <button type="button" className="mf-chip-btn" onClick={onOpenAuth}>
-                <UserCheck size={14} aria-hidden="true" /> Sign in for {account.billing.maxTrialCount} Free Tries
-              </button>
-            ) : isProActive ? (
-              account.isAdmin ? (
-                <button type="button" className="mf-chip-btn" onClick={() => setSettingsOpen((o) => !o)}>
-                  <ShieldCheck size={14} aria-hidden="true" /> Unlimited · Admin
-                </button>
-              ) : (
-                <button type="button" className="mf-chip-btn" onClick={onOpenSubscription}>
-                  {account.quota?.monthlyRemaining ?? 0}/{account.quota?.monthlyLimit ?? 150} left · Pro
-                </button>
-              )
-            ) : (
-              <button type="button" className="mf-chip-btn" onClick={onOpenSubscription}>
-                <Crown size={14} aria-hidden="true" />{" "}
-                {(account.trial?.remaining ?? 0) > 0
-                  ? `${account.trial?.remaining} tries left · Upgrade`
-                  : "Upgrade (1,000 MMK/mo)"}
-              </button>
-            )
-          ) : (
-            <button
-              type="button"
-              className="mf-chip-btn"
-              onClick={() => setSettingsOpen((o) => !o)}
-            >
-              <ShieldCheck size={14} aria-hidden="true" />{" "}
-              {effectiveRunMode === "byok_vault"
-                ? account.byok?.configured
-                  ? `Vault ${account.byok.keyHint || "Ready"}`
-                  : "Set Vault Key"
-                : config.apiKey.trim()
-                ? "RAM Key Ready"
-                : "Set RAM Key"}
-            </button>
-          )}
-        </div>
-
-        {/* AI Settings / Hybrid BYOK Vault Panel */}
-        {settingsOpen && (
-          <form className="mf-llm-key-panel" onSubmit={handleSaveConfig}>
-            <div className="mf-llm-key-header">
-              <div className="mf-llm-key-title">
-                <Lock size={14} aria-hidden="true" />
-                <span>
-                  {isDraftByok ? "BYOK Security & Provider Settings" : "Managed AI Plan Settings"}
-                </span>
-              </div>
+            <div className="mf-llm-header-actions">
               <button
                 type="button"
-                className="mf-chip-btn"
-                onClick={() => setSettingsOpen(false)}
+                className="mf-btn"
+                title="Start New Conversation"
+                aria-label="Start New Conversation"
+                onClick={handleNewConversation}
               >
-                Hide
+                <MessageSquarePlus size={16} aria-hidden="true" />
               </button>
-            </div>
-
-            {!isDraftByok ? (
-              <div className="mf-llm-managed-card">
-                {!account.authenticated ? (
-                  <>
-                    <p className="mf-llm-key-notice">
-                      Guests get unlimited free mind mapping. Sign in (Email or Google)
-                      to try AI {account.billing.maxTrialCount} times for free, or switch to{" "}
-                      <strong>BYOK</strong> to use your own API key.
-                    </p>
-                    <div className="mf-inline-actions">
-                      <button type="button" className="mf-btn mf-btn-primary" onClick={onOpenAuth}>
-                        Sign In / Create Account
-                      </button>
-                      <button
-                        type="button"
-                        className="mf-chip-btn"
-                        onClick={() => handleSwitchMode("byok")}
-                      >
-                        Use BYOK Instead
-                      </button>
-                    </div>
-                  </>
-                ) : isProActive ? (
-                  account.isAdmin ? (
-                    <p className="mf-llm-key-notice">
-                      <strong>Admin · Unlimited</strong> · Model:{" "}
-                      <code>{account.billing.managedModel}</code> · Unlimited AI usage (no daily or
-                      monthly limits).
-                    </p>
-                  ) : (
-                    <>
-                      <p className="mf-llm-key-notice">
-                        <strong>Pro Active</strong> ({account.subscription?.plan}) · Model:{" "}
-                        <code>{account.billing.managedModel}</code> · Quota:{" "}
-                        {account.quota?.dailyRemaining}/{account.quota?.dailyLimit} today,{" "}
-                        {account.quota?.monthlyRemaining}/{account.quota?.monthlyLimit} this month.
-                      </p>
-                      <button type="button" className="mf-chip-btn" onClick={onOpenSubscription}>
-                        Manage Subscription / Receipt History
-                      </button>
-                    </>
-                  )
-                ) : (
-                  <>
-                    <p className="mf-llm-key-notice">
-                      Free trial: <strong>{account.trial?.remaining ?? 0}</strong> of{" "}
-                      {account.billing.maxTrialCount} left (Model:{" "}
-                      <code>{account.billing.trialModel}</code>). Upgrade via KBZPay for{" "}
-                      <strong>{account.billing.monthlyPriceMmk.toLocaleString()} MMK/mo</strong> or{" "}
-                      <strong>{account.billing.yearlyPriceMmk.toLocaleString()} MMK/yr</strong>.
-                    </p>
-                    <div className="mf-inline-actions">
-                      <button
-                        type="button"
-                        className="mf-btn mf-btn-primary"
-                        onClick={onOpenSubscription}
-                      >
-                        <Crown size={14} aria-hidden="true" /> Upgrade via KBZPay
-                      </button>
-                      <button
-                        type="button"
-                        className="mf-chip-btn"
-                        onClick={() => handleSwitchMode("byok")}
-                      >
-                        Switch to Free BYOK
-                      </button>
-                    </div>
-                  </>
-                )}
-              </div>
-            ) : (
-              <>
-                <div className="mf-llm-storage-toggle" role="radiogroup" aria-label="BYOK key storage">
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={draftConfig.byokStorage !== "session"}
-                    className={`mf-chip-btn ${
-                      draftConfig.byokStorage !== "session" ? "is-active" : ""
-                    }`}
-                    onClick={() =>
-                      setDraftConfig((prev) => ({
-                        ...prev,
-                        mode: "byok_vault",
-                        byokStorage: "vault",
-                      }))
-                    }
-                  >
-                    <ShieldCheck size={12} aria-hidden="true" /> Encrypted Cloud Vault (AES-256)
-                  </button>
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={draftConfig.byokStorage === "session"}
-                    className={`mf-chip-btn ${
-                      draftConfig.byokStorage === "session" ? "is-active" : ""
-                    }`}
-                    onClick={() =>
-                      setDraftConfig((prev) => ({
-                        ...prev,
-                        mode: "byok_session",
-                        byokStorage: "session",
-                      }))
-                    }
-                  >
-                    <Lock size={12} aria-hidden="true" /> Session-Only (RAM)
-                  </button>
-                </div>
-
-                <p className="mf-help-text" style={{ margin: 0 }}>
-                  {draftConfig.byokStorage === "session"
-                    ? "Session-Only keys live strictly in browser RAM, never touch localStorage or our database, and vanish on tab close."
-                    : account.byok?.configured
-                    ? `Vaulted key (${account.byok.keyHint}) is AES-256-GCM encrypted on the server and never sent back to browsers.`
-                    : "Encrypted Vault keys are encrypted with AES-256-GCM on our server (never stored in localStorage)."}
-                </p>
-
-                <div className="mf-llm-key-grid">
-                  <div className="mf-llm-field">
-                    <label htmlFor={providerSelectId}>Provider</label>
-                    <select
-                      id={providerSelectId}
-                      className="mf-select"
-                      value={draftConfig.provider}
-                      onChange={(e) => {
-                        const nextProv = e.target.value as LlmProviderId;
-                        setDraftConfig((prev) => ({
-                          ...prev,
-                          provider: nextProv,
-                          model: LLM_PROVIDER_META[nextProv].defaultModel,
-                        }));
-                      }}
-                    >
-                      {(Object.keys(LLM_PROVIDER_META) as LlmProviderId[]).map((pid) => (
-                        <option key={pid} value={pid}>
-                          {LLM_PROVIDER_META[pid].label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="mf-llm-field">
-                    <label htmlFor={modelInputId}>Model</label>
-                    <input
-                      id={modelInputId}
-                      type="text"
-                      list={`${modelInputId}-list`}
-                      value={draftConfig.model}
-                      onChange={(e) =>
-                        setDraftConfig((prev) => ({ ...prev, model: e.target.value }))
-                      }
-                      placeholder={LLM_PROVIDER_META[draftConfig.provider].defaultModel}
-                    />
-                    <datalist id={`${modelInputId}-list`}>
-                      {LLM_PROVIDER_META[draftConfig.provider].models.map((m) => (
-                        <option key={m} value={m} />
-                      ))}
-                    </datalist>
-                  </div>
-                </div>
-
-                {draftConfig.provider === "custom" && (
-                  <div className="mf-llm-field">
-                    <label htmlFor={baseUrlInputId}>Base URL (HTTPS only)</label>
-                    <input
-                      id={baseUrlInputId}
-                      type="url"
-                      value={draftConfig.baseUrl || ""}
-                      onChange={(e) =>
-                        setDraftConfig((prev) => ({ ...prev, baseUrl: e.target.value }))
-                      }
-                      placeholder={LLM_PROVIDER_META.custom.baseUrlPlaceholder}
-                    />
-                  </div>
-                )}
-
-                <div className="mf-llm-field">
-                  <label htmlFor={apiKeyInputId}>
-                    API Key{" "}
-                    {draftConfig.byokStorage !== "session" && account.byok?.configured
-                      ? `(Saved: ${account.byok.keyHint})`
-                      : ""}
-                  </label>
-                  <div className="mf-llm-key-input-row">
-                    <input
-                      ref={apiKeyInputRef}
-                      id={apiKeyInputId}
-                      type={showKey ? "text" : "password"}
-                      value={draftConfig.apiKey}
-                      onChange={(e) =>
-                        setDraftConfig((prev) => ({ ...prev, apiKey: e.target.value }))
-                      }
-                      placeholder={
-                        draftConfig.byokStorage !== "session" && account.byok?.configured
-                          ? "Enter new key to rotate (or leave blank to keep)"
-                          : LLM_PROVIDER_META[draftConfig.provider].keyPlaceholder
-                      }
-                      autoComplete="off"
-                    />
-                    <button
-                      type="button"
-                      className="mf-btn"
-                      aria-label={showKey ? "Hide API key" : "Show API key"}
-                      onClick={() => setShowKey((s) => !s)}
-                    >
-                      {showKey ? <EyeOff size={14} /> : <Eye size={14} />}
-                    </button>
-                    <button type="submit" className="mf-btn mf-btn-primary" disabled={savingSettings}>
-                      {savingSettings ? (
-                        <Loader2 size={14} className="mf-spin" aria-hidden="true" />
-                      ) : (
-                        <Check size={14} aria-hidden="true" />
-                      )}
-                      <span>Save</span>
-                    </button>
-                    {draftConfig.byokStorage !== "session" && account.byok?.configured && (
-                      <button
-                        type="button"
-                        className="mf-btn"
-                        title="Delete vaulted key"
-                        aria-label="Delete vaulted key"
-                        disabled={savingSettings}
-                        onClick={() => void handleDeleteVaultKey()}
-                      >
-                        <Trash2 size={14} aria-hidden="true" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-                {settingsFeedback && (
-                  <p className="mf-help-text" role="status">
-                    {settingsFeedback}
-                  </p>
-                )}
-              </>
-            )}
-          </form>
-        )}
-
-        {/* Conversations History Panel OR Active Chat Feed */}
-        {historyViewOpen ? (
-          <div className="mf-llm-history-view" role="region" aria-label="Conversations history">
-            <div className="mf-llm-history-toolbar">
-              <span className="mf-llm-history-title">
-                Conversations ({conversations.length})
-              </span>
-              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                <button
-                  type="button"
-                  className="mf-chip-btn"
-                  onClick={handleNewConversation}
-                >
-                  <MessageSquarePlus size={12} aria-hidden="true" /> New Chat
-                </button>
-                <button
-                  type="button"
-                  className="mf-chip-btn"
-                  onClick={() => setHistoryViewOpen(false)}
-                >
-                  <MessageSquare size={12} aria-hidden="true" /> Current Chat
-                </button>
-                {(conversations.length > 1 || messages.length > 0) && (
-                  <button
-                    type="button"
-                    className="mf-chip-btn mf-ctx-danger-btn"
-                    onClick={handleClearAllConversations}
-                  >
-                    <Trash2 size={12} aria-hidden="true" /> Clear All
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <div className="mf-llm-history-list">
-              {sortedConversations.map((conv) => {
-                const isActive = conv.id === activeConversation?.id;
-                const lastMsg = conv.messages[conv.messages.length - 1];
-                const previewText = lastMsg
-                  ? lastMsg.content.replace(/\s+/g, " ").trim()
-                  : "No messages yet";
-                const nodeTouchCount = conv.messages.reduce(
-                  (sum, m) => sum + (m.affectedNodes?.length || 0),
-                  0
-                );
-                return (
-                  <div
-                    key={conv.id}
-                    className={`mf-llm-conv-item ${isActive ? "is-active" : ""}`}
-                  >
-                    <button
-                      type="button"
-                      className="mf-llm-conv-main"
-                      onClick={() => {
-                        setActiveConversationId(conv.id);
-                        setHistoryViewOpen(false);
-                      }}
-                    >
-                      <div className="mf-llm-conv-top">
-                        <span className="mf-llm-conv-title">{conv.title}</span>
-                        {isActive && <span className="mf-llm-conv-active-pill">Active</span>}
-                      </div>
-                      <div className="mf-llm-conv-preview">{previewText}</div>
-                      <div className="mf-llm-conv-meta">
-                        <span>
-                          {conv.messages.length} msg{conv.messages.length === 1 ? "" : "s"}
-                          {nodeTouchCount > 0 ? ` · ${nodeTouchCount} node update(s)` : ""}
-                        </span>
-                        <span>{formatDateTime(conv.updatedAt)}</span>
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      className="mf-btn mf-llm-conv-delete"
-                      title={`Delete conversation "${conv.title}"`}
-                      aria-label={`Delete conversation ${conv.title}`}
-                      onClick={() => handleDeleteConversation(conv.id)}
-                    >
-                      <Trash2 size={13} aria-hidden="true" />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        ) : (
-          <>
-            {(messages.length > 0 || conversations.length > 1) && activeConversation && (
-              <div className="mf-llm-conv-banner">
-                <button
-                  type="button"
-                  className="mf-llm-conv-banner-title"
-                  title="Switch conversation"
-                  onClick={() => setHistoryViewOpen(true)}
-                >
-                  <MessageSquare size={12} aria-hidden="true" />
-                  <span>{activeConversation.title}</span>
-                </button>
-                <button
-                  type="button"
-                  className="mf-chip-btn"
-                  onClick={handleNewConversation}
-                >
-                  <MessageSquarePlus size={12} aria-hidden="true" /> New Chat
-                </button>
-              </div>
-            )}
-            <div className="mf-llm-messages" role="log" aria-live="polite" aria-label="Chat messages">
-            {messages.length === 0 && (
-              <div className="mf-llm-empty-state">
-                <Sparkles size={26} aria-hidden="true" />
-                <h4>Ask AI to Build or Update Your Map</h4>
-                <p>
-                  Paste a prompt or drop any file (documents, code, PDFs, images, CSVs, archives).
-                  AI will create new branches or update matching nodes and show you every node it
-                  modified.
-                </p>
-                <button
-                  type="button"
-                  className="mf-chip-btn"
-                  onClick={onOpenClassicMarkdownPaste}
-                >
-                  Or paste raw Markdown as Subtree (offline)
-                </button>
-              </div>
-            )}
-
-            {messages.map((msg) => {
-              const showRaw = Boolean(expandedRawErrors[msg.id]);
-              return (
-                <div key={msg.id} className={`mf-llm-msg is-${msg.role}`}>
-                  <div className="mf-llm-msg-header">
-                    <span className="mf-llm-msg-role">
-                      {msg.role === "user"
-                        ? "You"
-                        : msg.role === "error"
-                        ? "API Error"
-                        : "LazyMindmap AI"}
-                    </span>
-                    <span className="mf-llm-msg-time">{formatTime(msg.createdAt)}</span>
-                  </div>
-
-                  {msg.role === "error" ? (
-                    <div className="mf-llm-error-box" role="alert">
-                      <div className="mf-llm-error-head">
-                        <AlertCircle size={15} aria-hidden="true" />
-                        <span>{msg.content}</span>
-                      </div>
-                      <div className="mf-llm-error-actions">
-                        <button
-                          type="button"
-                          className="mf-chip-btn mf-llm-retry-btn"
-                          aria-disabled={sending || uploadingFiles ? "true" : undefined}
-                          onClick={() => void handleRetryError(msg.id)}
-                        >
-                          <RotateCcw size={12} aria-hidden="true" /> Retry
-                        </button>
-                        {(errorCodes[msg.id] === "AUTH_REQUIRED" ||
-                          errorCodes[msg.id] === "EMAIL_NOT_VERIFIED") && (
-                          <button
-                            type="button"
-                            className="mf-chip-btn"
-                            onClick={onOpenAuth}
-                          >
-                            <UserCheck size={12} aria-hidden="true" /> Sign In / Verify
-                          </button>
-                        )}
-                        {(errorCodes[msg.id] === "TRIAL_EXHAUSTED" ||
-                          errorCodes[msg.id] === "SUBSCRIPTION_REQUIRED" ||
-                          errorCodes[msg.id] === "QUOTA_EXCEEDED" ||
-                          errorCodes[msg.id]?.startsWith("TRIAL_ABUSE_")) && (
-                          <>
-                            <button
-                              type="button"
-                              className="mf-chip-btn"
-                              onClick={onOpenSubscription}
-                            >
-                              <Crown size={12} aria-hidden="true" /> Upgrade KBZPay
-                            </button>
-                            <button
-                              type="button"
-                              className="mf-chip-btn"
-                              onClick={() => {
-                                handleSwitchMode("byok");
-                                setSettingsOpen(true);
-                              }}
-                            >
-                              <KeyRound size={12} aria-hidden="true" /> Use BYOK (Free)
-                            </button>
-                          </>
-                        )}
-                        <button
-                          type="button"
-                          className="mf-chip-btn"
-                          onClick={() => {
-                            setSettingsOpen(true);
-                            requestAnimationFrame(() => apiKeyInputRef.current?.focus());
-                          }}
-                        >
-                          <KeyRound size={12} aria-hidden="true" /> AI Settings
-                        </button>
-                        {msg.rawError && (
-                          <button
-                            type="button"
-                            className="mf-chip-btn"
-                            onClick={() =>
-                              setExpandedRawErrors((prev) => ({
-                                ...prev,
-                                [msg.id]: !showRaw,
-                              }))
-                            }
-                          >
-                            {showRaw ? (
-                              <ChevronDown size={12} aria-hidden="true" />
-                            ) : (
-                              <ChevronRight size={12} aria-hidden="true" />
-                            )}
-                            Raw API response
-                          </button>
-                        )}
-                      </div>
-                      {showRaw && msg.rawError && (
-                        <pre className="mf-llm-raw-error">{msg.rawError}</pre>
-                      )}
-                    </div>
-                  ) : (
-                    <>
-                      {msg.role === "assistant" ? (
-                        <div
-                          className="mf-node-content mf-llm-msg-body"
-                          dangerouslySetInnerHTML={{
-                            __html: renderRichNodeContent(msg.content),
-                          }}
-                        />
-                      ) : (
-                        <div className="mf-llm-msg-body mf-llm-user-text">{msg.content}</div>
-                      )}
-
-                      {msg.files && msg.files.length > 0 && (
-                        <div className="mf-llm-msg-files">
-                          {msg.files.map((f) => {
-                            const isImg = (f.mimeType || "").startsWith("image/");
-                            return (
-                              <a
-                                key={f.id}
-                                href={f.url}
-                                download={f.name}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="mf-llm-file-pill"
-                                title={`${f.name} (${f.mimeType}, ${formatFileSize(f.size)})`}
-                              >
-                                {isImg ? (
-                                  <img src={f.url} alt={f.name} className="mf-llm-file-thumb" />
-                                ) : (
-                                  <FileText size={13} aria-hidden="true" />
-                                )}
-                                <span className="mf-llm-file-name">{f.name}</span>
-                                <span className="mf-llm-file-size">{formatFileSize(f.size)}</span>
-                              </a>
-                            );
-                          })}
-                        </div>
-                      )}
-
-                      {msg.affectedNodes && msg.affectedNodes.length > 0 && (
-                        <div className="mf-llm-affected-box">
-                          <div className="mf-llm-affected-title">
-                            Nodes Modified / Created ({msg.affectedNodes.length})
-                          </div>
-                          <div className="mf-llm-affected-chips">
-                            {msg.affectedNodes.map((item, idx) => (
-                              <button
-                                key={`${item.nodeId}-${idx}`}
-                                type="button"
-                                className={`mf-llm-node-chip is-${item.action}`}
-                                title={`Click to focus node "${item.nodeLabel}"`}
-                                onClick={() => onFocusNode(item.nodeId)}
-                              >
-                                <span className="mf-llm-node-action">
-                                  {actionLabel(item.action)}:
-                                </span>{" "}
-                                <span>{item.nodeLabel}</span>
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </>
-                  )}
-                </div>
-              );
-            })}
-
-            {sending && (
-              <div className="mf-llm-msg is-assistant is-loading">
-                <Loader2 size={15} className="mf-spin" aria-hidden="true" />
-                <span>Analyzing map &amp; applying node updates…</span>
-              </div>
-            )}
-
-            <div ref={messagesEndRef} />
-          </div>
-          </>
-        )}
-
-        {/* Composer with Live Related Nodes Target Preview & Universal File Upload */}
-        <form
-          className="mf-llm-composer"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void submitPrompt();
-          }}
-        >
-          <div className="mf-llm-target-preview" title="Related existing nodes that will be considered for modification or branching">
-            <span className="mf-llm-target-label">Target / Related Nodes:</span>
-            <div className="mf-llm-target-chips">
-              {relatedTargetNodes.map((n) => (
-                <button
-                  key={n.id}
-                  type="button"
-                  className="mf-llm-target-chip"
-                  onClick={() => onFocusNode(n.id)}
-                >
-                  {getNodeShortLabel(n)}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {stagedFiles.length > 0 && (
-            <div className="mf-llm-staged-files">
-              {stagedFiles.map((f) => (
-                <div key={f.id} className="mf-llm-staged-chip">
-                  <FileText size={12} aria-hidden="true" />
-                  <span className="mf-llm-file-name">{f.name}</span>
-                  <span className="mf-llm-file-size">{formatFileSize(f.size)}</span>
-                  <button
-                    type="button"
-                    className="mf-llm-staged-remove"
-                    aria-label={`Remove ${f.name}`}
-                    onClick={() =>
-                      updateStagedFilesDraft((prev) => prev.filter((item) => item.id !== f.id))
-                    }
-                  >
-                    <X size={11} aria-hidden="true" />
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-
-          <div className="mf-llm-input-wrap">
-            <label htmlFor={inputId} className="sr-only">
-              Prompt for AI Mind Map Assistant
-            </label>
-            <textarea
-              ref={textareaRef}
-              id={inputId}
-              rows={3}
-              className="mf-llm-textarea"
-              placeholder="Paste prompt or describe nodes to create/modify… (Enter to send, Shift+Enter for newline)"
-              value={prompt}
-              onChange={(e) => updatePromptDraft(e.target.value)}
-              onKeyDown={handleTextareaKeyDown}
-              onPaste={(e) => void handlePaste(e)}
-            />
-          </div>
-
-          <div className="mf-llm-composer-actions">
-            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-              <input
-                ref={fileInputRef}
-                type="file"
-                multiple
-                hidden
-                onChange={(e) => {
-                  if (e.target.files && e.target.files.length > 0) {
-                    void handleFilesSelected(e.target.files);
-                    e.target.value = "";
-                  }
+              <button
+                type="button"
+                className={`mf-btn ${historyViewOpen ? "is-active" : ""}`}
+                aria-pressed={historyViewOpen}
+                title="Conversations History"
+                aria-label="Conversations History"
+                onClick={() => {
+                  setHistoryViewOpen((v) => !v);
+                  setSettingsOpen(false);
                 }}
-              />
-              <button
-                type="button"
-                className="mf-chip-btn"
-                title="Upload any file type"
-                aria-label="Upload any file type"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={uploadingFiles}
               >
-                {uploadingFiles ? (
-                  <Loader2 size={14} className="mf-spin" aria-hidden="true" />
-                ) : (
-                  <Paperclip size={14} aria-hidden="true" />
-                )}
-                <span>Upload File</span>
+                <History size={16} aria-hidden="true" />
+                <span className="mf-llm-badge-count">{conversations.length}</span>
               </button>
               <button
                 type="button"
-                className="mf-chip-btn"
-                title="Open offline Markdown to Subtree paste dialog"
-                onClick={onOpenClassicMarkdownPaste}
+                className={`mf-btn ${settingsOpen ? "is-active" : ""}`}
+                aria-pressed={settingsOpen}
+                title="AI Settings &amp; Models"
+                aria-label="AI Settings &amp; Models"
+                onClick={() => {
+                  setSettingsOpen((v) => !v);
+                  setHistoryViewOpen(false);
+                }}
               >
-                MD Paste
+                <KeyRound size={16} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="mf-btn"
+                title="Close AI Assistant (Esc)"
+                aria-label="Close AI Assistant"
+                onClick={onClose}
+              >
+                <X size={16} aria-hidden="true" />
               </button>
             </div>
+          </header>
 
-            <button
-              type="submit"
-              className="mf-btn mf-btn-primary mf-llm-send-btn"
-              aria-disabled={
-                sending || uploadingFiles || (!prompt.trim() && stagedFiles.length === 0)
-                  ? "true"
-                  : undefined
+          {settingsOpen ? (
+            <AiSettingsPanel
+              account={account}
+              draftConfig={draftConfig}
+              setDraftConfig={setDraftConfig}
+              isDraftByok={isDraftByok}
+              isAdminManaged={isAdminManaged}
+              savingSettings={savingSettings}
+              settingsFeedback={settingsFeedback}
+              liveModels={liveModels}
+              modelsLoading={modelsLoading}
+              modelsSource={modelsSource}
+              modelsError={modelsError}
+              apiKeyInputRef={apiKeyInputRef}
+              onSwitchMode={handleSwitchMode}
+              onSaveConfig={handleSaveConfig}
+              onDeleteVaultKey={handleDeleteVaultKey}
+              onRefreshModels={() => void triggerFetchModels()}
+              onOpenAuth={onOpenAuth}
+              onRequestQuotaIncrease={onRequestQuotaIncrease}
+              onBackToChat={() => setSettingsOpen(false)}
+            />
+          ) : historyViewOpen ? (
+            <AiHistoryView
+              conversations={sortedConversations}
+              activeConversationId={activeConversation?.id}
+              hasMessagesInActive={messages.length > 0}
+              onSelectConversation={(convId) => {
+                setActiveConversationId(convId);
+                setHistoryViewOpen(false);
+              }}
+              onNewConversation={handleNewConversation}
+              onBackToChat={() => setHistoryViewOpen(false)}
+              onDeleteConversation={handleDeleteConversation}
+              onClearAllConversations={handleClearAllConversations}
+            />
+          ) : (
+            <AiChatView
+              messages={messages}
+              sending={sending}
+              uploadingFiles={uploadingFiles}
+              prompt={prompt}
+              stagedFiles={stagedFiles}
+              relatedTargetNodes={relatedTargetNodes}
+              expandedRawErrors={expandedRawErrors}
+              errorCodes={errorCodes}
+              account={account}
+              activeModelName={activeModelName}
+              activeModeBadge={activeModeBadge}
+              settingsOpen={settingsOpen}
+              textareaRef={textareaRef}
+              fileInputRef={fileInputRef}
+              messagesEndRef={messagesEndRef}
+              onUpdatePrompt={updatePromptDraft}
+              onRemoveStagedFile={(fileId) =>
+                updateStagedFilesDraft((prev) => prev.filter((item) => item.id !== fileId))
               }
-            >
-              {sending ? (
-                <Loader2 size={15} className="mf-spin" aria-hidden="true" />
-              ) : (
-                <Send size={15} aria-hidden="true" />
-              )}
-              <span>{sending ? "Applying…" : "Send"}</span>
-            </button>
-          </div>
-
-          <div className="mf-llm-composer-footer">
-            <button
-              type="button"
-              className={`mf-llm-model-btn ${settingsOpen ? "is-active" : ""}`}
-              aria-expanded={settingsOpen}
-              title="Active LLM model — click to open AI Plan & Model Settings"
-              onClick={() => setSettingsOpen((o) => !o)}
-            >
-              <Cpu size={14} aria-hidden="true" />
-              <span className="mf-llm-model-name">{activeModelName}</span>
-              <span className="mf-llm-model-sep" aria-hidden="true">
-                ·
-              </span>
-              <span className="mf-llm-model-mode">{activeModeBadge}</span>
-              <ChevronDown size={13} aria-hidden="true" />
-            </button>
-          </div>
-        </form>
+              onFilesSelected={handleFilesSelected}
+              onSubmitPrompt={submitPrompt}
+              onRetryError={handleRetryError}
+              onToggleRawError={(msgId) =>
+                setExpandedRawErrors((prev) => ({
+                  ...prev,
+                  [msgId]: !prev[msgId],
+                }))
+              }
+              onFocusNode={onFocusNode}
+              onOpenClassicMarkdownPaste={onOpenClassicMarkdownPaste}
+              onOpenAuth={onOpenAuth}
+              onSwitchToByokAndOpenSettings={() => {
+                handleSwitchMode("byok");
+                setSettingsOpen(true);
+              }}
+              onOpenSettings={() => {
+                setSettingsOpen(true);
+                requestAnimationFrame(() => apiKeyInputRef.current?.focus());
+              }}
+              onRequestQuotaIncrease={onRequestQuotaIncrease}
+            />
+          )}
         </div>
       </aside>
     </>

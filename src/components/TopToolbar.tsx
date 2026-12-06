@@ -5,12 +5,14 @@ import {
   Check,
   CheckCircle2,
   Clock,
-  Crown,
   Download,
   FilePlus2,
+  FileText,
   Hand,
+  Heart,
   HelpCircle,
   Keyboard,
+  LayoutGrid,
   Loader2,
   Menu,
   Moon,
@@ -18,6 +20,7 @@ import {
   PlusSquare,
   Redo2,
   Save,
+  Scale,
   Search,
   Shield,
   SlidersHorizontal,
@@ -87,8 +90,11 @@ interface TopToolbarProps {
   onImportFile: () => void;
   onOpenShortcuts: () => void;
   onOpenAuth: () => void;
-  onOpenSubscription: () => void;
+  onOpenDonate: () => void;
+  onOpenTerms: () => void;
+  onOpenPrivacy: () => void;
   onOpenAdmin: () => void;
+  onTidyUp: () => void;
 }
 
 const EDGE_DISTANCE_PRESETS = [
@@ -244,8 +250,11 @@ export function TopToolbar({
   onImportFile,
   onOpenShortcuts,
   onOpenAuth,
-  onOpenSubscription,
+  onOpenDonate,
+  onOpenTerms,
+  onOpenPrivacy,
   onOpenAdmin,
+  onTidyUp,
 }: TopToolbarProps) {
   const toolbarRef = useRef<HTMLDivElement>(null);
   const menuWrapRef = useRef<HTMLDivElement>(null);
@@ -321,7 +330,7 @@ export function TopToolbar({
             onClick={onAddDetachedRootNode}
           >
             <PlusSquare size={18} aria-hidden="true" />
-            <span>Floating</span>
+            <span className="mf-floating-label">Floating</span>
           </button>
         </div>
 
@@ -401,7 +410,7 @@ export function TopToolbar({
           onClick={onSaveNow}
         >
           {renderSaveIcon()}
-          <span>{syncStatus}</span>
+          <span className="mf-sync-label">{syncStatus}</span>
           {saveState === "saved" && lastSavedTime && (
             <span className="mf-sync-time">· {lastSavedTime}</span>
           )}
@@ -412,7 +421,7 @@ export function TopToolbar({
           className={`mf-btn mf-account-pill${account.authenticated ? " is-signed-in" : ""}`}
           title={
             account.authenticated
-              ? `${account.user?.email || "Account"} — Manage profile & plan`
+              ? `${account.user?.email || "Account"} — Manage account`
               : "Sign in with Email or Google"
           }
           aria-label={
@@ -433,32 +442,20 @@ export function TopToolbar({
           ) : (
             <UserCircle2 size={15} aria-hidden="true" />
           )}
-          <span className="mf-account-pill-label">
+          <span className="mf-account-pill-label mf-account-label">
             {account.authenticated
               ? account.user?.displayName ||
                 account.user?.email?.split("@")[0] ||
                 "Account"
               : "Sign In"}
           </span>
-          {account.authenticated && (
+          {account.authenticated && account.user?.emailVerified && (
             <span
-              className={`mf-account-status-dot${
-                account.subscription?.status === "active" ? " is-pro" : ""
-              }`}
+              className="mf-account-status-dot"
               aria-hidden="true"
-              title={
-                account.subscription?.status === "active"
-                  ? "Pro plan"
-                  : account.user?.emailVerified
-                  ? "Email verified"
-                  : "Signed in"
-              }
+              title="Email verified"
             >
-              {account.subscription?.status === "active" ? (
-                <Crown size={9} />
-              ) : account.user?.emailVerified ? (
-                <Check size={9} />
-              ) : null}
+              <Check size={9} />
             </span>
           )}
         </button>
@@ -478,7 +475,7 @@ export function TopToolbar({
           }}
         >
           {menuOpen ? <X size={17} aria-hidden="true" /> : <Menu size={17} aria-hidden="true" />}
-          <span>Menu</span>
+          <span className="mf-menu-label">Menu</span>
         </button>
 
         {menuOpen && (
@@ -487,7 +484,7 @@ export function TopToolbar({
             className="mf-hamburger-panel"
             role="region"
             aria-label="Categorized workspace settings"
-            onMouseDown={(e) => e.stopPropagation()}
+            onPointerDown={(e) => e.stopPropagation()}
           >
             <div className="mf-menu-header">
               <div className="mf-menu-title">
@@ -730,6 +727,19 @@ export function TopToolbar({
                       </button>
                     ))}
                   </div>
+
+                  <button
+                    type="button"
+                    className="mf-menu-item-btn mf-tidy-menu-btn"
+                    onClick={() => {
+                      onTidyUp();
+                      setMenuOpen(false);
+                    }}
+                  >
+                    <LayoutGrid size={14} aria-hidden="true" />
+                    <span>Tidy Up Arrange</span>
+                    <span className="mf-menu-kbd">Alt+L</span>
+                  </button>
                 </section>
               )}
 
@@ -821,11 +831,33 @@ export function TopToolbar({
                       className="mf-menu-item-btn"
                       onClick={() => {
                         setMenuOpen(false);
-                        onOpenSubscription();
+                        onOpenDonate();
                       }}
                     >
-                      <Crown size={14} aria-hidden="true" />
-                      <span>AI Plan &amp; Billing (KBZPay)</span>
+                      <Heart size={14} aria-hidden="true" />
+                      <span>Support / Donate</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="mf-menu-item-btn"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onOpenTerms();
+                      }}
+                    >
+                      <FileText size={14} aria-hidden="true" />
+                      <span>Terms &amp; Conditions</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="mf-menu-item-btn"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onOpenPrivacy();
+                      }}
+                    >
+                      <Scale size={14} aria-hidden="true" />
+                      <span>Privacy Policy</span>
                     </button>
                     {account.isAdmin && (
                       <button

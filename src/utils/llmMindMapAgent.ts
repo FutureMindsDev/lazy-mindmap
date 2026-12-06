@@ -5,7 +5,9 @@ import type {
   LlmChatMessage,
   LlmConfig,
   LlmConversation,
+  LlmModelInfo,
   LlmNodeChangeRecord,
+  LlmProviderFamily,
   LlmProviderId,
   MindMapDocument,
   MindMapNode,
@@ -34,46 +36,102 @@ export interface LlmComposerDraft {
   hasIdbFiles?: boolean;
 }
 
-export const LLM_PROVIDER_META: Record<
-  LlmProviderId,
-  {
-    label: string;
-    defaultModel: string;
-    models: string[];
-    keyPlaceholder: string;
-    baseUrlPlaceholder?: string;
-  }
-> = {
-  openai: {
-    label: "OpenAI",
-    defaultModel: "gpt-4o-mini",
-    models: ["gpt-4o-mini", "gpt-4o", "gpt-4.1-mini", "o4-mini"],
-    keyPlaceholder: "sk-...",
-  },
+export const LLM_PROVIDER_IDS: readonly LlmProviderId[] = [
+  "gemini",
+  "openai",
+  "anthropic",
+  "openrouter",
+  "deepseek",
+  "groq",
+  "mistral",
+  "xai",
+  "custom",
+];
+
+export interface LlmProviderMeta {
+  id: LlmProviderId;
+  label: string;
+  family: LlmProviderFamily;
+  defaultModel: string;
+  defaultBaseUrl?: string;
+  keyPlaceholder: string;
+  baseUrlPlaceholder?: string;
+  extraHeaders?: Record<string, string>;
+}
+
+export const LLM_PROVIDER_META: Record<LlmProviderId, LlmProviderMeta> = {
   gemini: {
+    id: "gemini",
     label: "Google Gemini",
+    family: "gemini",
     defaultModel: "gemini-3.1-flash-lite",
-    models: [
-      "gemini-3.1-flash-lite",
-      "gemini-3.1-flash",
-      "gemini-2.5-flash",
-      "gemini-2.5-flash-lite",
-      "gemini-2.5-pro",
-    ],
+    defaultBaseUrl: "https://generativelanguage.googleapis.com/v1beta",
     keyPlaceholder: "AIza...",
   },
+  openai: {
+    id: "openai",
+    label: "OpenAI",
+    family: "openai-compatible",
+    defaultModel: "gpt-4.1-mini",
+    defaultBaseUrl: "https://api.openai.com/v1",
+    keyPlaceholder: "sk-...",
+  },
   anthropic: {
+    id: "anthropic",
     label: "Anthropic Claude",
-    defaultModel: "claude-3-5-sonnet-latest",
-    models: ["claude-3-5-sonnet-latest", "claude-3-7-sonnet-latest", "claude-3-5-haiku-latest"],
+    family: "anthropic",
+    defaultModel: "claude-sonnet-4-20250514",
+    defaultBaseUrl: "https://api.anthropic.com/v1",
     keyPlaceholder: "sk-ant-...",
   },
+  openrouter: {
+    id: "openrouter",
+    label: "OpenRouter",
+    family: "openai-compatible",
+    defaultModel: "openai/gpt-4.1-mini",
+    defaultBaseUrl: "https://openrouter.ai/api/v1",
+    keyPlaceholder: "sk-or-v1-...",
+    extraHeaders: { "X-Title": "LazyMindmap" },
+  },
+  deepseek: {
+    id: "deepseek",
+    label: "DeepSeek",
+    family: "openai-compatible",
+    defaultModel: "deepseek-chat",
+    defaultBaseUrl: "https://api.deepseek.com/v1",
+    keyPlaceholder: "sk-...",
+  },
+  groq: {
+    id: "groq",
+    label: "Groq",
+    family: "openai-compatible",
+    defaultModel: "llama-3.3-70b-versatile",
+    defaultBaseUrl: "https://api.groq.com/openai/v1",
+    keyPlaceholder: "gsk_...",
+  },
+  mistral: {
+    id: "mistral",
+    label: "Mistral AI",
+    family: "openai-compatible",
+    defaultModel: "mistral-small-latest",
+    defaultBaseUrl: "https://api.mistral.ai/v1",
+    keyPlaceholder: "Mistral API key...",
+  },
+  xai: {
+    id: "xai",
+    label: "xAI (Grok)",
+    family: "openai-compatible",
+    defaultModel: "grok-3-mini",
+    defaultBaseUrl: "https://api.x.ai/v1",
+    keyPlaceholder: "xai-...",
+  },
   custom: {
+    id: "custom",
     label: "Custom (OpenAI-Compatible)",
+    family: "openai-compatible",
     defaultModel: "gpt-4o-mini",
-    models: ["gpt-4o-mini", "deepseek-chat", "llama-3.3-70b-versatile"],
     keyPlaceholder: "Provider API key...",
-    baseUrlPlaceholder: "https://api.openai.com/v1",
+    baseUrlPlaceholder: "https://api.example.com/v1",
   },
 };
 
@@ -84,6 +142,8 @@ export const DEFAULT_LLM_CONFIG: LlmConfig = {
   baseUrl: "",
   mode: "trial",
   byokStorage: "vault",
+  temperature: 0.2,
+  systemPromptOverride: "",
 };
 
 export class LlmApiError extends Error {
@@ -100,7 +160,21 @@ export class LlmApiError extends Error {
   }
 }
 
+function normalizeTemperature(raw: unknown): number | undefined {
+  if (raw === undefined || raw === null || raw === "") return undefined;
+  const num = Number(raw);
+  if (!Number.isFinite(num)) return undefined;
+  return Math.max(0, Math.min(2, Math.round(num * 100) / 100));
+}
+
+function normalizeSystemPromptOverride(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  return raw.trim().slice(0, 4000);
+}
+
 function sanitizeConfigForPersistence(config: LlmConfig): LlmConfig {
+  const temperature = normalizeTemperature(config.temperature);
+  const systemPromptOverride = normalizeSystemPromptOverride(config.systemPromptOverride);
   return {
     provider: config.provider,
     apiKey: "", // SECURITY: Never persist plaintext API keys in localStorage
@@ -108,6 +182,8 @@ function sanitizeConfigForPersistence(config: LlmConfig): LlmConfig {
     baseUrl: config.baseUrl || "",
     mode: config.mode || "trial",
     byokStorage: config.byokStorage || "vault",
+    ...(temperature !== undefined ? { temperature } : {}),
+    ...(systemPromptOverride ? { systemPromptOverride } : {}),
   };
 }
 
@@ -125,6 +201,8 @@ export function loadLlmConfig(): LlmConfig {
         : "trial";
     const byokStorage: ByokStorageMode =
       parsed.byokStorage === "session" ? "session" : "vault";
+    const temperature = normalizeTemperature(parsed.temperature) ?? 0.2;
+    const systemPromptOverride = normalizeSystemPromptOverride(parsed.systemPromptOverride);
 
     const cleaned: LlmConfig = {
       provider,
@@ -136,6 +214,8 @@ export function loadLlmConfig(): LlmConfig {
       baseUrl: typeof parsed.baseUrl === "string" ? parsed.baseUrl : "",
       mode,
       byokStorage,
+      temperature,
+      systemPromptOverride,
     };
 
     // Immediately scrub legacy plaintext keys if present in localStorage
@@ -671,7 +751,8 @@ export function findRelatedNodes(
 export function buildMindMapSystemPrompt(
   doc: MindMapDocument,
   selectedIds: string[],
-  files: LlmChatFile[]
+  files: LlmChatFile[],
+  customInstructions?: string
 ): string {
   const nodesSummary = Object.values(doc.nodes).map((n) => ({
     id: n.id,
@@ -745,7 +826,11 @@ RULES:
 - Use exact node IDs from the provided Current Mind Map Nodes JSON.
 - If the user didn't specify a target node and no existing node is clearly related, create child nodes under the currently selected node (or Primary Root ID if nothing is selected), OR create a new root node if they asked for a separate topic.
 - Use rich Markdown, KaTeX math ($...$ or $$...$$), task lists (- [ ]), tables, or fenced code/mermaid blocks inside node text when appropriate.
-- Set "attachFiles": true on the target modified or newly created node if the user uploaded files that should be attached to that node.`;
+- Set "attachFiles": true on the target modified or newly created node if the user uploaded files that should be attached to that node.${
+    customInstructions?.trim()
+      ? `\n\nCUSTOM USER INSTRUCTIONS (follow while still returning the required JSON schema):\n${customInstructions.trim()}`
+      : ""
+  }`;
 }
 
 interface LlmBranchInput {
@@ -1194,6 +1279,143 @@ function extractDirectError(rawText: string, statusText: string): string {
   return rawText.slice(0, 1000);
 }
 
+export interface LiveModelsResult {
+  models: LlmModelInfo[];
+  source: "live" | "cache" | "fallback";
+  error?: string;
+  fetchedAt?: string;
+}
+
+export function getProviderFallbackModels(provider: LlmProviderId): LlmModelInfo[] {
+  const defaultModel = LLM_PROVIDER_META[provider]?.defaultModel || "gpt-4o-mini";
+  return [{ id: defaultModel, label: defaultModel }];
+}
+
+export async function fetchLlmModels(params: {
+  provider: LlmProviderId;
+  mode: AiAccessMode;
+  adminTarget?: "managed" | "trial";
+  apiKey?: string;
+  baseUrl?: string;
+  signal?: AbortSignal;
+  authToken?: string | null;
+  deviceFingerprint?: string | null;
+}): Promise<{ models: LlmModelInfo[]; fetchedAt?: string }> {
+  let token = params.authToken ?? null;
+  let fp = params.deviceFingerprint ?? null;
+  try {
+    if (token === null) token = await getActiveAuthToken();
+  } catch {}
+  try {
+    if (fp === null) fp = await getDeviceFingerprint();
+  } catch {}
+
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+  if (fp) headers["X-Device-Fingerprint"] = fp;
+  const trimmedKey = (params.apiKey || "").trim();
+  if ((params.mode === "byok_session" || params.mode === "managed") && trimmedKey) {
+    headers["X-BYOK-Key"] = trimmedKey;
+  }
+
+  const res = await fetch("/api/llm/models", {
+    method: "POST",
+    headers,
+    signal: params.signal,
+    body: JSON.stringify({
+      provider: params.provider,
+      mode: params.mode,
+      ...(params.adminTarget ? { adminTarget: params.adminTarget } : {}),
+      baseUrl: params.baseUrl?.trim() || undefined,
+    }),
+  });
+
+  const rawBody = await res.text();
+  if (!res.ok) {
+    let errMsg = extractDirectError(rawBody, res.statusText);
+    let code: string | undefined;
+    try {
+      const parsed = JSON.parse(rawBody) as { error?: string; code?: string };
+      if (parsed.error) errMsg = parsed.error;
+      if (parsed.code) code = parsed.code;
+    } catch {}
+    throw new LlmApiError(errMsg, res.status, rawBody, code);
+  }
+
+  const parsed = JSON.parse(rawBody) as {
+    models?: unknown[];
+    fetchedAt?: string;
+  };
+  const models: LlmModelInfo[] = Array.isArray(parsed.models)
+    ? parsed.models
+        .filter((m): m is LlmModelInfo => Boolean(m && typeof m === "object" && "id" in m && typeof (m as LlmModelInfo).id === "string"))
+        .map((m) => ({
+          id: m.id,
+          label: m.label || m.id,
+          ...(typeof m.contextWindow === "number" ? { contextWindow: m.contextWindow } : {}),
+          ...(typeof m.supportsVision === "boolean" ? { supportsVision: m.supportsVision } : {}),
+        }))
+    : [];
+
+  return { models, fetchedAt: parsed.fetchedAt };
+}
+
+export async function fetchLiveModelsWithFallback(
+  params: {
+    provider: LlmProviderId;
+    mode: AiAccessMode;
+    adminTarget?: "managed" | "trial";
+    apiKey?: string;
+    baseUrl?: string;
+    signal?: AbortSignal;
+    authToken?: string | null;
+    deviceFingerprint?: string | null;
+  },
+  memoryCache: Map<string, LlmModelInfo[]>
+): Promise<LiveModelsResult> {
+  const cacheKey = `${params.provider}:${
+    params.provider === "custom" ? (params.baseUrl || "").trim() : ""
+  }`;
+  try {
+    const { models, fetchedAt } = await fetchLlmModels(params);
+    if (models.length > 0) {
+      memoryCache.set(cacheKey, models);
+      return { models, source: "live", fetchedAt };
+    }
+    const cached = memoryCache.get(cacheKey);
+    if (cached && cached.length > 0) {
+      return {
+        models: cached,
+        source: "cache",
+        error: "Provider returned an empty model list.",
+      };
+    }
+    return {
+      models: getProviderFallbackModels(params.provider),
+      source: "fallback",
+      error: "Provider returned an empty model list.",
+    };
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw err;
+    }
+    if (err instanceof Error && err.name === "AbortError") {
+      throw err;
+    }
+    const message =
+      err instanceof Error ? err.message : "Failed to fetch live models from provider.";
+    const cached = memoryCache.get(cacheKey);
+    if (cached && cached.length > 0) {
+      return { models: cached, source: "cache", error: message };
+    }
+    return {
+      models: getProviderFallbackModels(params.provider),
+      source: "fallback",
+      error: message,
+    };
+  }
+}
+
 export async function callLlmProvider(params: {
   config: LlmConfig;
   systemPrompt: string;
@@ -1207,6 +1429,7 @@ export async function callLlmProvider(params: {
   const { config, systemPrompt, messages } = params;
   const effectiveMode: AiAccessMode = params.mode || config.mode || "byok_session";
   const apiKey = (config.apiKey || "").trim();
+  const temperature = normalizeTemperature(config.temperature);
 
   if (effectiveMode === "byok_session" && !apiKey) {
     throw new LlmApiError(
@@ -1258,6 +1481,7 @@ export async function callLlmProvider(params: {
         provider: config.provider,
         model: config.model.trim() || LLM_PROVIDER_META[config.provider].defaultModel,
         baseUrl: config.baseUrl?.trim(),
+        ...(temperature !== undefined ? { temperature } : {}),
         systemPrompt,
         messages: sanitizedMessages,
       }),
@@ -1317,16 +1541,21 @@ export async function callLlmProvider(params: {
   }
 
   // 2. Direct browser fallback when running without backend proxy (e.g., static hosting)
-  if (config.provider === "anthropic") {
+  const meta = LLM_PROVIDER_META[config.provider];
+  const resolvedTemperature = temperature ?? 0.2;
+
+  if (meta.family === "anthropic") {
     throw new LlmApiError(
       "Backend proxy (/api/llm/chat) is unreachable, and Anthropic API requests require the server proxy due to browser CORS restrictions.",
       502
     );
   }
 
-  if (config.provider === "gemini") {
-    const model = config.model.trim() || LLM_PROVIDER_META.gemini.defaultModel;
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  if (meta.family === "gemini") {
+    const model = config.model.trim() || meta.defaultModel;
+    const endpoint = `${meta.defaultBaseUrl}/models/${encodeURIComponent(
+      model
+    )}:generateContent?key=${encodeURIComponent(apiKey)}`;
     const contents = sanitizedMessages.map((msg) => ({
       role: msg.role === "assistant" ? "model" : "user",
       parts: [
@@ -1348,7 +1577,7 @@ export async function callLlmProvider(params: {
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: systemPrompt }] },
         contents,
-        generationConfig: { temperature: 0.2 },
+        generationConfig: { temperature: resolvedTemperature },
       }),
     });
     const raw = await res.text();
@@ -1371,9 +1600,11 @@ export async function callLlmProvider(params: {
     return (parsed.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("").trim();
   }
 
-  // OpenAI / Custom direct fallback
+  // OpenAI-compatible direct fallback
   const base = (
-    config.provider === "custom" && config.baseUrl ? config.baseUrl : "https://api.openai.com/v1"
+    config.provider === "custom"
+      ? config.baseUrl || "https://api.openai.com/v1"
+      : meta.defaultBaseUrl || "https://api.openai.com/v1"
   ).replace(/\/+$/, "");
   const endpoint = base.endsWith("/chat/completions") ? base : `${base}/chat/completions`;
   const res = await fetch(endpoint, {
@@ -1381,9 +1612,10 @@ export async function callLlmProvider(params: {
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${apiKey}`,
+      ...(meta.extraHeaders || {}),
     },
     body: JSON.stringify({
-      model: config.model.trim() || LLM_PROVIDER_META[config.provider].defaultModel,
+      model: config.model.trim() || meta.defaultModel,
       messages: [
         { role: "system", content: systemPrompt },
         ...sanitizedMessages.map((m) => ({
@@ -1394,7 +1626,7 @@ export async function callLlmProvider(params: {
               .join("\n\n") || "Analyze the attached files.",
         })),
       ],
-      temperature: 0.2,
+      temperature: resolvedTemperature,
     }),
   });
   const raw = await res.text();

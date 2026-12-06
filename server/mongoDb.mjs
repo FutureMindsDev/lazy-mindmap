@@ -53,7 +53,7 @@ function getOrCreateMongoClient(uri) {
 }
 
 /**
- * Creates an async database & receipt storage adapter backed by MongoDB Atlas (M0 free tier)
+ * Creates an async database & upload storage adapter backed by MongoDB Atlas (M0 free tier)
  * paired with Firebase Auth token verification.
  */
 export function createMongoDatabase({
@@ -112,14 +112,6 @@ export function createMongoDatabase({
       db.collection("trial_ledger").createIndex({ deviceFingerprintHash: 1 }),
       db.collection("trial_ledger").createIndex({ deviceCookieHash: 1 }),
       db.collection("trial_ledger").createIndex({ ipHash: 1, createdAt: -1 }),
-      db.collection("payment_submissions").createIndex({ id: 1 }, { unique: true }),
-      db.collection("payment_submissions").createIndex({ transactionIdNorm: 1 }),
-      db.collection("payment_submissions").createIndex({ status: 1, createdAt: -1 }),
-      db.collection("payment_submissions").createIndex({ uid: 1, createdAt: -1 }),
-      db.collection("payment_receipts").createIndex({ paymentId: 1 }, { unique: true }),
-      db
-        .collection("payment_receipts")
-        .createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
       db.collection("uploads").createIndex({ filename: 1 }, { unique: true }),
       db.collection("uploads").createIndex({ createdAt: -1 }),
       db.collection("admin_config").createIndex({ key: 1 }, { unique: true }),
@@ -153,9 +145,6 @@ export function createMongoDatabase({
       const merged = normalizeUserRecord(cleanUid, {
         ...(existing || {}),
         ...patch,
-        subscription: patch.subscription
-          ? { ...(existing?.subscription || {}), ...patch.subscription }
-          : existing?.subscription,
         trial: patch.trial ? { ...(existing?.trial || {}), ...patch.trial } : existing?.trial,
         quota: patch.quota ? { ...(existing?.quota || {}), ...patch.quota } : existing?.quota,
         role:
@@ -183,9 +172,6 @@ export function createMongoDatabase({
       const merged = normalizeUserRecord(cleanUid, {
         ...existing,
         ...patch,
-        subscription: patch.subscription
-          ? { ...existing.subscription, ...patch.subscription }
-          : existing.subscription,
         trial: patch.trial ? { ...existing.trial, ...patch.trial } : existing.trial,
         quota: patch.quota ? { ...existing.quota, ...patch.quota } : existing.quota,
         updatedAt: now,
@@ -199,6 +185,7 @@ export function createMongoDatabase({
       page = 1,
       pageSize = 20,
       search = "",
+      roleFilter = "all",
       planFilter = "all",
       statusFilter = "all",
       sortBy = "updatedAt",
@@ -210,18 +197,15 @@ export function createMongoDatabase({
       const cleanPage = Math.max(1, Number(page) || 1);
 
       const query = {};
-      if (planFilter && planFilter !== "all") {
-        if (planFilter === "admin") {
-          query.role = "admin";
-        } else {
-          query["subscription.plan"] = planFilter;
-        }
+      const effectiveRole = roleFilter !== "all" ? roleFilter : planFilter === "admin" ? "admin" : "all";
+      if (effectiveRole === "admin" || effectiveRole === "user") {
+        query.role = effectiveRole;
       }
       if (statusFilter && statusFilter !== "all") {
-        if (statusFilter === "suspended" || statusFilter === "active_account") {
-          query.status = statusFilter === "suspended" ? "suspended" : "active";
-        } else {
-          query["subscription.status"] = statusFilter;
+        if (statusFilter === "suspended") {
+          query.status = "suspended";
+        } else if (statusFilter === "active" || statusFilter === "active_account") {
+          query.status = "active";
         }
       }
       const q = String(search || "").trim();
@@ -379,203 +363,6 @@ export function createMongoDatabase({
       };
     },
 
-    async findPaymentByTransactionId(txIdNorm) {
-      const db = await getDb();
-      const doc = await db.collection("payment_submissions").findOne({
-        transactionIdNorm: txIdNorm,
-        status: { $in: ["pending", "approved"] },
-      });
-      return doc ? stripMongoId(doc) : null;
-    },
-
-    async createPaymentSubmission(record) {
-      const db = await getDb();
-      await db.collection("payment_submissions").insertOne({ ...record });
-      return record;
-    },
-
-    async listUserPayments(uid) {
-      const db = await getDb();
-      const docs = await db
-        .collection("payment_submissions")
-        .find({ uid })
-        .sort({ createdAt: -1 })
-        .limit(30)
-        .toArray();
-      return docs.map(stripMongoId);
-    },
-
-    async getPaymentSubmission(id) {
-      const cleanId = sanitizeId(id);
-      const db = await getDb();
-      const doc = await db.collection("payment_submissions").findOne({ id: cleanId });
-      return doc ? stripMongoId(doc) : null;
-    },
-
-    async reviewPaymentSubmission(id, { action, reviewedBy, reviewNote = "" }) {
-      const cleanId = sanitizeId(id);
-      const db = await getDb();
-      const payCol = db.collection("payment_submissions");
-      const existing = await payCol.findOne({ id: cleanId });
-      if (!existing) return { error: "not_found" };
-      if (existing.status !== "pending") {
-        return { error: "already_reviewed", payment: stripMongoId(existing) };
-      }
-
-      const now = new Date();
-      const nowIso = now.toISOString();
-      const nextStatus = action === "approve" ? "approved" : "rejected";
-      const cleanNote = String(reviewNote || "").trim();
-
-      const res = await payCol.findOneAndUpdate(
-        { id: cleanId, status: "pending" },
-        {
-          $set: {
-            status: nextStatus,
-            reviewedBy,
-            reviewedAt: nowIso,
-            reviewNote: cleanNote,
-          },
-        },
-        { returnDocument: "after" }
-      );
-      const updatedDoc = res && typeof res === "object" && "value" in res ? res.value : res;
-      if (!updatedDoc) {
-        return { error: "already_reviewed" };
-      }
-      const updatedPayment = stripMongoId(updatedDoc);
-
-      const userCol = db.collection("users");
-      const userRaw = await userCol.findOne({ uid: updatedPayment.uid });
-      let updatedUser = userRaw ? normalizeUserRecord(updatedPayment.uid, stripMongoId(userRaw)) : null;
-
-      if (updatedUser) {
-        if (action === "approve") {
-          const days = updatedPayment.plan === "yearly" ? 365 : 30;
-          const existingEnd = updatedUser.subscription?.expiresAt
-            ? new Date(updatedUser.subscription.expiresAt).getTime()
-            : 0;
-          const baseMs = Math.max(now.getTime(), Number.isFinite(existingEnd) ? existingEnd : 0);
-          const nextExpires = new Date(baseMs + days * 24 * 60 * 60 * 1000).toISOString();
-          updatedUser = normalizeUserRecord(updatedPayment.uid, {
-            ...updatedUser,
-            subscription: {
-              plan: updatedPayment.plan,
-              status: "active",
-              startedAt: updatedUser.subscription?.startedAt || nowIso,
-              expiresAt: nextExpires,
-              paymentId: updatedPayment.id,
-            },
-            updatedAt: nowIso,
-          });
-          await userCol.updateOne({ uid: updatedPayment.uid }, { $set: updatedUser });
-        } else if (updatedUser.subscription?.status === "pending") {
-          updatedUser = normalizeUserRecord(updatedPayment.uid, {
-            ...updatedUser,
-            subscription: {
-              ...updatedUser.subscription,
-              status: "none",
-            },
-            updatedAt: nowIso,
-          });
-          await userCol.updateOne({ uid: updatedPayment.uid }, { $set: updatedUser });
-        }
-      }
-
-      return { payment: updatedPayment, user: updatedUser };
-    },
-
-    async listPaymentsPaginated({
-      page = 1,
-      pageSize = 20,
-      statusFilter = "all",
-      search = "",
-    } = {}) {
-      const db = await getDb();
-      const col = db.collection("payment_submissions");
-      const cleanPageSize = Math.min(100, Math.max(1, Number(pageSize) || 20));
-      const cleanPage = Math.max(1, Number(page) || 1);
-
-      const query = {};
-      if (statusFilter && statusFilter !== "all") {
-        query.status = statusFilter;
-      }
-      const q = String(search || "").trim();
-      if (q) {
-        const rx = new RegExp(escapeRegex(q), "i");
-        query.$or = [
-          { id: rx },
-          { uid: rx },
-          { userEmail: rx },
-          { transactionId: rx },
-          { referenceCode: rx },
-        ];
-      }
-
-      const total = await col.countDocuments(query);
-      const totalPages = Math.max(1, Math.ceil(total / cleanPageSize));
-      const safePage = Math.min(totalPages, cleanPage);
-      const skip = (safePage - 1) * cleanPageSize;
-
-      const docs = await col
-        .find(query)
-        .sort({ createdAt: -1 })
-        .skip(skip)
-        .limit(cleanPageSize)
-        .toArray();
-
-      return {
-        items: docs.map(stripMongoId),
-        page: safePage,
-        pageSize: cleanPageSize,
-        total,
-        totalPages,
-        hasNextPage: safePage < totalPages,
-        hasPrevPage: safePage > 1,
-      };
-    },
-
-    async saveReceiptImage(paymentId, buffer, mimeType) {
-      const cleanId = sanitizeId(paymentId);
-      const db = await getDb();
-      const now = new Date();
-      // Keep compressed receipt binaries for 180 days with automatic MongoDB TTL cleanup
-      const expiresAt = new Date(now.getTime() + 180 * 24 * 60 * 60 * 1000);
-      await db.collection("payment_receipts").updateOne(
-        { paymentId: cleanId },
-        {
-          $set: {
-            paymentId: cleanId,
-            data: new Binary(buffer),
-            mimeType: mimeType || "image/jpeg",
-            size: buffer.length,
-            createdAt: now,
-            expiresAt,
-          },
-        },
-        { upsert: true }
-      );
-      return {
-        storagePath: `mongo:${cleanId}`,
-        size: buffer.length,
-        mimeType: mimeType || "image/jpeg",
-      };
-    },
-
-    async readReceiptImage(storagePath) {
-      const raw = String(storagePath || "");
-      if (!raw.startsWith("mongo:")) return null;
-      const paymentId = sanitizeId(raw.slice("mongo:".length));
-      if (!paymentId) return null;
-      const db = await getDb();
-      const doc = await db.collection("payment_receipts").findOne({ paymentId });
-      if (!doc || !doc.data) return null;
-      return {
-        buffer: binaryToBuffer(doc.data),
-        mimeType: doc.mimeType || "image/jpeg",
-      };
-    },
-
     async saveUploadedFile(filename, buffer, { mimeType, originalName, uid = null } = {}) {
       const safeFilename = path.basename(String(filename || ""));
       if (!safeFilename || safeFilename !== filename) {
@@ -662,14 +449,9 @@ export function createMongoDatabase({
       const monthKey = nowIso.slice(0, 7);
       const dayKey = nowIso.slice(0, 10);
 
-      const [totalUsers, activeSubscribers, pendingPayments, totalTrialsUsed, monthlyAgg, dailyAgg] =
+      const [totalUsers, totalTrialsUsed, monthlyAgg, dailyAgg] =
         await Promise.all([
           db.collection("users").countDocuments({}),
-          db.collection("users").countDocuments({
-            "subscription.status": "active",
-            "subscription.expiresAt": { $gt: nowIso },
-          }),
-          db.collection("payment_submissions").countDocuments({ status: "pending" }),
           db.collection("trial_ledger").countDocuments({}),
           db
             .collection("users")
@@ -689,8 +471,6 @@ export function createMongoDatabase({
 
       return {
         totalUsers,
-        activeSubscribers,
-        pendingPayments,
         totalTrialsUsed,
         monthlyManagedCalls: monthlyAgg[0]?.total || 0,
         dailyManagedCalls: dailyAgg[0]?.total || 0,

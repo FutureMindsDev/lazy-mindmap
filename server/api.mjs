@@ -5,15 +5,20 @@ import { loadServerEnv } from "./env.mjs";
 import {
   decryptSecret,
   encryptSecret,
-  generatePaymentRefCode,
   hmacHash,
   isDisposableEmail,
   maskApiKey,
   normalizeEmailForAntiAbuse,
   validateExternalBaseUrl,
 } from "./crypto.mjs";
-import { createDatabase, CURATED_GEMINI_MODELS, getDefaultDataDir } from "./db.mjs";
+import { createDatabase, getDefaultDataDir } from "./db.mjs";
 import { extractRequestSignals, verifyAuthRequest } from "./auth.mjs";
+import {
+  ALLOWED_PROVIDERS,
+  PROVIDER_REGISTRY,
+  callUpstreamLlm,
+  fetchUpstreamModels,
+} from "./llmProviders.mjs";
 
 export { getDefaultDataDir };
 
@@ -23,10 +28,6 @@ const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 const VERCEL_MAX_UPLOAD_BYTES = 3 * 1024 * 1024; // ~3 MB binary fits within 4.5 MB base64 JSON payload
 const MAX_MANAGED_ATTACHMENT_BYTES = 5 * 1024 * 1024;
 const VERCEL_MAX_MANAGED_ATTACHMENT_BYTES = 3 * 1024 * 1024;
-const MAX_RECEIPT_BYTES = 5 * 1024 * 1024;
-const VERCEL_MAX_RECEIPT_BYTES = 3 * 1024 * 1024;
-const ALLOWED_PROVIDERS = new Set(["openai", "gemini", "anthropic", "custom"]);
-const ALLOWED_RECEIPT_MIMES = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp"]);
 
 function isVercelRuntime() {
   return Boolean(process.env.VERCEL);
@@ -38,10 +39,6 @@ function getMaxBodyBytes() {
 
 function getMaxUploadBytes() {
   return isVercelRuntime() ? VERCEL_MAX_UPLOAD_BYTES : MAX_UPLOAD_BYTES;
-}
-
-function getMaxReceiptBytes() {
-  return isVercelRuntime() ? VERCEL_MAX_RECEIPT_BYTES : MAX_RECEIPT_BYTES;
 }
 
 function getMaxManagedAttachmentBytes() {
@@ -188,36 +185,6 @@ function extractBase64FromDataUrl(dataUrl) {
   };
 }
 
-function buildFileSummaryText(file) {
-  const sizeKb = Math.max(1, Math.round((Number(file.size) || 0) / 1024));
-  const header = `[Attached file: ${file.name} | type: ${file.mimeType || "application/octet-stream"} | size: ${sizeKb} KB | url: ${file.url || ""}]`;
-  if (file.textContent) {
-    const trimmed =
-      file.textContent.length > 60000
-        ? `${file.textContent.slice(0, 60000)}\n...(truncated)`
-        : file.textContent;
-    return `${header}\n\`\`\`\n${trimmed}\n\`\`\``;
-  }
-  return header;
-}
-
-function extractApiErrorMessage(rawText, fallbackStatusText) {
-  if (!rawText) return fallbackStatusText || "Unknown API error";
-  try {
-    const parsed = JSON.parse(rawText);
-    if (Array.isArray(parsed) && parsed[0]?.error?.message) {
-      return String(parsed[0].error.message);
-    }
-    if (parsed?.error?.message) return String(parsed.error.message);
-    if (typeof parsed?.error === "string") return parsed.error;
-    if (parsed?.message) return String(parsed.message);
-    if (parsed?.detail) return String(parsed.detail);
-  } catch {
-    // Non-JSON error body
-  }
-  return rawText.slice(0, 1000);
-}
-
 function estimateAttachmentBytes(messages) {
   let total = 0;
   for (const msg of messages) {
@@ -250,18 +217,9 @@ function getEffectiveQuotaUsage(user, aiConfig, nowIso = new Date().toISOString(
   };
 }
 
-function getEffectiveSubscriptionStatus(user, nowIso = new Date().toISOString()) {
-  const sub = user.subscription || { plan: "free", status: "none", startedAt: null, expiresAt: null };
-  if (sub.status === "active" && sub.expiresAt && sub.expiresAt <= nowIso) {
-    return "expired";
-  }
-  return sub.status || "none";
-}
-
 function buildPublicAccountState(auth, aiConfig, byokVault, db) {
   const nowIso = new Date().toISOString();
   const user = auth.user;
-  const subStatus = getEffectiveSubscriptionStatus(user, nowIso);
   const quota = getEffectiveQuotaUsage(user, aiConfig, nowIso);
   const trialUsed = user.trial?.used || 0;
   const trialLimit = aiConfig.maxTrialCount || 3;
@@ -281,12 +239,6 @@ function buildPublicAccountState(auth, aiConfig, byokVault, db) {
       status: user.status,
       createdAt: user.createdAt,
     },
-    subscription: {
-      plan: user.subscription?.plan || "free",
-      status: subStatus,
-      startedAt: user.subscription?.startedAt || null,
-      expiresAt: user.subscription?.expiresAt || null,
-    },
     trial: {
       used: trialUsed,
       limit: trialLimit,
@@ -304,41 +256,16 @@ function buildPublicAccountState(auth, aiConfig, byokVault, db) {
           updatedAt: byokVault.updatedAt || null,
         }
       : { configured: false },
-    billing: {
-      referenceCode: generatePaymentRefCode(user.uid),
-      monthlyPriceMmk: aiConfig.monthlyPriceMmk,
-      yearlyPriceMmk: aiConfig.yearlyPriceMmk,
+    aiLimits: {
+      managedProvider: aiConfig.managedProvider || "gemini",
       managedModel: aiConfig.managedModel,
+      trialProvider: aiConfig.trialProvider || "gemini",
       trialModel: aiConfig.trialModel,
       dailyQuota: aiConfig.dailyQuota,
       monthlyQuota: aiConfig.monthlyQuota,
       maxTrialCount: trialLimit,
     },
   };
-}
-
-function sanitizePaymentSubmission(sub, includeAdminFields = false) {
-  const base = {
-    id: sub.id,
-    uid: sub.uid,
-    userEmail: sub.userEmail || "",
-    userDisplayName: sub.userDisplayName || "",
-    plan: sub.plan,
-    amountMmk: sub.amountMmk,
-    transactionId: sub.transactionId,
-    referenceCode: sub.referenceCode,
-    note: sub.note || "",
-    status: sub.status,
-    createdAt: sub.createdAt,
-    reviewedAt: sub.reviewedAt || null,
-    reviewNote: sub.reviewNote || "",
-    hasReceipt: Boolean(sub.storagePath),
-  };
-  if (includeAdminFields) {
-    base.reviewedBy = sub.reviewedBy || null;
-    base.receiptUrl = sub.storagePath ? `/api/admin/receipts/${encodeURIComponent(sub.id)}` : null;
-  }
-  return base;
 }
 
 function sanitizeAdminUserRow(u, aiConfig) {
@@ -352,12 +279,6 @@ function sanitizeAdminUserRow(u, aiConfig) {
     providers: u.providers || [],
     role: u.role,
     status: u.status,
-    subscription: {
-      plan: u.subscription?.plan || "free",
-      status: getEffectiveSubscriptionStatus(u, nowIso),
-      startedAt: u.subscription?.startedAt || null,
-      expiresAt: u.subscription?.expiresAt || null,
-    },
     trial: {
       used: u.trial?.used || 0,
       limit: aiConfig.maxTrialCount || 3,
@@ -379,6 +300,8 @@ function sanitizeAdminUserRow(u, aiConfig) {
 }
 
 function resolveAdminSecretKey(aiConfig, kind) {
+  const managedProvider = String(aiConfig.managedProvider || "gemini").toLowerCase().trim();
+  const trialProvider = String(aiConfig.trialProvider || "gemini").toLowerCase().trim();
   const enc = kind === "trial" ? aiConfig.trialApiKeyEnc : aiConfig.managedApiKeyEnc;
   const aad = kind === "trial" ? "admin:trial" : "admin:managed";
   if (enc) {
@@ -390,43 +313,74 @@ function resolveAdminSecretKey(aiConfig, kind) {
     }
   }
   if (kind === "trial") {
-    const envTrial = String(process.env.GEMINI_TRIAL_API_KEY || "").trim();
-    if (envTrial) return envTrial;
-    if (aiConfig.managedApiKeyEnc) {
+    if (trialProvider === "gemini") {
+      const envTrial = String(process.env.GEMINI_TRIAL_API_KEY || "").trim();
+      if (envTrial) return envTrial;
+    }
+    if (trialProvider === managedProvider && aiConfig.managedApiKeyEnc) {
       try {
         const fallbackManaged = decryptSecret(aiConfig.managedApiKeyEnc, "admin:managed");
         if (fallbackManaged) return fallbackManaged;
       } catch {}
     }
-    return String(process.env.GEMINI_MANAGED_API_KEY || "").trim();
+    if (trialProvider === "gemini") {
+      return String(process.env.GEMINI_MANAGED_API_KEY || "").trim();
+    }
+    return "";
   }
-  const envManaged = String(process.env.GEMINI_MANAGED_API_KEY || "").trim();
-  if (envManaged) return envManaged;
-  if (aiConfig.trialApiKeyEnc) {
+  if (managedProvider === "gemini") {
+    const envManaged = String(process.env.GEMINI_MANAGED_API_KEY || "").trim();
+    if (envManaged) return envManaged;
+  }
+  if (managedProvider === trialProvider && aiConfig.trialApiKeyEnc) {
     try {
       const fallbackTrial = decryptSecret(aiConfig.trialApiKeyEnc, "admin:trial");
       if (fallbackTrial) return fallbackTrial;
     } catch {}
   }
-  return String(process.env.GEMINI_TRIAL_API_KEY || "").trim();
+  if (managedProvider === "gemini") {
+    return String(process.env.GEMINI_TRIAL_API_KEY || "").trim();
+  }
+  return "";
 }
 
 function buildAdminAiConfigResponse(aiConfig) {
-  const managedEnvSet = Boolean(String(process.env.GEMINI_MANAGED_API_KEY || "").trim());
-  const trialEnvSet = Boolean(String(process.env.GEMINI_TRIAL_API_KEY || "").trim());
+  const managedProvider = String(aiConfig.managedProvider || "gemini").toLowerCase().trim();
+  const trialProvider = String(aiConfig.trialProvider || "gemini").toLowerCase().trim();
+  const managedEnvSet =
+    managedProvider === "gemini" && Boolean(String(process.env.GEMINI_MANAGED_API_KEY || "").trim());
+  const trialEnvSet =
+    trialProvider === "gemini" && Boolean(String(process.env.GEMINI_TRIAL_API_KEY || "").trim());
   const managedEnvHint = managedEnvSet
     ? maskApiKey(process.env.GEMINI_MANAGED_API_KEY)
     : "";
   const trialEnvHint = trialEnvSet ? maskApiKey(process.env.GEMINI_TRIAL_API_KEY) : "";
 
   return {
-    managedProvider: aiConfig.managedProvider || "gemini",
-    managedModel: aiConfig.managedModel || "gemini-3.1-flash-lite",
-    trialModel: aiConfig.trialModel || "gemini-3.1-flash-lite",
+    managedProvider,
+    managedModel:
+      aiConfig.managedModel ||
+      PROVIDER_REGISTRY[managedProvider]?.defaultModel ||
+      "gemini-3.1-flash-lite",
+    managedBaseUrl: aiConfig.managedBaseUrl || "",
+    managedTemperature:
+      typeof aiConfig.managedTemperature === "number" && Number.isFinite(aiConfig.managedTemperature)
+        ? aiConfig.managedTemperature
+        : 0.2,
+    managedSystemPromptOverride: aiConfig.managedSystemPromptOverride || "",
+    trialProvider,
+    trialModel:
+      aiConfig.trialModel ||
+      PROVIDER_REGISTRY[trialProvider]?.defaultModel ||
+      "gemini-3.1-flash-lite",
+    trialBaseUrl: aiConfig.trialBaseUrl || "",
+    trialTemperature:
+      typeof aiConfig.trialTemperature === "number" && Number.isFinite(aiConfig.trialTemperature)
+        ? aiConfig.trialTemperature
+        : 0.2,
+    trialSystemPromptOverride: aiConfig.trialSystemPromptOverride || "",
     monthlyQuota: aiConfig.monthlyQuota,
     dailyQuota: aiConfig.dailyQuota,
-    monthlyPriceMmk: aiConfig.monthlyPriceMmk,
-    yearlyPriceMmk: aiConfig.yearlyPriceMmk,
     maxTrialCount: aiConfig.maxTrialCount,
     hasManagedKey: Boolean(aiConfig.managedApiKeyEnc || managedEnvSet),
     managedKeyHint: aiConfig.managedKeyHint || managedEnvHint,
@@ -438,253 +392,8 @@ function buildAdminAiConfigResponse(aiConfig) {
     hasTrialKey: Boolean(aiConfig.trialApiKeyEnc || trialEnvSet),
     trialKeyHint: aiConfig.trialKeyHint || trialEnvHint,
     trialKeySource: aiConfig.trialApiKeyEnc ? "vault" : trialEnvSet ? "env" : "none",
-    curatedModels: CURATED_GEMINI_MODELS,
     updatedAt: aiConfig.updatedAt || null,
     updatedBy: aiConfig.updatedBy || null,
-  };
-}
-
-async function callUpstreamLlm({
-  provider,
-  apiKey,
-  model,
-  baseUrl,
-  systemPrompt,
-  conversation,
-  maxOutputTokens,
-  fetchImpl,
-}) {
-  if (provider === "gemini") {
-    const targetModel = model || "gemini-3.1-flash-lite";
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-      targetModel
-    )}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const contents = [];
-    for (const msg of conversation) {
-      const role = msg.role === "assistant" ? "model" : "user";
-      if (contents.length === 0 && role !== "user") continue;
-      const parts = [];
-      const files = Array.isArray(msg.files) ? msg.files : [];
-      const textSegments = [];
-      if (msg.content) textSegments.push(String(msg.content));
-      for (const f of files) {
-        const parsed = f.dataUrl ? extractBase64FromDataUrl(f.dataUrl) : null;
-        const mime = (f.mimeType || parsed?.mimeType || "").toLowerCase();
-        const isGeminiInline =
-          parsed &&
-          parsed.base64 &&
-          (mime.startsWith("image/") ||
-            mime === "application/pdf" ||
-            mime.startsWith("audio/") ||
-            mime.startsWith("video/"));
-        if (isGeminiInline) {
-          parts.push({
-            inlineData: {
-              mimeType: mime,
-              data: parsed.base64,
-            },
-          });
-        }
-        textSegments.push(buildFileSummaryText(f));
-      }
-      parts.unshift({
-        text: textSegments.join("\n\n") || "Analyze the attached files.",
-      });
-      if (contents.length > 0 && contents[contents.length - 1].role === role) {
-        contents[contents.length - 1].parts.push(...parts);
-      } else {
-        contents.push({ role, parts });
-      }
-    }
-
-    const generationConfig = { temperature: 0.2 };
-    if (maxOutputTokens) generationConfig.maxOutputTokens = maxOutputTokens;
-
-    const upstreamRes = await fetchImpl(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemPrompt }] },
-        contents,
-        generationConfig,
-      }),
-    });
-
-    const rawText = await upstreamRes.text();
-    if (!upstreamRes.ok) {
-      return {
-        ok: false,
-        status: upstreamRes.status,
-        error: extractApiErrorMessage(rawText, upstreamRes.statusText),
-        rawError: rawText,
-      };
-    }
-    const data = JSON.parse(rawText);
-    const candidate = data?.candidates?.[0];
-    const replyText = (candidate?.content?.parts || [])
-      .map((p) => p?.text || "")
-      .join("")
-      .trim();
-    const finishReason = String(candidate?.finishReason || "");
-    return {
-      ok: true,
-      text: replyText,
-      finishReason,
-      truncated: finishReason === "MAX_TOKENS",
-    };
-  }
-
-  if (provider === "anthropic") {
-    const targetModel = model || "claude-3-5-sonnet-latest";
-    const messages = [];
-    for (const msg of conversation) {
-      const role = msg.role === "assistant" ? "assistant" : "user";
-      if (messages.length === 0 && role !== "user") continue;
-      const blocks = [];
-      const textSegments = [];
-      if (msg.content) textSegments.push(String(msg.content));
-      const files = Array.isArray(msg.files) ? msg.files : [];
-      for (const f of files) {
-        const parsed = f.dataUrl ? extractBase64FromDataUrl(f.dataUrl) : null;
-        const mime = (f.mimeType || parsed?.mimeType || "").toLowerCase();
-        if (
-          parsed &&
-          parsed.base64 &&
-          ["image/jpeg", "image/png", "image/gif", "image/webp"].includes(mime)
-        ) {
-          blocks.push({
-            type: "image",
-            source: { type: "base64", media_type: mime, data: parsed.base64 },
-          });
-        } else if (parsed && parsed.base64 && mime === "application/pdf") {
-          blocks.push({
-            type: "document",
-            source: {
-              type: "base64",
-              media_type: "application/pdf",
-              data: parsed.base64,
-            },
-          });
-        }
-        textSegments.push(buildFileSummaryText(f));
-      }
-      blocks.push({
-        type: "text",
-        text: textSegments.join("\n\n") || "Analyze the attached files.",
-      });
-      if (messages.length > 0 && messages[messages.length - 1].role === role) {
-        messages[messages.length - 1].content.push(...blocks);
-      } else {
-        messages.push({ role, content: blocks });
-      }
-    }
-
-    const upstreamRes = await fetchImpl("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-api-key": apiKey,
-        "anthropic-version": "2023-06-01",
-      },
-      body: JSON.stringify({
-        model: targetModel,
-        max_tokens: maxOutputTokens || 8192,
-        system: systemPrompt,
-        messages,
-      }),
-    });
-
-    const rawText = await upstreamRes.text();
-    if (!upstreamRes.ok) {
-      return {
-        ok: false,
-        status: upstreamRes.status,
-        error: extractApiErrorMessage(rawText, upstreamRes.statusText),
-        rawError: rawText,
-      };
-    }
-    const data = JSON.parse(rawText);
-    const replyText = (data?.content || [])
-      .filter((c) => c?.type === "text")
-      .map((c) => c.text || "")
-      .join("")
-      .trim();
-    const finishReason = String(data?.stop_reason || "");
-    return {
-      ok: true,
-      text: replyText,
-      finishReason,
-      truncated: finishReason === "max_tokens",
-    };
-  }
-
-  // OpenAI or OpenAI-compatible custom endpoint (with SSRF check already enforced for custom)
-  const cleanBase = (
-    provider === "custom" && baseUrl ? baseUrl : "https://api.openai.com/v1"
-  ).replace(/\/+$/, "");
-  const endpoint = cleanBase.endsWith("/chat/completions")
-    ? cleanBase
-    : `${cleanBase}/chat/completions`;
-  const targetModel = model || "gpt-4o-mini";
-
-  const messages = [{ role: "system", content: systemPrompt }];
-  for (const msg of conversation) {
-    const files = Array.isArray(msg.files) ? msg.files : [];
-    const imageParts = [];
-    const textSegments = [];
-    if (msg.content) textSegments.push(String(msg.content));
-    for (const f of files) {
-      const mime = (f.mimeType || "").toLowerCase();
-      if (f.dataUrl && mime.startsWith("image/")) {
-        imageParts.push({ type: "image_url", image_url: { url: f.dataUrl } });
-      }
-      textSegments.push(buildFileSummaryText(f));
-    }
-    const combinedText = textSegments.join("\n\n") || "Analyze the attached files.";
-    if (imageParts.length > 0 && msg.role === "user") {
-      messages.push({
-        role: "user",
-        content: [{ type: "text", text: combinedText }, ...imageParts],
-      });
-    } else {
-      messages.push({
-        role: msg.role === "assistant" ? "assistant" : "user",
-        content: combinedText,
-      });
-    }
-  }
-
-  const upstreamRes = await fetchImpl(endpoint, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify({
-      model: targetModel,
-      messages,
-      temperature: 0.2,
-    }),
-  });
-
-  const rawText = await upstreamRes.text();
-  if (!upstreamRes.ok) {
-    return {
-      ok: false,
-      status: upstreamRes.status,
-      error: extractApiErrorMessage(rawText, upstreamRes.statusText),
-      rawError: rawText,
-    };
-  }
-  const data = JSON.parse(rawText);
-  const choice = data?.choices?.[0];
-  const replyText = String(choice?.message?.content || "").trim();
-  const finishReason = String(choice?.finish_reason || "");
-  return {
-    ok: true,
-    text: replyText,
-    finishReason,
-    truncated: finishReason === "length",
   };
 }
 
@@ -694,7 +403,7 @@ async function callUpstreamLlm({
  * - Cloud-synced per-user mind maps (plus local fallback for single-user Docker mode)
  * - Hybrid BYOK security (AES-256-GCM Encrypted Cloud Vault & Session-only RAM proxy)
  * - 3-try Free AI Trial with anti-abuse (normalized email, disposable block, device FP + cookie, IP/geo)
- * - KBZPay subscription submissions, receipt storage, and fair-use managed quotas
+ * - Admin-managed unlimited AI access
  * - Server-side paginated Admin Dashboard API
  */
 export function createApiMiddleware(
@@ -791,10 +500,10 @@ export function createApiMiddleware(
               authenticated: false,
               firebaseConfigured: db.isFirebaseEnabled,
               isAdmin: false,
-              billing: {
-                monthlyPriceMmk: aiConfig.monthlyPriceMmk,
-                yearlyPriceMmk: aiConfig.yearlyPriceMmk,
+              aiLimits: {
+                managedProvider: aiConfig.managedProvider || "gemini",
                 managedModel: aiConfig.managedModel,
+                trialProvider: aiConfig.trialProvider || "gemini",
                 trialModel: aiConfig.trialModel,
                 dailyQuota: aiConfig.dailyQuota,
                 monthlyQuota: aiConfig.monthlyQuota,
@@ -911,117 +620,6 @@ export function createApiMiddleware(
       }
 
       // -----------------------------------------------------------------------
-      // KBZPay Billing & Subscription Endpoints
-      // -----------------------------------------------------------------------
-      if (req.method === "GET" && pathname === "/api/billing/status") {
-        const auth = await requireAuth();
-        const [aiConfig, submissions] = await Promise.all([
-          db.getAdminAiConfig(),
-          db.listUserPayments(auth.uid),
-        ]);
-        const state = buildPublicAccountState(auth, aiConfig, null, db);
-        return sendJson(res, 200, {
-          subscription: state.subscription,
-          trial: state.trial,
-          quota: state.quota,
-          billing: state.billing,
-          submissions: submissions.map((s) => sanitizePaymentSubmission(s, false)),
-        });
-      }
-
-      if (req.method === "POST" && pathname === "/api/billing/kbzpay") {
-        const auth = await requireAuth();
-        const body = await readJsonBody(req);
-        const plan = body.plan === "yearly" ? "yearly" : body.plan === "monthly" ? "monthly" : "";
-        if (!plan) {
-          return sendJson(res, 400, { error: "Plan must be 'monthly' or 'yearly'." });
-        }
-
-        const transactionId = String(body.transactionId || "").trim();
-        if (!/^[A-Za-z0-9_-]{6,40}$/.test(transactionId)) {
-          return sendJson(res, 400, {
-            error: "Please enter a valid KBZPay Transaction ID (6–40 letters or digits).",
-          });
-        }
-
-        const txIdNorm = transactionId.toUpperCase();
-        const existingTx = await db.findPaymentByTransactionId(txIdNorm);
-        if (existingTx) {
-          return sendJson(res, 409, {
-            error: "This KBZPay Transaction ID has already been submitted.",
-          });
-        }
-
-        const parsedScreenshot = extractBase64FromDataUrl(body.screenshotDataUrl);
-        if (!parsedScreenshot || !parsedScreenshot.base64) {
-          return sendJson(res, 400, {
-            error: "Please attach or capture your KBZPay payment screenshot.",
-          });
-        }
-        const mime = String(parsedScreenshot.mimeType || "").toLowerCase();
-        if (!ALLOWED_RECEIPT_MIMES.has(mime)) {
-          return sendJson(res, 400, {
-            error: "Receipt screenshot must be a PNG, JPEG, or WebP image.",
-          });
-        }
-        const buffer = Buffer.from(parsedScreenshot.base64, "base64");
-        const maxReceiptBytes = getMaxReceiptBytes();
-        if (buffer.length === 0 || buffer.length > maxReceiptBytes) {
-          return sendJson(res, 413, {
-            error: isVercelRuntime()
-              ? "Receipt screenshot must be under 3 MB on Vercel (4.5 MB serverless payload limit)."
-              : "Receipt screenshot must be under 5 MB.",
-          });
-        }
-
-        const aiConfig = await db.getAdminAiConfig();
-        const amountMmk = plan === "yearly" ? aiConfig.yearlyPriceMmk : aiConfig.monthlyPriceMmk;
-        const paymentId = `pay_${crypto.randomUUID().slice(0, 12)}`;
-        const storedReceipt = await db.saveReceiptImage(paymentId, buffer, mime);
-        const nowIso = new Date().toISOString();
-
-        const record = {
-          id: paymentId,
-          uid: auth.uid,
-          userEmail: auth.user.email,
-          userDisplayName: auth.user.displayName,
-          plan,
-          amountMmk,
-          transactionId,
-          transactionIdNorm: txIdNorm,
-          referenceCode: generatePaymentRefCode(auth.uid),
-          note: String(body.note || "").trim().slice(0, 300),
-          storagePath: storedReceipt.storagePath,
-          receiptMimeType: mime,
-          receiptSize: storedReceipt.size,
-          status: "pending",
-          ipHash: signals.ipHash,
-          geo: signals.geo,
-          createdAt: nowIso,
-          reviewedAt: null,
-          reviewedBy: null,
-          reviewNote: "",
-        };
-
-        await db.createPaymentSubmission(record);
-
-        if (getEffectiveSubscriptionStatus(auth.user, nowIso) !== "active") {
-          await db.upsertUser(auth.uid, {
-            subscription: {
-              ...auth.user.subscription,
-              plan,
-              status: "pending",
-            },
-          });
-        }
-
-        return sendJson(res, 201, {
-          ok: true,
-          submission: sanitizePaymentSubmission(record, false),
-        });
-      }
-
-      // -----------------------------------------------------------------------
       // Admin Dashboard Endpoints (Strictly Admin-Only, Server-Side Paginated)
       // -----------------------------------------------------------------------
       if (req.method === "GET" && pathname === "/api/admin/overview") {
@@ -1035,6 +633,7 @@ export function createApiMiddleware(
         const page = Number(reqUrl.searchParams.get("page") || "1");
         const pageSize = Number(reqUrl.searchParams.get("pageSize") || "20");
         const search = reqUrl.searchParams.get("search") || "";
+        const roleFilter = reqUrl.searchParams.get("role") || "all";
         const planFilter = reqUrl.searchParams.get("plan") || "all";
         const statusFilter = reqUrl.searchParams.get("status") || "all";
         const sortBy = reqUrl.searchParams.get("sortBy") || "updatedAt";
@@ -1045,6 +644,7 @@ export function createApiMiddleware(
             page,
             pageSize,
             search,
+            roleFilter,
             planFilter,
             statusFilter,
             sortBy,
@@ -1060,7 +660,7 @@ export function createApiMiddleware(
       }
 
       if (req.method === "PATCH" && pathname.startsWith("/api/admin/users/")) {
-        const adminAuth = await requireAdmin();
+        await requireAdmin();
         const targetUid = decodeURIComponent(pathname.slice("/api/admin/users/".length));
         const existing = await db.getUser(targetUid);
         if (!existing) {
@@ -1069,8 +669,7 @@ export function createApiMiddleware(
 
         const body = await readJsonBody(req);
         const patch = {};
-        const now = new Date();
-        const nowIso = now.toISOString();
+        const nowIso = new Date().toISOString();
 
         if (body.role === "admin" || body.role === "user") {
           patch.role = body.role;
@@ -1089,25 +688,6 @@ export function createApiMiddleware(
             monthlyResetKey: nowIso.slice(0, 7),
           };
         }
-        if (body.grantPlan === "monthly" || body.grantPlan === "yearly") {
-          const days = body.grantPlan === "yearly" ? 365 : 30;
-          const existingEnd = existing.subscription?.expiresAt
-            ? new Date(existing.subscription.expiresAt).getTime()
-            : 0;
-          const baseMs = Math.max(now.getTime(), Number.isFinite(existingEnd) ? existingEnd : 0);
-          patch.subscription = {
-            plan: body.grantPlan,
-            status: "active",
-            startedAt: existing.subscription?.startedAt || nowIso,
-            expiresAt: new Date(baseMs + days * 24 * 60 * 60 * 1000).toISOString(),
-            paymentId: `admin:${adminAuth.uid}`,
-          };
-        } else if (body.revokeSubscription === true) {
-          patch.subscription = {
-            ...existing.subscription,
-            status: "revoked",
-          };
-        }
 
         const updated = await db.updateUserAdmin(targetUid, patch);
         const aiConfig = await db.getAdminAiConfig();
@@ -1115,80 +695,6 @@ export function createApiMiddleware(
           ok: true,
           user: sanitizeAdminUserRow(updated, aiConfig),
         });
-      }
-
-      if (req.method === "GET" && pathname === "/api/admin/payments") {
-        await requireAdmin();
-        const page = Number(reqUrl.searchParams.get("page") || "1");
-        const pageSize = Number(reqUrl.searchParams.get("pageSize") || "20");
-        const statusFilter = reqUrl.searchParams.get("status") || "all";
-        const search = reqUrl.searchParams.get("search") || "";
-
-        const result = await db.listPaymentsPaginated({
-          page,
-          pageSize,
-          statusFilter,
-          search,
-        });
-        return sendJson(res, 200, {
-          ...result,
-          items: result.items.map((p) => sanitizePaymentSubmission(p, true)),
-        });
-      }
-
-      if (
-        req.method === "POST" &&
-        pathname.startsWith("/api/admin/payments/") &&
-        pathname.endsWith("/review")
-      ) {
-        const adminAuth = await requireAdmin();
-        const paymentId = decodeURIComponent(
-          pathname.slice("/api/admin/payments/".length, -"/review".length)
-        );
-        const body = await readJsonBody(req);
-        const action = body.action === "approve" ? "approve" : body.action === "reject" ? "reject" : "";
-        if (!action) {
-          return sendJson(res, 400, { error: "Action must be 'approve' or 'reject'." });
-        }
-
-        const result = await db.reviewPaymentSubmission(paymentId, {
-          action,
-          reviewedBy: adminAuth.user.email || adminAuth.uid,
-          reviewNote: String(body.reviewNote || "").slice(0, 300),
-        });
-
-        if (result.error === "not_found") {
-          return sendJson(res, 404, { error: "Payment submission not found." });
-        }
-        if (result.error === "already_reviewed") {
-          return sendJson(res, 409, { error: "Payment submission has already been reviewed." });
-        }
-
-        const aiConfig = await db.getAdminAiConfig();
-        return sendJson(res, 200, {
-          ok: true,
-          payment: sanitizePaymentSubmission(result.payment, true),
-          user: result.user ? sanitizeAdminUserRow(result.user, aiConfig) : null,
-        });
-      }
-
-      if (req.method === "GET" && pathname.startsWith("/api/admin/receipts/")) {
-        await requireAdmin();
-        const paymentId = decodeURIComponent(pathname.slice("/api/admin/receipts/".length));
-        const sub = await db.getPaymentSubmission(paymentId);
-        if (!sub || !sub.storagePath) {
-          return sendJson(res, 404, { error: "Receipt not found." });
-        }
-        const img = await db.readReceiptImage(sub.storagePath);
-        if (!img) {
-          return sendJson(res, 404, { error: "Receipt image missing from storage." });
-        }
-        res.writeHead(200, {
-          "Content-Type": img.mimeType || sub.receiptMimeType || "image/jpeg",
-          "Content-Length": img.buffer.length,
-          "Cache-Control": "private, no-store",
-        });
-        return res.end(img.buffer);
       }
 
       if (pathname === "/api/admin/ai-config") {
@@ -1201,9 +707,50 @@ export function createApiMiddleware(
 
         if (req.method === "PUT") {
           const body = await readJsonBody(req);
+          const current = await db.getAdminAiConfig();
           const patch = {
             updatedBy: adminAuth.user.email || adminAuth.uid,
           };
+
+          if (typeof body.managedProvider === "string" && body.managedProvider.trim()) {
+            const p = body.managedProvider.toLowerCase().trim();
+            if (!ALLOWED_PROVIDERS.has(p)) {
+              return sendJson(res, 400, {
+                error: "Unsupported managed LLM provider.",
+                code: "UNSUPPORTED_PROVIDER",
+              });
+            }
+            patch.managedProvider = p;
+          }
+          if (typeof body.trialProvider === "string" && body.trialProvider.trim()) {
+            const p = body.trialProvider.toLowerCase().trim();
+            if (!ALLOWED_PROVIDERS.has(p)) {
+              return sendJson(res, 400, {
+                error: "Unsupported trial LLM provider.",
+                code: "UNSUPPORTED_PROVIDER",
+              });
+            }
+            patch.trialProvider = p;
+          }
+
+          const effectiveManagedProvider = patch.managedProvider || current.managedProvider || "gemini";
+          const effectiveTrialProvider = patch.trialProvider || current.trialProvider || "gemini";
+
+          if (effectiveManagedProvider === "custom") {
+            const rawUrl =
+              body.managedBaseUrl !== undefined ? body.managedBaseUrl : current.managedBaseUrl;
+            patch.managedBaseUrl = validateExternalBaseUrl(rawUrl);
+          } else if (body.managedProvider !== undefined || body.managedBaseUrl !== undefined) {
+            patch.managedBaseUrl = "";
+          }
+
+          if (effectiveTrialProvider === "custom") {
+            const rawUrl =
+              body.trialBaseUrl !== undefined ? body.trialBaseUrl : current.trialBaseUrl;
+            patch.trialBaseUrl = validateExternalBaseUrl(rawUrl);
+          } else if (body.trialProvider !== undefined || body.trialBaseUrl !== undefined) {
+            patch.trialBaseUrl = "";
+          }
 
           if (typeof body.managedModel === "string" && body.managedModel.trim()) {
             patch.managedModel = body.managedModel.trim().slice(0, 120);
@@ -1211,17 +758,29 @@ export function createApiMiddleware(
           if (typeof body.trialModel === "string" && body.trialModel.trim()) {
             patch.trialModel = body.trialModel.trim().slice(0, 120);
           }
+          if (body.managedTemperature !== undefined) {
+            const t = Number(body.managedTemperature);
+            if (Number.isFinite(t)) {
+              patch.managedTemperature = Math.max(0, Math.min(2, Math.round(t * 100) / 100));
+            }
+          }
+          if (body.trialTemperature !== undefined) {
+            const t = Number(body.trialTemperature);
+            if (Number.isFinite(t)) {
+              patch.trialTemperature = Math.max(0, Math.min(2, Math.round(t * 100) / 100));
+            }
+          }
+          if (typeof body.managedSystemPromptOverride === "string") {
+            patch.managedSystemPromptOverride = body.managedSystemPromptOverride.trim().slice(0, 4000);
+          }
+          if (typeof body.trialSystemPromptOverride === "string") {
+            patch.trialSystemPromptOverride = body.trialSystemPromptOverride.trim().slice(0, 4000);
+          }
           if (body.monthlyQuota !== undefined) {
             patch.monthlyQuota = Math.max(1, Math.min(10000, Math.round(Number(body.monthlyQuota) || 150)));
           }
           if (body.dailyQuota !== undefined) {
             patch.dailyQuota = Math.max(1, Math.min(2000, Math.round(Number(body.dailyQuota) || 15)));
-          }
-          if (body.monthlyPriceMmk !== undefined) {
-            patch.monthlyPriceMmk = Math.max(100, Math.round(Number(body.monthlyPriceMmk) || 1000));
-          }
-          if (body.yearlyPriceMmk !== undefined) {
-            patch.yearlyPriceMmk = Math.max(100, Math.round(Number(body.yearlyPriceMmk) || 10000));
           }
           if (body.maxTrialCount !== undefined) {
             patch.maxTrialCount = Math.max(0, Math.min(20, Math.round(Number(body.maxTrialCount) || 3)));
@@ -1258,28 +817,54 @@ export function createApiMiddleware(
         const body = await readJsonBody(req);
         const target = body.target === "trial" ? "trial" : "managed";
         const aiConfig = await db.getAdminAiConfig();
+        const defaultProvider =
+          (target === "trial" ? aiConfig.trialProvider : aiConfig.managedProvider) || "gemini";
+        const provider = String(body.provider || defaultProvider).toLowerCase().trim();
+        if (!ALLOWED_PROVIDERS.has(provider)) {
+          return sendJson(res, 400, {
+            error: "Unsupported LLM provider.",
+            code: "UNSUPPORTED_PROVIDER",
+          });
+        }
+        let baseUrl = "";
+        if (provider === "custom") {
+          const rawUrl =
+            body.baseUrl !== undefined
+              ? body.baseUrl
+              : target === "trial"
+              ? aiConfig.trialBaseUrl
+              : aiConfig.managedBaseUrl;
+          baseUrl = validateExternalBaseUrl(rawUrl);
+        }
+
+        const effectiveConfigForKey = {
+          ...aiConfig,
+          ...(target === "trial" ? { trialProvider: provider } : { managedProvider: provider }),
+        };
         const apiKey =
           (typeof body.apiKey === "string" && body.apiKey.trim()) ||
-          resolveAdminSecretKey(aiConfig, target);
+          resolveAdminSecretKey(effectiveConfigForKey, target);
         const model =
           (typeof body.model === "string" && body.model.trim()) ||
           (target === "trial" ? aiConfig.trialModel : aiConfig.managedModel) ||
+          PROVIDER_REGISTRY[provider]?.defaultModel ||
           "gemini-3.1-flash-lite";
 
         if (!apiKey) {
           return sendJson(res, 400, {
-            error: `No ${target} Gemini API key configured yet.`,
+            error: `No ${target} ${PROVIDER_REGISTRY[provider]?.label || provider} API key configured yet.`,
           });
         }
 
         const result = await callUpstreamLlm({
-          provider: "gemini",
+          provider,
           apiKey,
           model,
-          baseUrl: "",
+          baseUrl,
           systemPrompt: "Respond with OK.",
           conversation: [{ role: "user", content: "Ping" }],
           maxOutputTokens: 32,
+          temperature: body.temperature,
           fetchImpl: llmFetch,
         });
         if (!result.ok) {
@@ -1290,6 +875,7 @@ export function createApiMiddleware(
         }
         return sendJson(res, 200, {
           ok: true,
+          provider,
           model,
           target,
           reply: result.text || "OK",
@@ -1482,6 +1068,179 @@ export function createApiMiddleware(
       }
 
       // -----------------------------------------------------------------------
+      // Live Model Discovery: GET | POST /api/llm/models
+      // Proxies native /models endpoints using byok_vault, X-BYOK-Key, or managed
+      // -----------------------------------------------------------------------
+      if ((req.method === "GET" || req.method === "POST") && pathname === "/api/llm/models") {
+        const body = req.method === "POST" ? await readJsonBody(req) : {};
+        const headerByokKey = String(req.headers["x-byok-key"] || "").trim();
+        const bodyApiKey = String(body.apiKey || "").trim();
+
+        const rawMode = String(body.mode || reqUrl.searchParams.get("mode") || "")
+          .trim()
+          .toLowerCase();
+        const mode = rawMode || (headerByokKey || bodyApiKey ? "byok_session" : "byok_vault");
+        if (!["managed", "trial", "byok_vault", "byok_session"].includes(mode)) {
+          return sendJson(res, 400, { error: "Unsupported AI mode." });
+        }
+
+        const requestedProvider = String(
+          body.provider ?? reqUrl.searchParams.get("provider") ?? ""
+        )
+          .toLowerCase()
+          .trim();
+        const requestedBaseUrl = String(
+          body.baseUrl ?? reqUrl.searchParams.get("baseUrl") ?? ""
+        ).trim();
+
+        if (requestedProvider && !ALLOWED_PROVIDERS.has(requestedProvider)) {
+          return sendJson(res, 400, {
+            error: "Unsupported LLM provider.",
+            code: "UNSUPPORTED_PROVIDER",
+          });
+        }
+
+        let provider = requestedProvider || "gemini";
+        let apiKey = "";
+        let baseUrl = requestedBaseUrl;
+
+        if (mode === "byok_session") {
+          if (provider === "custom") {
+            baseUrl = validateExternalBaseUrl(baseUrl);
+          }
+          apiKey = headerByokKey || bodyApiKey;
+          if (!apiKey) {
+            return sendJson(res, 400, {
+              error: "Enter an API key to fetch live models for this provider.",
+              code: "BYOK_MISSING",
+            });
+          }
+        } else if (mode === "byok_vault") {
+          const auth = await requireAuth();
+          if (auth.user.status === "suspended") {
+            return sendJson(res, 403, { error: "Account is suspended." });
+          }
+          const vault = await db.getByokVault(auth.uid);
+          if (!vault || !vault.encryptedKey) {
+            return sendJson(res, 400, {
+              error: "No BYOK API key is saved in your Encrypted Cloud Vault.",
+              code: "BYOK_NOT_CONFIGURED",
+            });
+          }
+          const vaultProvider = String(vault.provider || "openai").toLowerCase().trim();
+          if (requestedProvider && vaultProvider && requestedProvider !== vaultProvider) {
+            return sendJson(res, 400, {
+              error: `Saved Cloud Vault key is configured for ${vaultProvider}. Save a key for ${requestedProvider} or switch to Session-Only (RAM).`,
+              code: "BYOK_PROVIDER_MISMATCH",
+            });
+          }
+          provider = requestedProvider || vaultProvider;
+          baseUrl = requestedBaseUrl || vault.baseUrl || "";
+          if (provider === "custom") {
+            baseUrl = validateExternalBaseUrl(baseUrl);
+          }
+          apiKey = decryptSecret(vault.encryptedKey, `byok:${auth.uid}`);
+        } else if (mode === "managed") {
+          const auth = await requireAuth();
+          if (!auth.isAdmin) {
+            return sendJson(res, 403, {
+              error:
+                "Server-managed AI is restricted to administrators. Use your free AI trials or switch to free BYOK with your own API key.",
+              code: "MANAGED_ADMIN_ONLY",
+            });
+          }
+          const aiConfig = await db.getAdminAiConfig();
+          const adminTarget =
+            String(body.adminTarget || reqUrl.searchParams.get("adminTarget") || "")
+              .trim()
+              .toLowerCase() === "trial"
+              ? "trial"
+              : "managed";
+          const savedProvider =
+            (adminTarget === "trial" ? aiConfig.trialProvider : aiConfig.managedProvider) ||
+            "gemini";
+          provider = requestedProvider || String(savedProvider).toLowerCase().trim();
+          const savedBaseUrl =
+            adminTarget === "trial" ? aiConfig.trialBaseUrl : aiConfig.managedBaseUrl;
+          baseUrl = provider === "custom" ? validateExternalBaseUrl(requestedBaseUrl || savedBaseUrl) : "";
+          const effectiveForKey = {
+            ...aiConfig,
+            ...(adminTarget === "trial"
+              ? { trialProvider: provider }
+              : { managedProvider: provider }),
+          };
+          apiKey = headerByokKey || bodyApiKey || resolveAdminSecretKey(effectiveForKey, adminTarget);
+          if (!apiKey) {
+            return sendJson(res, 503, {
+              error: `No ${adminTarget} ${PROVIDER_REGISTRY[provider]?.label || provider} API key is configured yet.`,
+              code: "SERVER_AI_NOT_CONFIGURED",
+            });
+          }
+        } else {
+          // trial mode: return configured trial model without exposing server credentials
+          await requireAuth();
+          const aiConfig = await db.getAdminAiConfig();
+          const trialProvider = String(aiConfig.trialProvider || "gemini").toLowerCase().trim();
+          const trialModel =
+            aiConfig.trialModel ||
+            PROVIDER_REGISTRY[trialProvider]?.defaultModel ||
+            "gemini-3.1-flash-lite";
+          return sendJson(
+            res,
+            200,
+            {
+              ok: true,
+              provider: trialProvider,
+              models: [{ id: trialModel, label: trialModel }],
+              fetchedAt: new Date().toISOString(),
+            },
+            cookieHeaderObj
+          );
+        }
+
+        try {
+          const result = await fetchUpstreamModels({
+            provider,
+            apiKey,
+            baseUrl,
+            fetchImpl: llmFetch,
+          });
+          if (!result.ok) {
+            return sendJson(res, result.status || 502, {
+              ok: false,
+              error: result.error || "Failed to fetch provider models.",
+              code: "UPSTREAM_MODELS_ERROR",
+            });
+          }
+          return sendJson(
+            res,
+            200,
+            {
+              ok: true,
+              provider,
+              models: result.models || [],
+              fetchedAt: new Date().toISOString(),
+            },
+            cookieHeaderObj
+          );
+        } catch (fetchErr) {
+          const status =
+            fetchErr && typeof fetchErr.statusCode === "number" ? fetchErr.statusCode : 502;
+          return sendJson(res, status, {
+            ok: false,
+            error:
+              fetchErr instanceof Error
+                ? fetchErr.message
+                : "Failed to fetch live models from provider API.",
+            code:
+              fetchErr && typeof fetchErr === "object" && "code" in fetchErr && fetchErr.code
+                ? fetchErr.code
+                : "UPSTREAM_MODELS_ERROR",
+          });
+        }
+      }
+
+      // -----------------------------------------------------------------------
       // Proxy LLM Mind Map requests: POST /api/llm/chat
       // Modes: "managed" | "trial" | "byok_vault" | "byok_session"
       // -----------------------------------------------------------------------
@@ -1504,10 +1263,15 @@ export function createApiMiddleware(
           (m) => m && (m.role === "user" || m.role === "assistant")
         );
 
-        let provider = String(body.provider || "openai").toLowerCase();
+        const requestedProvider =
+          typeof body.provider === "string" && body.provider.trim()
+            ? body.provider.trim().toLowerCase()
+            : "";
+        let provider = requestedProvider || "openai";
         let apiKey = "";
         let model = String(body.model || "").trim();
         let baseUrl = String(body.baseUrl || "").trim();
+        const temperature = body.temperature;
         let maxOutputTokens;
         let auth = { authenticated: false, uid: null, user: null, isAdmin: false };
 
@@ -1537,8 +1301,18 @@ export function createApiMiddleware(
               code: "BYOK_NOT_CONFIGURED",
             });
           }
+          const vaultProvider = String(vault.provider || "openai").toLowerCase().trim();
+          if (requestedProvider && vaultProvider && requestedProvider !== vaultProvider) {
+            return sendJson(res, 400, {
+              error: `Saved Cloud Vault key is configured for ${vaultProvider}. Save a key for ${requestedProvider} or switch to Session-Only (RAM).`,
+              code: "BYOK_PROVIDER_MISMATCH",
+            });
+          }
           apiKey = decryptSecret(vault.encryptedKey, `byok:${auth.uid}`);
-          provider = String(body.provider || vault.provider || "openai").toLowerCase();
+          provider = requestedProvider || vaultProvider;
+          if (!ALLOWED_PROVIDERS.has(provider)) {
+            return sendJson(res, 400, { error: "Unsupported LLM provider." });
+          }
           model = model || vault.model || "";
           baseUrl = String(body.baseUrl || vault.baseUrl || "").trim();
           if (provider === "custom") {
@@ -1609,7 +1383,7 @@ export function createApiMiddleware(
                 res,
                 403,
                 {
-                  error: `You have used all ${maxTrials} free AI trials. Subscribe with KBZPay (${aiConfig.monthlyPriceMmk.toLocaleString()} MMK/mo) or switch to free BYOK.`,
+                  error: `You have used all ${maxTrials} free AI trials. Switch to free BYOK to continue using AI with your own API key.`,
                   code: "TRIAL_EXHAUSTED",
                 },
                 cookieHeaderObj
@@ -1622,7 +1396,7 @@ export function createApiMiddleware(
                 403,
                 {
                   error:
-                    "Free trial limit reached for this email address. Please subscribe or use your own BYOK key.",
+                    "Free trial limit reached for this email address. Please use your own BYOK API key.",
                   code: "TRIAL_ABUSE_EMAIL",
                 },
                 cookieHeaderObj
@@ -1638,7 +1412,7 @@ export function createApiMiddleware(
                 403,
                 {
                   error:
-                    "Free trial limit reached on this device. Multi-account trial reuse is blocked; subscribe with KBZPay or use BYOK.",
+                    "Free trial limit reached on this device. Multi-account trial reuse is blocked; please use free BYOK with your own API key.",
                   code: "TRIAL_ABUSE_DEVICE",
                 },
                 cookieHeaderObj
@@ -1651,7 +1425,7 @@ export function createApiMiddleware(
                 429,
                 {
                   error:
-                    "Too many free trial requests from this network/IP. Please subscribe with KBZPay or use BYOK.",
+                    "Too many free trial requests from this network/IP. Please switch to free BYOK with your own API key.",
                   code: "TRIAL_ABUSE_IP",
                 },
                 cookieHeaderObj
@@ -1659,27 +1433,36 @@ export function createApiMiddleware(
             }
           }
 
+          provider = String(aiConfig.trialProvider || "gemini").toLowerCase().trim();
           apiKey = resolveAdminSecretKey(aiConfig, "trial");
           if (!apiKey) {
+            const label = PROVIDER_REGISTRY[provider]?.label || provider;
             return sendJson(res, 503, {
-              error:
-                "Free trial AI is temporarily unavailable (server Gemini key not configured yet). You can still use BYOK for free!",
+              error: `Free trial AI is temporarily unavailable (server ${label} key not configured yet). You can still use BYOK for free!`,
               code: "SERVER_AI_NOT_CONFIGURED",
             });
           }
-
-          provider = "gemini";
-          model = aiConfig.trialModel || "gemini-3.1-flash-lite";
+          model =
+            aiConfig.trialModel ||
+            PROVIDER_REGISTRY[provider]?.defaultModel ||
+            "gemini-3.1-flash-lite";
+          baseUrl = provider === "custom" ? aiConfig.trialBaseUrl || "" : "";
+          const trialTemperature =
+            temperature !== undefined ? temperature : aiConfig.trialTemperature;
+          const trialSystemPrompt = aiConfig.trialSystemPromptOverride
+            ? `${systemPrompt}\n\nCUSTOM TRIAL INSTRUCTIONS:\n${aiConfig.trialSystemPromptOverride}`
+            : systemPrompt;
           maxOutputTokens = 16384;
 
           const upstreamResult = await callUpstreamLlm({
             provider,
             apiKey,
             model,
-            baseUrl: "",
-            systemPrompt,
+            baseUrl,
+            systemPrompt: trialSystemPrompt,
             conversation,
             maxOutputTokens,
+            temperature: trialTemperature,
             fetchImpl: llmFetch,
           });
           if (!upstreamResult.ok) {
@@ -1747,35 +1530,11 @@ export function createApiMiddleware(
           const quota = getEffectiveQuotaUsage(auth.user, aiConfig, nowIso);
 
           if (!auth.isAdmin) {
-            const effectiveSubStatus = getEffectiveSubscriptionStatus(auth.user, nowIso);
-            if (effectiveSubStatus !== "active") {
-              return sendJson(res, 402, {
-                error:
-                  "Active AI subscription required. Upgrade via KBZPay or use your 3 free trials / BYOK.",
-                code: "SUBSCRIPTION_REQUIRED",
-              });
-            }
-
-            if (quota.dailyUsed >= quota.dailyLimit) {
-              return sendJson(res, 429, {
-                error: `Daily fair-use limit reached (${quota.dailyLimit} messages/day). Resets at 00:00 UTC, or switch to BYOK.`,
-                code: "QUOTA_EXCEEDED",
-              });
-            }
-            if (quota.monthlyUsed >= quota.monthlyLimit) {
-              return sendJson(res, 429, {
-                error: `Monthly fair-use limit reached (${quota.monthlyLimit} messages/month). Switch to BYOK until next cycle.`,
-                code: "QUOTA_EXCEEDED",
-              });
-            }
-
-            if (estimateAttachmentBytes(conversation) > getMaxManagedAttachmentBytes()) {
-              return sendJson(res, 413, {
-                error: isVercelRuntime()
-                  ? "Attachments exceed the 3 MB limit for managed AI requests on Vercel (4.5 MB payload limit)."
-                  : "Attachments exceed the 5 MB limit for managed AI requests.",
-              });
-            }
+            return sendJson(res, 403, {
+              error:
+                "Server-managed AI is restricted to administrators. Use your free AI trials or switch to free BYOK with your own API key.",
+              code: "MANAGED_ADMIN_ONLY",
+            });
           }
 
           apiKey = resolveAdminSecretKey(aiConfig, "managed");
@@ -1786,18 +1545,28 @@ export function createApiMiddleware(
             });
           }
 
-          provider = aiConfig.managedProvider || "gemini";
-          model = aiConfig.managedModel || "gemini-3.1-flash-lite";
+          provider = String(aiConfig.managedProvider || "gemini").toLowerCase().trim();
+          model =
+            aiConfig.managedModel ||
+            PROVIDER_REGISTRY[provider]?.defaultModel ||
+            "gemini-3.1-flash-lite";
+          baseUrl = provider === "custom" ? aiConfig.managedBaseUrl || "" : "";
+          const managedTemperature =
+            temperature !== undefined ? temperature : aiConfig.managedTemperature;
+          const managedSystemPrompt = aiConfig.managedSystemPromptOverride
+            ? `${systemPrompt}\n\nCUSTOM ADMIN INSTRUCTIONS:\n${aiConfig.managedSystemPromptOverride}`
+            : systemPrompt;
           maxOutputTokens = 32768;
 
           const upstreamResult = await callUpstreamLlm({
             provider,
             apiKey,
             model,
-            baseUrl: "",
-            systemPrompt,
+            baseUrl,
+            systemPrompt: managedSystemPrompt,
             conversation,
             maxOutputTokens,
+            temperature: managedTemperature,
             fetchImpl: llmFetch,
           });
           if (!upstreamResult.ok) {
@@ -1859,6 +1628,7 @@ export function createApiMiddleware(
             systemPrompt,
             conversation,
             maxOutputTokens,
+            temperature,
             fetchImpl: llmFetch,
           });
           if (!upstreamResult.ok) {

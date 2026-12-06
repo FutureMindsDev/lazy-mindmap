@@ -118,7 +118,25 @@ export interface LayoutNodeInfo {
   rootId: string;
 }
 
-export type LlmProviderId = "openai" | "gemini" | "anthropic" | "custom";
+export type LlmProviderId =
+  | "gemini"
+  | "openai"
+  | "anthropic"
+  | "openrouter"
+  | "deepseek"
+  | "groq"
+  | "mistral"
+  | "xai"
+  | "custom";
+
+export type LlmProviderFamily = "gemini" | "anthropic" | "openai-compatible";
+
+export interface LlmModelInfo {
+  id: string;
+  label: string;
+  contextWindow?: number;
+  supportsVision?: boolean;
+}
 
 export type AiAccessMode = "managed" | "trial" | "byok_vault" | "byok_session";
 
@@ -131,10 +149,9 @@ export interface LlmConfig {
   baseUrl?: string;
   mode?: AiAccessMode;
   byokStorage?: ByokStorageMode;
+  temperature?: number;
+  systemPromptOverride?: string;
 }
-
-export type SubscriptionPlan = "free" | "monthly" | "yearly";
-export type SubscriptionStatus = "none" | "pending" | "active" | "expired" | "revoked";
 
 export interface ByokVaultInfo {
   configured: boolean;
@@ -160,12 +177,6 @@ export interface UserAccountState {
     status: "active" | "suspended";
     createdAt: string;
   };
-  subscription?: {
-    plan: SubscriptionPlan;
-    status: SubscriptionStatus;
-    startedAt: string | null;
-    expiresAt: string | null;
-  };
   trial?: {
     used: number;
     limit: number;
@@ -181,35 +192,15 @@ export interface UserAccountState {
     monthlyRemaining: number;
   };
   byok?: ByokVaultInfo;
-  billing: {
-    referenceCode?: string;
-    monthlyPriceMmk: number;
-    yearlyPriceMmk: number;
+  aiLimits: {
+    managedProvider?: LlmProviderId;
     managedModel: string;
+    trialProvider?: LlmProviderId;
     trialModel: string;
     dailyQuota: number;
     monthlyQuota: number;
     maxTrialCount: number;
   };
-}
-
-export interface PaymentSubmission {
-  id: string;
-  uid: string;
-  userEmail: string;
-  userDisplayName: string;
-  plan: "monthly" | "yearly";
-  amountMmk: number;
-  transactionId: string;
-  referenceCode: string;
-  note: string;
-  status: "pending" | "approved" | "rejected";
-  createdAt: string;
-  reviewedAt: string | null;
-  reviewNote: string;
-  hasReceipt: boolean;
-  reviewedBy?: string | null;
-  receiptUrl?: string | null;
 }
 
 export interface PaginatedResponse<T> {
@@ -224,8 +215,6 @@ export interface PaginatedResponse<T> {
 
 export interface AdminOverview {
   totalUsers: number;
-  activeSubscribers: number;
-  pendingPayments: number;
   totalTrialsUsed: number;
   monthlyManagedCalls: number;
   dailyManagedCalls: number;
@@ -239,12 +228,6 @@ export interface AdminUserRow {
   providers: string[];
   role: "user" | "admin";
   status: "active" | "suspended";
-  subscription: {
-    plan: SubscriptionPlan;
-    status: SubscriptionStatus;
-    startedAt: string | null;
-    expiresAt: string | null;
-  };
   trial: {
     used: number;
     limit: number;
@@ -265,13 +248,18 @@ export interface AdminUserRow {
 }
 
 export interface AdminAiConfig {
-  managedProvider: string;
+  managedProvider: LlmProviderId;
   managedModel: string;
+  managedBaseUrl: string;
+  managedTemperature: number;
+  managedSystemPromptOverride: string;
+  trialProvider: LlmProviderId;
   trialModel: string;
+  trialBaseUrl: string;
+  trialTemperature: number;
+  trialSystemPromptOverride: string;
   monthlyQuota: number;
   dailyQuota: number;
-  monthlyPriceMmk: number;
-  yearlyPriceMmk: number;
   maxTrialCount: number;
   hasManagedKey: boolean;
   managedKeyHint: string;
@@ -279,7 +267,6 @@ export interface AdminAiConfig {
   hasTrialKey: boolean;
   trialKeyHint: string;
   trialKeySource: "vault" | "env" | "none";
-  curatedModels: string[];
   updatedAt: string | null;
   updatedBy: string | null;
 }
