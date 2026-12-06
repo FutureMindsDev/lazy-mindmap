@@ -1,10 +1,19 @@
-import { useEffect, useState, type ClipboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type ClipboardEvent } from "react";
+import { Clock, Keyboard, RotateCcw, X } from "lucide-react";
 import type { NodeImage } from "../types/mindmap";
 import { extractMarkdownFromClipboard } from "../utils/llmMathNormalizer";
 import { LoadingSpinner } from "./LoadingSpinner";
 import { NativeDialog } from "./NativeDialog";
 
-export function ShortcutsModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function ShortcutsModal({
+  open,
+  onClose,
+  onReplayTour,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onReplayTour?: () => void;
+}) {
   const sections = [
     {
       title: "Node Creation & Structure",
@@ -69,6 +78,24 @@ export function ShortcutsModal({ open, onClose }: { open: boolean; onClose: () =
 
   return (
     <NativeDialog open={open} onClose={onClose} title="MindMup Keyboard Shortcuts (Ctrl + /)" maxWidth="840px">
+      {onReplayTour && (
+        <div className="mf-shortcuts-tour-bar">
+          <span className="mf-shortcuts-tour-copy">
+            Want a quick interactive walkthrough of the essential shortcuts and retention policy?
+          </span>
+          <button
+            type="button"
+            className="mf-btn mf-btn-primary mf-replay-tour-btn"
+            onClick={() => {
+              onClose();
+              onReplayTour();
+            }}
+          >
+            <RotateCcw size={14} aria-hidden="true" />
+            <span>Replay Shortcuts Tour</span>
+          </button>
+        </div>
+      )}
       <div className="mf-shortcut-grid">
         {sections.map((sec) => (
           <div key={sec.title} className="mf-shortcut-card">
@@ -309,5 +336,154 @@ export function ImageLightboxModal({
         </div>
       )}
     </NativeDialog>
+  );
+}
+
+const ONBOARDING_COACH_SHORTCUTS = [
+  { keycap: "Tab", label: "Add child", title: "Add a child node" },
+  { keycap: "Enter", label: "Add sibling", title: "Add a sibling node" },
+  { keycap: "Shift+Tab", label: "Insert parent", title: "Insert a parent node" },
+  {
+    keycap: "I",
+    label: "Edit / photo",
+    title: "Press I to add/edit a photo, or Space / F2 to edit node text",
+  },
+  { keycap: "Ctrl+F", label: "Search", title: "Search nodes, formulas, or code" },
+  { keycap: "Ctrl+/", label: "All shortcuts", title: "Open full keyboard shortcuts sheet" },
+];
+
+/**
+ * Lightweight, non-blocking keyboard shortcut coach marks for first-time guests.
+ * Uses a non-modal native <dialog> (dialog.show(), never showModal()) so the canvas
+ * stays interactive and focus is never trapped.
+ */
+export function GuestOnboardingCoach({
+  open,
+  onDismiss,
+  onOpenAllShortcuts,
+  onOpenTerms,
+}: {
+  open: boolean;
+  onDismiss: () => void;
+  onOpenAllShortcuts: () => void;
+  onOpenTerms?: () => void;
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const descId = useId();
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+
+    if (open && !dialog.open) {
+      if (typeof dialog.show === "function") {
+        dialog.show();
+      } else {
+        dialog.setAttribute("open", "");
+      }
+    } else if (!open && dialog.open) {
+      if (typeof dialog.close === "function") {
+        dialog.close();
+      } else {
+        dialog.removeAttribute("open");
+      }
+    }
+  }, [open]);
+
+  return (
+    <dialog
+      ref={dialogRef}
+      className="mf-onboarding-coach"
+      aria-labelledby={titleId}
+      aria-describedby={descId}
+      onPointerDown={(e) => e.stopPropagation()}
+      onCancel={(e) => {
+        e.preventDefault();
+        onDismiss();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          onDismiss();
+        }
+      }}
+    >
+      <div className="mf-onboarding-header">
+        <div className="mf-onboarding-title-group">
+          <span className="mf-onboarding-badge" aria-hidden="true">
+            <Keyboard size={15} />
+          </span>
+          <h2 id={titleId}>Quick Keyboard Tour</h2>
+        </div>
+        <button
+          type="button"
+          className="mf-btn mf-onboarding-close"
+          aria-label="Close keyboard shortcuts tour"
+          onClick={onDismiss}
+        >
+          <X size={15} aria-hidden="true" />
+        </button>
+      </div>
+
+      <p id={descId} className="mf-onboarding-sub">
+        Map faster with core shortcuts — click the canvas or press <kbd className="mf-kbd">Esc</kbd> anytime to dismiss.
+      </p>
+
+      <ul className="mf-onboarding-shortcuts" aria-label="Essential keyboard shortcuts">
+        {ONBOARDING_COACH_SHORTCUTS.map((item) => (
+          <li key={item.keycap} className="mf-onboarding-shortcut-item" title={item.title}>
+            <kbd className="mf-kbd">{item.keycap}</kbd>
+            <span>{item.label}</span>
+          </li>
+        ))}
+      </ul>
+
+      <div className="mf-onboarding-retention" role="note">
+        <Clock size={14} aria-hidden="true" className="mf-onboarding-retention-icon" />
+        <p>
+          <strong>90-day inactivity notice:</strong> Data inactive for 90 days is deleted for both
+          guest and logged-in users. Logged-in users receive reminder emails at their registered
+          email address before deletion.
+          {onOpenTerms && (
+            <>
+              {" "}
+              <button
+                type="button"
+                className="mf-onboarding-link-btn"
+                onClick={() => {
+                  onDismiss();
+                  onOpenTerms();
+                }}
+              >
+                Terms
+              </button>
+            </>
+          )}
+        </p>
+      </div>
+
+      <div className="mf-onboarding-actions">
+        <button
+          type="button"
+          className="mf-onboarding-link-btn"
+          onClick={() => {
+            onDismiss();
+            onOpenAllShortcuts();
+          }}
+        >
+          All shortcuts
+        </button>
+        <div className="mf-onboarding-actions-right">
+          <button type="button" className="mf-btn" onClick={onDismiss}>
+            Skip
+          </button>
+          <button type="button" className="mf-btn mf-btn-primary" onClick={onDismiss}>
+            Got it
+          </button>
+        </div>
+      </div>
+    </dialog>
   );
 }

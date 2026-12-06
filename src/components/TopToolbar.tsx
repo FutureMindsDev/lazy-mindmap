@@ -869,6 +869,7 @@ export function TopToolbar({
                     <button
                       type="button"
                       className="mf-menu-item-btn"
+                      title="Keyboard shortcuts & replay shortcuts tour (Ctrl+/)"
                       onClick={() => {
                         setMenuOpen(false);
                         onOpenShortcuts();
@@ -876,6 +877,7 @@ export function TopToolbar({
                     >
                       <Keyboard size={14} aria-hidden="true" />
                       <span>Shortcuts</span>
+                      <span className="mf-menu-kbd">Ctrl+/</span>
                       <HelpCircle size={12} aria-hidden="true" />
                     </button>
                   </div>
