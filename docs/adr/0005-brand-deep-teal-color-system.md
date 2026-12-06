@@ -7,16 +7,17 @@
 ## Context
 
 LazyMindmap currently uses a vermilion orange accent (`#b03a0a` light / `#ff9a5c` dark in `src/index.css`) and lacks a visual mascot representing its core identity: **a lazy mindmap maker powered by AI so you can lazily ask it with just audio or text**. The product owner requires:
-1. Keeping the product name **LazyMindmap** while introducing **Lazy Bear** as the official mascot/logo (generated/refined via **Google Flow** and shipped as crisp flat-vector SVGs, favicons, and PWA icons).
+1. Keeping the product name **LazyMindmap** while introducing **Lazy Bear** as the official mascot/logo, derived directly from the 4 user-generated **Google Flow** PNGs in `src/assets/` (`favicon.png`, `lazy-bear-mark.png`, `lazy-bear-empty.png`, `lazy-bear-404.png`).
 2. Replacing the brand accent color across the entire application and standalone exports with a calm, widely appealing **Deep Teal / Sea-Green** palette that explicitly **avoids orange and violet** (already used by the owner's other apps).
 
 ## Decision
 
 Adopt **Deep Teal / Sea-Green** paired with the **Lazy Bear** mascot in Sprint 8, documented in [Brand & Style Guide](../design/brand-style-guide.md):
 
-1. **Lazy Bear Mascot & Audio/Text AI Identity:**
+1. **Lazy Bear Mascot (4 Google Flow PNGs → Optimized WebP/PWA Pipeline) & Audio/Text AI Identity:**
    - Depict a relaxed, sleepy bear lounging on a curved mind-map branch, lazily conjuring nodes with subtle AI audio-wave and text-sparkle cues.
-   - Provide tailored **Google Flow** prompts in [brand-style-guide.md](../design/brand-style-guide.md) so the owner can generate/refine raster or vector concepts and ship clean SVG/PNG/ICO assets (`lazy-bear-mark.svg`, `lazy-bear-lockup.svg`, `lazy-bear-empty.svg`, `lazy-bear-loading.svg`, `lazy-bear-404.svg`, `favicon.svg`/`.ico`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`, `site.webmanifest`).
+   - **Strict Source Rule:** Derive every production asset directly from the **4 user-generated Google Flow PNGs** in `src/assets/` (`favicon.png`, `lazy-bear-mark.png`, `lazy-bear-empty.png`, `lazy-bear-404.png`) — **never** hand-draw replacement SVGs from scratch.
+   - Downscale & optimize via script (`sips` / `sharp` / `Pillow`): `favicon.png` → `public/favicon.ico` (`16×16`+`32×32`), `public/favicon-32x32.png`, `public/apple-touch-icon.png` (`180×180`), `public/icon-192.png`, `public/icon-512.png`, `public/site.webmanifest`; `lazy-bear-mark.png` → `lazy-bear-mark.webp` (`128×128`, reused in `TopToolbar.tsx`, `<LazyBearLockup />` with `Instrument Serif`, and CSS-pulsed AI loading state); `lazy-bear-empty.png` → `lazy-bear-empty.webp` (`<= 512px`, `<= 80 KB`); `lazy-bear-404.png` → `lazy-bear-404.webp` (`<= 512px`, `<= 80 KB`), removing raw 1024px PNGs once verified.
    - Pair the mascot in the AI drawer/empty states with genuine audio (voice/mic) + text AI prompt support.
 2. **Accent Token Replacement:**
    - **Light Mode:** `--accent-color: #0F766E`, hover `#115E59`, soft `#D5EFEA`, `--on-accent: #FFFFFF`.
