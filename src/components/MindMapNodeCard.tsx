@@ -20,10 +20,12 @@ import {
   renderRichNodeContent,
 } from "../utils/llmMathNormalizer";
 import {
+  computeResizedNodeDimensions,
   hasExceededSlop,
   isTouchOrPenPointer,
   LONG_PRESS_DURATION_MS,
   LONG_PRESS_MOVE_SLOP_PX,
+  type NodeResizeSide,
   shouldEnterEditOnSelectedClick,
 } from "../utils/pointerGestures";
 import { getContrastTextColor } from "../utils/themes";
@@ -568,7 +570,7 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
     handleEl.addEventListener("lostpointercapture", cleanup);
   };
 
-  const startNodeResize = (e: ReactPointerEvent<HTMLElement>, axes: "e" | "s" | "se") => {
+  const startNodeResize = (e: ReactPointerEvent<HTMLElement>, side: NodeResizeSide) => {
     if (e.button !== 0 || !e.isPrimary) return;
     e.stopPropagation();
     e.preventDefault();
@@ -587,16 +589,14 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
 
     const onMove = (moveEv: PointerEvent) => {
       if (moveEv.pointerId !== pointerId) return;
-      const scale = Math.max(0.2, getZoomScale());
-      const dx = (moveEv.clientX - startX) / scale;
-      const dy = (moveEv.clientY - startY) / scale;
-      const patch: { width?: number; minHeight?: number } = {};
-      if (axes === "e" || axes === "se") {
-        patch.width = Math.max(120, Math.min(860, Math.round(startW + dx)));
-      }
-      if (axes === "s" || axes === "se") {
-        patch.minHeight = Math.max(42, Math.min(800, Math.round(startH + dy)));
-      }
+      const patch = computeResizedNodeDimensions({
+        side,
+        startWidth: startW,
+        startHeight: startH,
+        deltaX: moveEv.clientX - startX,
+        deltaY: moveEv.clientY - startY,
+        zoomScale: getZoomScale(),
+      });
       onResizeNode(node.id, patch);
     };
     const cleanup = (ev?: Event) => {
@@ -703,7 +703,7 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
         const targetEl = e.target as HTMLElement | null;
         const hitControl = Boolean(
           targetEl?.closest(
-            "button, input, a, .mf-img-resize-handle, .mf-node-resize-e, .mf-node-resize-s, .mf-node-resize-se"
+            "button, input, a, .mf-img-resize-handle, .mf-node-resize-n, .mf-node-resize-s, .mf-node-resize-e, .mf-node-resize-w"
           )
         );
         if (hitControl) return;
@@ -1095,9 +1095,9 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
           </button>
 
           <span
-            className="mf-node-resize-e"
-            title="Drag to resize node width (double-click to reset)"
-            onPointerDown={(e) => startNodeResize(e, "e")}
+            className="mf-node-resize-n"
+            title="Drag to resize node height (double-click to reset)"
+            onPointerDown={(e) => startNodeResize(e, "n")}
             onDoubleClick={(e) => {
               e.stopPropagation();
               onResizeNode(node.id, "auto");
@@ -1113,9 +1113,18 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
             }}
           />
           <span
-            className="mf-node-resize-se"
-            title="Drag to resize node width & height (double-click to reset)"
-            onPointerDown={(e) => startNodeResize(e, "se")}
+            className="mf-node-resize-e"
+            title="Drag to resize node width (double-click to reset)"
+            onPointerDown={(e) => startNodeResize(e, "e")}
+            onDoubleClick={(e) => {
+              e.stopPropagation();
+              onResizeNode(node.id, "auto");
+            }}
+          />
+          <span
+            className="mf-node-resize-w"
+            title="Drag to resize node width (double-click to reset)"
+            onPointerDown={(e) => startNodeResize(e, "w")}
             onDoubleClick={(e) => {
               e.stopPropagation();
               onResizeNode(node.id, "auto");

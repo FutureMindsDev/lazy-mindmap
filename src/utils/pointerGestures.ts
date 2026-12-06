@@ -172,3 +172,55 @@ export function shouldEnterEditOnSelectedClick(params: SelectedNodeClickEditPara
     !params.longPressTriggered
   );
 }
+
+export type NodeResizeSide = "n" | "s" | "e" | "w";
+
+export const NODE_MIN_WIDTH = 120;
+export const NODE_MAX_WIDTH = 860;
+export const NODE_MIN_HEIGHT = 42;
+export const NODE_MAX_HEIGHT = 800;
+
+export interface NodeResizeDeltaParams {
+  side: NodeResizeSide;
+  startWidth: number;
+  startHeight: number;
+  deltaX: number;
+  deltaY: number;
+  zoomScale: number;
+}
+
+/**
+ * Computes clamped width or minHeight when resizing a node card from any of its four borders.
+ */
+export function computeResizedNodeDimensions(
+  params: NodeResizeDeltaParams
+): { width?: number; minHeight?: number } {
+  const scale = Math.max(0.2, params.zoomScale);
+  const dx = params.deltaX / scale;
+  const dy = params.deltaY / scale;
+
+  if (params.side === "e") {
+    return {
+      width: Math.max(NODE_MIN_WIDTH, Math.min(NODE_MAX_WIDTH, Math.round(params.startWidth + dx))),
+    };
+  }
+  if (params.side === "w") {
+    return {
+      width: Math.max(NODE_MIN_WIDTH, Math.min(NODE_MAX_WIDTH, Math.round(params.startWidth - dx))),
+    };
+  }
+  if (params.side === "s") {
+    return {
+      minHeight: Math.max(
+        NODE_MIN_HEIGHT,
+        Math.min(NODE_MAX_HEIGHT, Math.round(params.startHeight + dy))
+      ),
+    };
+  }
+  return {
+    minHeight: Math.max(
+      NODE_MIN_HEIGHT,
+      Math.min(NODE_MAX_HEIGHT, Math.round(params.startHeight - dy))
+    ),
+  };
+}

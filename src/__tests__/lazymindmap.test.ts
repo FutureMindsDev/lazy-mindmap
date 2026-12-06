@@ -30,6 +30,7 @@ import {
   computeDampedZoomFactor,
   computeKeyboardInset,
   computeNodeKeyboardPanOffset,
+  computeResizedNodeDimensions,
   getTwoPointerMetrics,
   hasExceededSlop,
   isTouchOrPenPointer,
@@ -2082,5 +2083,169 @@ describe("Selected Node Click-to-Edit Guard", () => {
     expect(shouldEnterEditOnSelectedClick({ ...baseParams, moved: true })).toBe(false);
     expect(shouldEnterEditOnSelectedClick({ ...baseParams, cancelled: true })).toBe(false);
     expect(shouldEnterEditOnSelectedClick({ ...baseParams, longPressTriggered: true })).toBe(false);
+  });
+});
+
+describe("All-Side Node Border Resize Math", () => {
+  it("computes width changes from east and west borders", () => {
+    expect(
+      computeResizedNodeDimensions({
+        side: "e",
+        startWidth: 240,
+        startHeight: 80,
+        deltaX: 60,
+        deltaY: 0,
+        zoomScale: 1,
+      })
+    ).toEqual({ width: 300 });
+
+    expect(
+      computeResizedNodeDimensions({
+        side: "e",
+        startWidth: 240,
+        startHeight: 80,
+        deltaX: -40,
+        deltaY: 0,
+        zoomScale: 1,
+      })
+    ).toEqual({ width: 200 });
+
+    expect(
+      computeResizedNodeDimensions({
+        side: "w",
+        startWidth: 240,
+        startHeight: 80,
+        deltaX: -60,
+        deltaY: 0,
+        zoomScale: 1,
+      })
+    ).toEqual({ width: 300 });
+
+    expect(
+      computeResizedNodeDimensions({
+        side: "w",
+        startWidth: 240,
+        startHeight: 80,
+        deltaX: 40,
+        deltaY: 0,
+        zoomScale: 1,
+      })
+    ).toEqual({ width: 200 });
+  });
+
+  it("computes minHeight changes from north and south borders", () => {
+    expect(
+      computeResizedNodeDimensions({
+        side: "s",
+        startWidth: 240,
+        startHeight: 80,
+        deltaX: 0,
+        deltaY: 50,
+        zoomScale: 1,
+      })
+    ).toEqual({ minHeight: 130 });
+
+    expect(
+      computeResizedNodeDimensions({
+        side: "s",
+        startWidth: 240,
+        startHeight: 80,
+        deltaX: 0,
+        deltaY: -20,
+        zoomScale: 1,
+      })
+    ).toEqual({ minHeight: 60 });
+
+    expect(
+      computeResizedNodeDimensions({
+        side: "n",
+        startWidth: 240,
+        startHeight: 80,
+        deltaX: 0,
+        deltaY: -50,
+        zoomScale: 1,
+      })
+    ).toEqual({ minHeight: 130 });
+
+    expect(
+      computeResizedNodeDimensions({
+        side: "n",
+        startWidth: 240,
+        startHeight: 80,
+        deltaX: 0,
+        deltaY: 20,
+        zoomScale: 1,
+      })
+    ).toEqual({ minHeight: 60 });
+  });
+
+  it("scales pointer deltas by zoomScale and clamps dimensions to bounds", () => {
+    expect(
+      computeResizedNodeDimensions({
+        side: "e",
+        startWidth: 200,
+        startHeight: 80,
+        deltaX: 50,
+        deltaY: 0,
+        zoomScale: 0.5,
+      })
+    ).toEqual({ width: 300 });
+
+    // Zoom scale below 0.2 is clamped to 0.2 (5x multiplier)
+    expect(
+      computeResizedNodeDimensions({
+        side: "s",
+        startWidth: 200,
+        startHeight: 80,
+        deltaX: 0,
+        deltaY: 10,
+        zoomScale: 0.05,
+      })
+    ).toEqual({ minHeight: 130 });
+
+    // Clamps width to [120, 860] and minHeight to [42, 800]
+    expect(
+      computeResizedNodeDimensions({
+        side: "w",
+        startWidth: 200,
+        startHeight: 80,
+        deltaX: 500,
+        deltaY: 0,
+        zoomScale: 1,
+      })
+    ).toEqual({ width: 120 });
+
+    expect(
+      computeResizedNodeDimensions({
+        side: "e",
+        startWidth: 700,
+        startHeight: 80,
+        deltaX: 500,
+        deltaY: 0,
+        zoomScale: 1,
+      })
+    ).toEqual({ width: 860 });
+
+    expect(
+      computeResizedNodeDimensions({
+        side: "n",
+        startWidth: 200,
+        startHeight: 80,
+        deltaX: 0,
+        deltaY: 200,
+        zoomScale: 1,
+      })
+    ).toEqual({ minHeight: 42 });
+
+    expect(
+      computeResizedNodeDimensions({
+        side: "s",
+        startWidth: 200,
+        startHeight: 700,
+        deltaX: 0,
+        deltaY: 300,
+        zoomScale: 1,
+      })
+    ).toEqual({ minHeight: 800 });
   });
 });
