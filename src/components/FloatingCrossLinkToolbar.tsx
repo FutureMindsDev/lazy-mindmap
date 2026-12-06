@@ -60,7 +60,7 @@ export function FloatingCrossLinkToolbar({
   labelDraftRef.current = labelDraft;
   useToolbarFocusGroup(toolbarRef);
 
-  const currentColor = crossLink.color || "#f59e0b";
+  const currentColor = crossLink.color || "#0d9488";
   const currentLayer: CrossLinkLayer = crossLink.layer || "above";
   const currentStyle: CrossLinkStrokeStyle = crossLink.strokeStyle || "dashed";
   const startHead: CrossLinkHeadType = crossLink.startHead || "none";

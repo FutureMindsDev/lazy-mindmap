@@ -11,62 +11,62 @@ export interface MindTheme {
 export const MIND_THEMES: Record<ThemeId, MindTheme> = {
   ocean: {
     id: "ocean",
-    name: "Ocean Breeze",
-    rootBg: "#2563eb",
+    name: "Deep Teal",
+    rootBg: "#0F766E",
     rootText: "#ffffff",
-    branchColors: ["#0891b2", "#7c3aed", "#059669", "#d97706", "#e11d48", "#4f46e5"],
+    branchColors: ["#0891b2", "#0284c7", "#059669", "#2563eb", "#be123c", "#0e7490"],
   },
   midnight: {
     id: "midnight",
-    name: "Midnight Neon",
-    rootBg: "#6366f1",
+    name: "Midnight Teal",
+    rootBg: "#0e7490",
     rootText: "#ffffff",
-    branchColors: ["#38bdf8", "#a855f7", "#34d399", "#fbbf24", "#fb7185", "#2dd4bf"],
+    branchColors: ["#2dd4bf", "#38bdf8", "#34d399", "#60a5fa", "#fb7185", "#a3e635"],
   },
   pastel: {
     id: "pastel",
-    name: "Soft Pastel",
-    rootBg: "#ec4899",
+    name: "Rose & Sea",
+    rootBg: "#be185d",
     rootText: "#ffffff",
-    branchColors: ["#0ea5e9", "#10b981", "#8b5cf6", "#f59e0b", "#f43f5e", "#14b8a6"],
+    branchColors: ["#0ea5e9", "#10b981", "#14b8a6", "#f43f5e", "#0284c7", "#65a30d"],
   },
   solarized: {
     id: "solarized",
-    name: "Solarized Pro",
-    rootBg: "#b58900",
+    name: "Lagoon Pro",
+    rootBg: "#1f7a73",
     rootText: "#ffffff",
-    branchColors: ["#268bd2", "#2aa198", "#859900", "#cb4b16", "#d33682", "#6c71c4"],
+    branchColors: ["#268bd2", "#2aa198", "#859900", "#d33682", "#dc322f", "#0e7490"],
   },
   emerald: {
     id: "emerald",
     name: "Emerald Studio",
-    rootBg: "#059669",
+    rootBg: "#047857",
     rootText: "#ffffff",
-    branchColors: ["#0284c7", "#65a30d", "#d97706", "#dc2626", "#9333ea", "#0d9488"],
+    branchColors: ["#0d9488", "#0284c7", "#65a30d", "#dc2626", "#0891b2", "#0f766e"],
   },
 };
 
 export const THEME_ORDER: ThemeId[] = ["ocean", "midnight", "pastel", "solarized", "emerald"];
 
 export const NODE_COLOR_SWATCHES = [
-  "#2563eb",
+  "#0F766E",
   "#0891b2",
+  "#2563eb",
   "#059669",
   "#65a30d",
-  "#d97706",
+  "#0e7490",
   "#dc2626",
   "#e11d48",
-  "#7c3aed",
   "#334155",
-  "#dbeafe",
+  "#d5efea",
   "#cffafe",
+  "#dbeafe",
   "#d1fae5",
-  "#fef3c7",
   "#ffe4e6",
-  "#ede9fe",
+  "#f1f5f9",
 ];
 
-export const NODE_PALETTE_SWATCHES = NODE_COLOR_SWATCHES.filter((c) => c !== "#ede9fe");
+export const NODE_PALETTE_SWATCHES = NODE_COLOR_SWATCHES.slice(0, 14);
 
 export const FONT_SIZE_PRESETS = [
   { label: "Small", size: 12 },

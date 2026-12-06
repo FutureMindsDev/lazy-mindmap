@@ -1,4 +1,5 @@
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import lazyBear404Url from "../assets/lazy-bear-404.webp";
 import {
   formatSearchIndexBadge,
   paginateSearchResults,
@@ -72,7 +73,18 @@ export function SearchResultsPanel({
 
       {matches.length === 0 ? (
         <div className="mf-search-panel-empty">
-          No matching nodes for “{trimmedQuery}”.
+          <img
+            src={lazyBear404Url}
+            alt="Lazy Bear looking curiously at a detached mind-map node"
+            width={128}
+            height={128}
+            loading="lazy"
+            decoding="async"
+            className="mf-bear-illustration is-compact"
+          />
+          <p className="mf-search-panel-empty-text">
+            No matching nodes for “{trimmedQuery}”.
+          </p>
         </div>
       ) : (
         <>

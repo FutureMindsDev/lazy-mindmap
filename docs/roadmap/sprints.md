@@ -16,7 +16,7 @@
 | **Sprint 5** | 2 weeks | First-Time Guest Keyboard Onboarding & Retention Notice | Planned | [ADR-0007](../adr/0007-onboarding-state-local.md), [ADR-0012](../adr/0012-inactivity-retention-and-cleanup.md) |
 | **Sprint 6** | 2 weeks | Internationalization (`en`, `my`, `th`, `ja`, `zh-Hans`) | Planned *(New Session)* | [ADR-0006](../adr/0006-i18n-strategy.md) |
 | **Sprint 7** | 2 weeks | Donations Mode, Legal (incl. 90d Retention) & Optional Scale Gate | **Done** | [ADR-0009](../adr/0009-commercial-hosting-platform.md), [ADR-0008](../adr/0008-uploads-object-storage.md), [ADR-0012](../adr/0012-inactivity-retention-and-cleanup.md) |
-| **Sprint 8** | 2 weeks | Lazy Bear Mascot, Audio/Text AI Polish & Deep Teal Brand | Planned | [ADR-0005](../adr/0005-brand-deep-teal-color-system.md) |
+| **Sprint 8** | 2 weeks | Lazy Bear Mascot, Audio/Text AI Polish & Deep Teal Brand | **Done** | [ADR-0005](../adr/0005-brand-deep-teal-color-system.md) |
 
 ---
 
@@ -182,7 +182,7 @@
 
 ---
 
-## Sprint 8 — Lazy Bear Mascot, Audio/Text AI Brand & Deep Teal Color System
+## Sprint 8 — Lazy Bear Mascot, Audio/Text AI Brand & Deep Teal Color System *(Done)*
 
 - **Duration:** 2 weeks
 - **Goal:** Ship the **Lazy Bear** mascot derived from the 4 user-generated **Google Flow** PNGs in `src/assets/` (optimized into WebP/favicon/PWA assets, embodying *"lazily make mindmaps by asking AI with audio or text"*), ensure smooth audio + text AI input, and replace the vermilion accent with Deep Teal.

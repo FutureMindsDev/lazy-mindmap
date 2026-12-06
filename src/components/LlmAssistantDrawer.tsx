@@ -1162,6 +1162,7 @@ export function LlmAssistantDrawer({
             />
           ) : (
             <AiChatView
+              drawerOpen={open}
               messages={messages}
               sending={sending}
               uploadingFiles={uploadingFiles}
@@ -1202,6 +1203,7 @@ export function LlmAssistantDrawer({
                 requestAnimationFrame(() => apiKeyInputRef.current?.focus());
               }}
               onRequestQuotaIncrease={onRequestQuotaIncrease}
+              onAnnounce={onAnnounce}
             />
           )}
         </div>
