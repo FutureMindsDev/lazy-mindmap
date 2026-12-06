@@ -226,3 +226,15 @@ export function computeResizedNodeDimensions(
 
   return patch;
 }
+
+/**
+ * Returns true when a primary pointerdown on a node card should initiate node dragging
+ * (not additive multi-select, and not targeting a nested interactive control or photo).
+ */
+export function shouldStartNodeDrag(params: {
+  additive: boolean;
+  hitControl: boolean;
+  hitImage: boolean;
+}): boolean {
+  return !params.additive && !params.hitControl && !params.hitImage;
+}

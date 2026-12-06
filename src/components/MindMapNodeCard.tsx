@@ -27,6 +27,7 @@ import {
   LONG_PRESS_MOVE_SLOP_PX,
   type NodeResizeSide,
   shouldEnterEditOnSelectedClick,
+  shouldStartNodeDrag,
 } from "../utils/pointerGestures";
 import { getContrastTextColor } from "../utils/themes";
 import { toggleCheckboxLine } from "../utils/treeOps";
@@ -873,12 +874,20 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
           window.addEventListener("keydown", onKeyDown, true);
         }
 
-        if (!additive && onDragNodeStart) {
+        if (shouldStartNodeDrag({ additive, hitControl, hitImage }) && onDragNodeStart) {
           onDragNodeStart(node.id, e);
         }
       }}
       onDoubleClick={(e) => {
         e.stopPropagation();
+        const targetEl = e.target as HTMLElement | null;
+        if (
+          targetEl?.closest(
+            "button, input, a, img, .mf-img-resize-handle, .mf-node-resize-handle"
+          )
+        ) {
+          return;
+        }
         onStartEdit(node.id);
       }}
       onDragOver={(e) => {
