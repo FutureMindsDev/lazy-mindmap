@@ -121,6 +121,10 @@ Defined in `src/types/mindmap.ts` (`"contrast" | "colorful" | "custom"`):
 | `src/components/LegalModals.tsx` | Accessible Terms & Conditions and Privacy Policy `<dialog>` modals (incl. 90-day inactivity retention) |
 | `src/components/AdminDashboardModal.tsx` | Server-side paginated Admin Dashboard (Users, AI Keys & Models) |
 | `src/components/Modals.tsx` | Shortcuts cheat sheet (with Replay Shortcuts Tour), Guest keyboard onboarding coach marks + 90-day retention notice, Image picker, LLM Subtree paste modal, Lightbox |
+| `src/components/LanguageSwitcher.tsx` | Native-script interface language selector inside the Hamburger Menu (`en`, `my`, `th`, `ja`, `zh-Hans`) |
+| `src/i18n/index.ts` | Typed `t(key, params?)` helper, `Intl.PluralRules` pluralization, lazy locale loaders, `lm_locale` + `navigator.language` detection, and API error code translator |
+| `src/i18n/I18nContext.tsx` | React `I18nProvider` and `useI18n()` hook synchronizing `<html lang>` and active locale catalog |
+| `src/i18n/locales/*.json` | Canonical `en.json` and lazy-loaded `my.json`, `th.json`, `ja.json`, `zh-Hans.json` translation catalogs |
 | `src/hooks/useAccount.ts` | Firebase/dev auth state sync with `/api/auth/me` and per-user storage scoping |
 | `src/utils/firebaseClient.ts` | Firebase Web SDK auth helpers (Email, Google, password reset, verification) |
 | `src/utils/accountApi.ts` | Authenticated JSON client for `/api/auth/*`, `/api/ai/byok`, `/api/admin/*` |

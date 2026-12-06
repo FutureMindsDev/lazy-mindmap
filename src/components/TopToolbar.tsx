@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useToolbarFocusGroup } from "../hooks/useToolbarFocusGroup";
+import { useI18n } from "../i18n/I18nContext";
 import {
   AlertTriangle,
   Check,
@@ -45,6 +46,7 @@ import type {
 } from "../types/mindmap";
 import { MAX_HORIZONTAL_GAP, MIN_HORIZONTAL_GAP } from "../utils/layoutEngine";
 import { MIND_THEMES } from "../utils/themes";
+import { LanguageSwitcher } from "./LanguageSwitcher";
 import { LazyBearLockup } from "./LazyBearLockup";
 
 type MenuCategory = "all" | "file" | "layout" | "theme" | "tools";
@@ -257,6 +259,7 @@ export function TopToolbar({
   onOpenAdmin,
   onTidyUp,
 }: TopToolbarProps) {
+  const { t } = useI18n();
   const toolbarRef = useRef<HTMLDivElement>(null);
   const menuWrapRef = useRef<HTMLDivElement>(null);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
@@ -311,31 +314,31 @@ export function TopToolbar({
       <div
         ref={toolbarRef}
         role="toolbar"
-        aria-label="Mind map actions"
+        aria-label={t("topbar.actionsAria")}
         className="mf-toolbar"
         {...({ focusgroup: "toolbar wrap" } as Record<string, string>)}
       >
-        <div role="group" aria-label="Create nodes" className="mf-toolbar-group">
+        <div role="group" aria-label={t("topbar.createNodesAria")} className="mf-toolbar-group">
           <button
             type="button"
             className="mf-btn mf-btn-primary"
-            aria-label="Add detached floating node (Ctrl+D)"
-            title="Add detached floating root node (Ctrl+D)"
+            aria-label={t("topbar.floatingAria")}
+            title={t("topbar.floatingTitle")}
             onClick={onAddDetachedRootNode}
           >
             <PlusSquare size={18} aria-hidden="true" />
-            <span className="mf-floating-label">Floating</span>
+            <span className="mf-floating-label">{t("topbar.floating")}</span>
           </button>
         </div>
 
         <span role="separator" aria-orientation="vertical" className="mf-toolbar-sep" />
 
-        <div role="group" aria-label="History and tools" className="mf-toolbar-group">
+        <div role="group" aria-label={t("topbar.historyToolsAria")} className="mf-toolbar-group">
           <button
             type="button"
             className="mf-btn"
-            aria-label="Undo (U or Ctrl+Z)"
-            title="Undo (U or Ctrl+Z)"
+            aria-label={t("topbar.undoAria")}
+            title={t("topbar.undoAria")}
             aria-disabled={!canUndo ? "true" : undefined}
             onClick={() => canUndo && onUndo()}
           >
@@ -344,8 +347,8 @@ export function TopToolbar({
           <button
             type="button"
             className="mf-btn"
-            aria-label="Redo (R or Ctrl+Y)"
-            title="Redo (R or Ctrl+Y)"
+            aria-label={t("topbar.redoAria")}
+            title={t("topbar.redoAria")}
             aria-disabled={!canRedo ? "true" : undefined}
             onClick={() => canRedo && onRedo()}
           >
@@ -354,8 +357,8 @@ export function TopToolbar({
           <button
             type="button"
             className="mf-btn"
-            aria-label="Select tool (V)"
-            title="Select tool (V)"
+            aria-label={t("topbar.selectToolAria")}
+            title={t("topbar.selectToolAria")}
             aria-pressed={tool === "select"}
             onClick={() => onSetTool("select")}
           >
@@ -364,8 +367,8 @@ export function TopToolbar({
           <button
             type="button"
             className="mf-btn"
-            aria-label="Hand pan tool (H)"
-            title="Hand pan tool (H)"
+            aria-label={t("topbar.handToolAria")}
+            title={t("topbar.handToolAria")}
             aria-pressed={tool === "hand"}
             onClick={() => onSetTool("hand")}
           >
@@ -375,12 +378,12 @@ export function TopToolbar({
 
         <span role="separator" aria-orientation="vertical" className="mf-toolbar-sep" />
 
-        <div role="group" aria-label="Search" className="mf-toolbar-group">
+        <div role="group" aria-label={t("topbar.searchAria")} className="mf-toolbar-group">
           <button
             type="button"
             className="mf-btn"
-            aria-label="Search nodes (Ctrl+F)"
-            title="Search nodes (Ctrl+F)"
+            aria-label={t("topbar.searchNodesAria")}
+            title={t("topbar.searchNodesAria")}
             onClick={onOpenSearch}
           >
             <Search size={18} aria-hidden="true" />
@@ -395,12 +398,14 @@ export function TopToolbar({
           className={`mf-sync-pill is-${saveState}`}
           title={
             saveError
-              ? `${saveError} — Click to retry save (Ctrl+S)`
-              : `Auto-saves every ${autoSaveIntervalSec}s · Click to save now (Ctrl+S)`
+              ? t("topbar.syncRetryTitle", { error: saveError })
+              : t("topbar.syncTitle", { seconds: autoSaveIntervalSec })
           }
-          aria-label={`Save status: ${syncStatus}${
-            saveState === "saved" && lastSavedTime ? ` at ${lastSavedTime}` : ""
-          }. Click to save now.`}
+          aria-label={
+            saveState === "saved" && lastSavedTime
+              ? t("topbar.syncStatusAtAria", { status: syncStatus, time: lastSavedTime })
+              : t("topbar.syncStatusAria", { status: syncStatus })
+          }
           onClick={onSaveNow}
         >
           {renderSaveIcon()}
@@ -415,13 +420,15 @@ export function TopToolbar({
           className={`mf-btn mf-account-pill${account.authenticated ? " is-signed-in" : ""}`}
           title={
             account.authenticated
-              ? `${account.user?.email || "Account"} — Manage account`
-              : "Sign in with Email or Google"
+              ? t("topbar.manageAccountTitle", { email: account.user?.email || t("topbar.account") })
+              : t("topbar.signInTitle")
           }
           aria-label={
             account.authenticated
-              ? `Account (${account.user?.displayName || account.user?.email || "Signed in"})`
-              : "Sign in"
+              ? t("topbar.accountAria", {
+                  name: account.user?.displayName || account.user?.email || t("topbar.account"),
+                })
+              : t("topbar.signIn")
           }
           onClick={onOpenAuth}
         >
@@ -440,14 +447,14 @@ export function TopToolbar({
             {account.authenticated
               ? account.user?.displayName ||
                 account.user?.email?.split("@")[0] ||
-                "Account"
-              : "Sign In"}
+                t("topbar.account")
+              : t("topbar.signIn")}
           </span>
           {account.authenticated && account.user?.emailVerified && (
             <span
               className="mf-account-status-dot"
               aria-hidden="true"
-              title="Email verified"
+              title={t("topbar.emailVerified")}
             >
               <Check size={9} />
             </span>
@@ -458,18 +465,18 @@ export function TopToolbar({
           ref={menuTriggerRef}
           type="button"
           className="mf-btn mf-hamburger-btn"
-          aria-label="Map settings, layout, file and help menu"
+          aria-label={t("topbar.menuAria")}
           aria-haspopup="true"
           aria-expanded={menuOpen}
           aria-controls={menuId}
-          title="Settings, Layout, Export & Help"
+          title={t("topbar.menuTitle")}
           onClick={() => {
             onCloseLlmChat?.();
             setMenuOpen((o) => !o);
           }}
         >
           {menuOpen ? <X size={17} aria-hidden="true" /> : <Menu size={17} aria-hidden="true" />}
-          <span className="mf-menu-label">Menu</span>
+          <span className="mf-menu-label">{t("topbar.menu")}</span>
         </button>
 
         {menuOpen && (
@@ -477,32 +484,32 @@ export function TopToolbar({
             id={menuId}
             className="mf-hamburger-panel"
             role="region"
-            aria-label="Categorized workspace settings"
+            aria-label={t("topbar.menuPanelAria")}
             onPointerDown={(e) => e.stopPropagation()}
           >
             <div className="mf-menu-header">
               <div className="mf-menu-title">
                 <SlidersHorizontal size={14} aria-hidden="true" />
-                <span>Map Settings &amp; Tools</span>
+                <span>{t("topbar.menuPanelTitle")}</span>
               </div>
               <button
                 type="button"
                 className="mf-btn"
-                aria-label="Close settings menu"
+                aria-label={t("topbar.closeMenuAria")}
                 onClick={() => setMenuOpen(false)}
               >
                 <X size={15} aria-hidden="true" />
               </button>
             </div>
 
-            <div className="mf-menu-tabs" role="tablist" aria-label="Setting categories">
+            <div className="mf-menu-tabs" role="tablist" aria-label={t("menu.tabsAria")}>
               {(
                 [
-                  { id: "all", label: "All" },
-                  { id: "file", label: "File" },
-                  { id: "layout", label: "Layout" },
-                  { id: "theme", label: "Theme" },
-                  { id: "tools", label: "Tools" },
+                  { id: "all", label: t("menu.tabAll") },
+                  { id: "file", label: t("menu.tabFile") },
+                  { id: "layout", label: t("menu.tabLayout") },
+                  { id: "theme", label: t("menu.tabTheme") },
+                  { id: "tools", label: t("menu.tabTools") },
                 ] as const
               ).map((tab) => (
                 <button
@@ -520,12 +527,12 @@ export function TopToolbar({
 
             <div className="mf-menu-body">
               {showSection("file") && (
-                <section className="mf-menu-section" aria-label="File and auto-save">
-                  <h3 className="mf-menu-section-title">File &amp; Auto-Save</h3>
+                <section className="mf-menu-section" aria-label={t("menu.fileSection")}>
+                  <h3 className="mf-menu-section-title">{t("menu.fileSection")}</h3>
 
                   <div className="mf-menu-row">
                     <label htmlFor="mf-map-switcher" className="mf-menu-label">
-                      Current map
+                      {t("menu.currentMap")}
                     </label>
                     <select
                       id="mf-map-switcher"
@@ -554,7 +561,7 @@ export function TopToolbar({
                       }}
                     >
                       <FilePlus2 size={14} aria-hidden="true" />
-                      <span>New Map</span>
+                      <span>{t("menu.newMap")}</span>
                     </button>
                     <button
                       type="button"
@@ -564,7 +571,7 @@ export function TopToolbar({
                       }}
                     >
                       <Save size={14} aria-hidden="true" />
-                      <span>Save Now</span>
+                      <span>{t("menu.saveNow")}</span>
                       <span className="mf-menu-kbd">Ctrl+S</span>
                     </button>
                     <button
@@ -576,7 +583,7 @@ export function TopToolbar({
                       }}
                     >
                       <Upload size={14} aria-hidden="true" />
-                      <span>Import (.json/.mup/.mm/.md/.html)</span>
+                      <span>{t("menu.importMap")}</span>
                     </button>
                     <button
                       type="button"
@@ -587,13 +594,13 @@ export function TopToolbar({
                       }}
                     >
                       <Trash2 size={14} aria-hidden="true" />
-                      <span>Delete Map</span>
+                      <span>{t("menu.deleteMap")}</span>
                     </button>
                   </div>
 
                   <div className="mf-menu-row">
                     <label htmlFor="mf-autosave-interval" className="mf-menu-label">
-                      Auto-save interval
+                      {t("menu.autoSaveInterval")}
                     </label>
                     <select
                       id="mf-autosave-interval"
@@ -601,16 +608,16 @@ export function TopToolbar({
                       value={autoSaveIntervalSec}
                       onChange={(e) => onChangeAutoSaveInterval(Number(e.target.value))}
                     >
-                      <option value={15}>Every 15s</option>
-                      <option value={45}>Every 45s (Best)</option>
-                      <option value={90}>Every 90s</option>
-                      <option value={180}>Every 180s</option>
+                      <option value={15}>{t("menu.interval15")}</option>
+                      <option value={45}>{t("menu.interval45")}</option>
+                      <option value={90}>{t("menu.interval90")}</option>
+                      <option value={180}>{t("menu.interval180")}</option>
                     </select>
                   </div>
 
                   <div className="mf-menu-sublabel">
                     <Download size={12} aria-hidden="true" />
-                    <span>Export Map</span>
+                    <span>{t("menu.exportMap")}</span>
                   </div>
                   <div className="mf-menu-chip-grid">
                     {EXPORT_FORMATS.map((fmt) => (
@@ -623,7 +630,19 @@ export function TopToolbar({
                           setMenuOpen(false);
                         }}
                       >
-                        {fmt.label}
+                        {t(
+                          fmt.id === "json"
+                            ? "menu.exportJson"
+                            : fmt.id === "md"
+                            ? "menu.exportMd"
+                            : fmt.id === "mup"
+                            ? "menu.exportMup"
+                            : fmt.id === "mm"
+                            ? "menu.exportMm"
+                            : fmt.id === "svg"
+                            ? "menu.exportSvg"
+                            : "menu.exportPng"
+                        )}
                       </button>
                     ))}
                   </div>
@@ -631,16 +650,16 @@ export function TopToolbar({
               )}
 
               {showSection("layout") && (
-                <section className="mf-menu-section" aria-label="Layout and edge spacing">
-                  <h3 className="mf-menu-section-title">Layout &amp; Edge Spacing</h3>
+                <section className="mf-menu-section" aria-label={t("menu.layoutSection")}>
+                  <h3 className="mf-menu-section-title">{t("menu.layoutSection")}</h3>
 
-                  <div className="mf-menu-sublabel">Map Structure</div>
+                  <div className="mf-menu-sublabel">{t("menu.mapStructure")}</div>
                   <div className="mf-preview-chip-grid">
                     {(
                       [
-                        { id: "mindmap", label: "Radial Mind Map" },
-                        { id: "tree-right", label: "Right Tree" },
-                        { id: "org-chart", label: "Org Chart" },
+                        { id: "mindmap", label: t("menu.layoutMindmap") },
+                        { id: "tree-right", label: t("menu.layoutTreeRight") },
+                        { id: "org-chart", label: t("menu.layoutOrgChart") },
                       ] as const
                     ).map((mode) => (
                       <button
@@ -656,13 +675,13 @@ export function TopToolbar({
                     ))}
                   </div>
 
-                  <div className="mf-menu-sublabel">Connector Style</div>
+                  <div className="mf-menu-sublabel">{t("menu.connectorStyle")}</div>
                   <div className="mf-preview-chip-grid">
                     {(
                       [
-                        { id: "bezier", label: "Curved" },
-                        { id: "orthogonal", label: "Elbow" },
-                        { id: "straight", label: "Straight" },
+                        { id: "bezier", label: t("menu.connectorBezier") },
+                        { id: "orthogonal", label: t("menu.connectorOrthogonal") },
+                        { id: "straight", label: t("menu.connectorStraight") },
                       ] as const
                     ).map((conn) => (
                       <button
@@ -678,7 +697,7 @@ export function TopToolbar({
                     ))}
                   </div>
 
-                  <div className="mf-menu-sublabel">Background</div>
+                  <div className="mf-menu-sublabel">{t("menu.background")}</div>
                   <div className="mf-menu-chip-grid">
                     {BACKGROUND_OPTIONS.map((bg) => (
                       <button
@@ -688,14 +707,24 @@ export function TopToolbar({
                         className={`mf-chip-btn ${backgroundPattern === bg.id ? "is-active" : ""}`}
                         onClick={() => onChangeBackgroundPattern(bg.id)}
                       >
-                        {bg.label}
+                        {t(
+                          bg.id === "dots"
+                            ? "menu.bgDots"
+                            : bg.id === "grid-sm"
+                            ? "menu.bgGridSm"
+                            : bg.id === "grid-md"
+                            ? "menu.bgGridMd"
+                            : bg.id === "grid-lg"
+                            ? "menu.bgGridLg"
+                            : "menu.bgPlain"
+                        )}
                       </button>
                     ))}
                   </div>
 
                   <div className="mf-menu-row" style={{ marginTop: 8 }}>
                     <label htmlFor="mf-edge-distance" className="mf-menu-label">
-                      Edge Horizontal Distance
+                      {t("menu.edgeDistance")}
                     </label>
                     <span className="mf-menu-value-badge">{horizontalGap}px</span>
                   </div>
@@ -717,7 +746,16 @@ export function TopToolbar({
                         className={`mf-chip-btn ${horizontalGap === preset.value ? "is-active" : ""}`}
                         onClick={() => onChangeHorizontalGap(preset.value)}
                       >
-                        {preset.label} ({preset.value}px)
+                        {t(
+                          preset.value === 48
+                            ? "menu.edgePresetCompact"
+                            : preset.value === 80
+                            ? "menu.edgePresetStandard"
+                            : preset.value === 140
+                            ? "menu.edgePresetMindMup"
+                            : "menu.edgePresetWide"
+                        )}{" "}
+                        ({preset.value}px)
                       </button>
                     ))}
                   </div>
@@ -731,26 +769,28 @@ export function TopToolbar({
                     }}
                   >
                     <LayoutGrid size={14} aria-hidden="true" />
-                    <span>Tidy Up Arrange</span>
+                    <span>{t("menu.tidyUpArrange")}</span>
                     <span className="mf-menu-kbd">Alt+L</span>
                   </button>
                 </section>
               )}
 
               {showSection("theme") && (
-                <section className="mf-menu-section" aria-label="Theme and display">
-                  <h3 className="mf-menu-section-title">Theme &amp; Appearance</h3>
+                <section className="mf-menu-section" aria-label={t("menu.themeSection")}>
+                  <h3 className="mf-menu-section-title">{t("menu.themeSection")}</h3>
 
-                  <div className="mf-menu-sublabel">Node &amp; Edge Color Mode</div>
+                  <div className="mf-menu-sublabel">{t("menu.colorMode")}</div>
                   <div className="mf-menu-chip-grid">
                     {(
                       [
                         {
                           id: "contrast",
-                          label: isDark ? "Contrast (Light)" : "Contrast (Dark)",
+                          label: isDark
+                            ? t("menu.colorModeContrastLight")
+                            : t("menu.colorModeContrastDark"),
                         },
-                        { id: "colorful", label: "Colorful" },
-                        { id: "custom", label: "Custom" },
+                        { id: "colorful", label: t("menu.colorModeColorful") },
+                        { id: "custom", label: t("menu.colorModeCustom") },
                       ] as const
                     ).map((m) => (
                       <button
@@ -764,27 +804,37 @@ export function TopToolbar({
                     ))}
                   </div>
 
-                  <div className="mf-menu-sublabel">Color Palette (Alt+M)</div>
+                  <div className="mf-menu-sublabel">{t("menu.colorPalette")}</div>
                   <div className="mf-menu-chip-grid">
-                    {Object.values(MIND_THEMES).map((t) => (
+                    {Object.values(MIND_THEMES).map((th) => (
                       <button
-                        key={t.id}
+                        key={th.id}
                         type="button"
-                        className={`mf-chip-btn ${theme === t.id ? "is-active" : ""}`}
-                        onClick={() => onChangeTheme(t.id)}
+                        className={`mf-chip-btn ${theme === th.id ? "is-active" : ""}`}
+                        onClick={() => onChangeTheme(th.id)}
                       >
                         <span
                           className="mf-theme-dot"
-                          style={{ background: t.rootBg }}
+                          style={{ background: th.rootBg }}
                           aria-hidden="true"
                         />
-                        {t.name}
+                        {t(
+                          th.id === "ocean"
+                            ? "menu.theme.ocean"
+                            : th.id === "midnight"
+                            ? "menu.theme.midnight"
+                            : th.id === "pastel"
+                            ? "menu.theme.pastel"
+                            : th.id === "solarized"
+                            ? "menu.theme.solarized"
+                            : "menu.theme.emerald"
+                        )}
                       </button>
                     ))}
                   </div>
 
                   <div className="mf-menu-row" style={{ marginTop: 8 }}>
-                    <span className="mf-menu-label">Color Mode (Alt+D)</span>
+                    <span className="mf-menu-label">{t("menu.appearanceMode")}</span>
                     <button
                       type="button"
                       className="mf-chip-btn"
@@ -793,21 +843,23 @@ export function TopToolbar({
                     >
                       {isDark ? (
                         <>
-                          <Sun size={13} aria-hidden="true" /> Light Mode
+                          <Sun size={13} aria-hidden="true" /> {t("menu.lightMode")}
                         </>
                       ) : (
                         <>
-                          <Moon size={13} aria-hidden="true" /> Dark Mode
+                          <Moon size={13} aria-hidden="true" /> {t("menu.darkMode")}
                         </>
                       )}
                     </button>
                   </div>
+
+                  <LanguageSwitcher />
                 </section>
               )}
 
               {showSection("tools") && (
-                <section className="mf-menu-section" aria-label="Tools and shortcuts">
-                  <h3 className="mf-menu-section-title">Tools &amp; Help</h3>
+                <section className="mf-menu-section" aria-label={t("menu.toolsSection")}>
+                  <h3 className="mf-menu-section-title">{t("menu.toolsSection")}</h3>
                   <div className="mf-menu-btn-grid">
                     <button
                       type="button"
@@ -818,7 +870,7 @@ export function TopToolbar({
                       }}
                     >
                       <Sparkles size={14} aria-hidden="true" />
-                      <span>AI Assistant Chat</span>
+                      <span>{t("menu.aiAssistantChat")}</span>
                     </button>
                     <button
                       type="button"
@@ -829,7 +881,7 @@ export function TopToolbar({
                       }}
                     >
                       <Heart size={14} aria-hidden="true" />
-                      <span>Support / Donate</span>
+                      <span>{t("menu.supportDonate")}</span>
                     </button>
                     <button
                       type="button"
@@ -840,7 +892,7 @@ export function TopToolbar({
                       }}
                     >
                       <FileText size={14} aria-hidden="true" />
-                      <span>Terms &amp; Conditions</span>
+                      <span>{t("menu.terms")}</span>
                     </button>
                     <button
                       type="button"
@@ -851,7 +903,7 @@ export function TopToolbar({
                       }}
                     >
                       <Scale size={14} aria-hidden="true" />
-                      <span>Privacy Policy</span>
+                      <span>{t("menu.privacy")}</span>
                     </button>
                     {account.isAdmin && (
                       <button
@@ -863,20 +915,20 @@ export function TopToolbar({
                         }}
                       >
                         <Shield size={14} aria-hidden="true" />
-                        <span>Admin Dashboard</span>
+                        <span>{t("menu.adminDashboard")}</span>
                       </button>
                     )}
                     <button
                       type="button"
                       className="mf-menu-item-btn"
-                      title="Keyboard shortcuts & replay shortcuts tour (Ctrl+/)"
+                      title={t("menu.shortcutsTitle")}
                       onClick={() => {
                         setMenuOpen(false);
                         onOpenShortcuts();
                       }}
                     >
                       <Keyboard size={14} aria-hidden="true" />
-                      <span>Shortcuts</span>
+                      <span>{t("menu.shortcuts")}</span>
                       <span className="mf-menu-kbd">Ctrl+/</span>
                       <HelpCircle size={12} aria-hidden="true" />
                     </button>

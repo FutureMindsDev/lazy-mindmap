@@ -19,6 +19,7 @@ import {
   UserRound,
   LockKeyhole,
 } from "lucide-react";
+import { useI18n } from "../i18n/I18nContext";
 import type { UserAccountState } from "../types/mindmap";
 import {
   formatFirebaseAuthError,
@@ -143,6 +144,7 @@ function MindMapHero() {
 
 /** Signed-in provider pill derived from the account's Firebase providers. */
 function ProviderBadge({ provider }: { provider: string }) {
+  const { t } = useI18n();
   const id = provider.toLowerCase();
   if (id.includes("google")) {
     return (
@@ -160,7 +162,7 @@ function ProviderBadge({ provider }: { provider: string }) {
   }
   return (
     <span className="mf-provider-badge">
-      <Mail size={12} aria-hidden="true" /> Email
+      <Mail size={12} aria-hidden="true" /> {t("auth.providerEmail")}
     </span>
   );
 }
@@ -189,6 +191,7 @@ export function AuthModal({
   onOpenAdmin,
   onAnnounce,
 }: AuthModalProps) {
+  const { t } = useI18n();
   const [tab, setTab] = useState<AuthTab>("signin");
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -214,7 +217,7 @@ export function AuthModal({
     try {
       await signInWithEmail(email, password);
       await onRefreshAccount(true);
-      onAnnounce("Signed in to LazyMindmap");
+      onAnnounce(t("auth.signedInToast"));
       onClose();
     } catch (err) {
       setError(formatFirebaseAuthError(err));
@@ -227,17 +230,15 @@ export function AuthModal({
     e.preventDefault();
     resetMessages();
     if (!acceptedLegal) {
-      setError("Please accept the Terms & Conditions and Privacy Policy before creating an account.");
+      setError(t("auth.mustAcceptLegal"));
       return;
     }
     setBusy(true);
     try {
       await signUpWithEmail(fullName, email, password);
       await onRefreshAccount(true);
-      setNotice(
-        "Account created! Check your inbox for a verification email to unlock your 3 free AI trials."
-      );
-      onAnnounce("Account created. Please verify your email.");
+      setNotice(t("auth.accountCreatedNotice"));
+      onAnnounce(t("auth.accountCreatedToast"));
     } catch (err) {
       setError(formatFirebaseAuthError(err));
     } finally {
@@ -251,7 +252,7 @@ export function AuthModal({
     setBusy(true);
     try {
       await sendPasswordReset(email);
-      setNotice("Password reset link sent. Please check your email.");
+      setNotice(t("auth.resetSentNotice"));
     } catch (err) {
       setError(formatFirebaseAuthError(err));
     } finally {
@@ -266,7 +267,7 @@ export function AuthModal({
       const user = await signInWithGoogle();
       if (user) {
         await onRefreshAccount(true);
-        onAnnounce("Signed in with Google");
+        onAnnounce(t("auth.signedInGoogleToast"));
         onClose();
       }
     } catch (err) {
@@ -281,7 +282,7 @@ export function AuthModal({
     setBusy(true);
     try {
       await resendEmailVerification();
-      setNotice("Verification email sent. Check your inbox and spam folder.");
+      setNotice(t("auth.verificationSentNotice"));
     } catch (err) {
       setError(formatFirebaseAuthError(err));
     } finally {
@@ -296,9 +297,9 @@ export function AuthModal({
       await reloadFirebaseUser();
       const updated = await onRefreshAccount(true);
       if (updated?.user?.emailVerified) {
-        setNotice("Email verified! Your 3 free AI trials are ready.");
+        setNotice(t("auth.verifiedNotice"));
       } else {
-        setError("Email is not verified yet. Click the verification link in your email first.");
+        setError(t("auth.notVerifiedError"));
       }
     } catch (err) {
       setError(formatFirebaseAuthError(err));
@@ -328,10 +329,10 @@ export function AuthModal({
               isAdmin: false,
             };
       await onSignInDevUser(devUser);
-      onAnnounce(`Signed in as ${devUser.displayName} (local dev)`);
+      onAnnounce(t("auth.devSignedInToast", { name: devUser.displayName }));
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Dev login failed");
+      setError(err instanceof Error ? err.message : t("auth.devLoginFailed"));
     } finally {
       setBusy(false);
     }
@@ -341,7 +342,7 @@ export function AuthModal({
     const trial = account.trial;
 
     return (
-      <NativeDialog open={open} onClose={onClose} title="Your Account" maxWidth="520px">
+      <NativeDialog open={open} onClose={onClose} title={t("auth.yourAccount")} maxWidth="520px">
         <div className="mf-account-card">
           <div className="mf-account-header">
             <div className="mf-account-avatar-wrap">
@@ -355,8 +356,8 @@ export function AuthModal({
                 <span
                   className="mf-avatar-verified"
                   role="img"
-                  aria-label="Email verified"
-                  title="Email verified"
+                  aria-label={t("topbar.emailVerified")}
+                  title={t("topbar.emailVerified")}
                 >
                   <BadgeCheck size={15} aria-hidden="true" />
                 </span>
@@ -364,10 +365,10 @@ export function AuthModal({
             </div>
             <div className="mf-account-meta">
               <div className="mf-account-name">
-                <span>{account.user.displayName || "LazyMindmap User"}</span>
+                <span>{account.user.displayName || t("auth.defaultUser")}</span>
                 {account.isAdmin && (
                   <span className="mf-pill-badge is-admin">
-                    <Shield size={11} aria-hidden="true" /> Admin
+                    <Shield size={11} aria-hidden="true" /> {t("auth.adminBadge")}
                   </span>
                 )}
               </div>
@@ -382,8 +383,8 @@ export function AuthModal({
             <div className="mf-alert-box is-warn">
               <AlertCircle size={15} aria-hidden="true" />
               <div className="mf-alert-content">
-                <strong>Email not verified yet.</strong> Verify your email to unlock your{" "}
-                {account.aiLimits.maxTrialCount} free AI trials.
+                <strong>{t("auth.verifyBannerTitle")}</strong>{" "}
+                {t("auth.verifyBannerBody", { count: account.aiLimits.maxTrialCount })}
                 <div className="mf-inline-actions">
                   <button
                     type="button"
@@ -391,7 +392,7 @@ export function AuthModal({
                     disabled={busy}
                     onClick={handleResendVerification}
                   >
-                    <MailCheck size={13} aria-hidden="true" /> Resend Email
+                    <MailCheck size={13} aria-hidden="true" /> {t("auth.resendEmail")}
                   </button>
                   <button
                     type="button"
@@ -399,7 +400,7 @@ export function AuthModal({
                     disabled={busy}
                     onClick={handleCheckVerification}
                   >
-                    I Verified — Refresh
+                    {t("auth.iVerified")}
                   </button>
                 </div>
               </div>
@@ -422,22 +423,25 @@ export function AuthModal({
           <div className="mf-account-stats">
             <div className="mf-stat-tile">
               <span className="mf-stat-label">
-                <Cloud size={13} aria-hidden="true" /> Mind Maps
+                <Cloud size={13} aria-hidden="true" /> {t("auth.mindMapsLabel")}
               </span>
-              <strong>Free Cloud Sync</strong>
-              <small>All editing &amp; export features are free</small>
+              <strong>{t("auth.freeCloudSync")}</strong>
+              <small>{t("auth.freeFeaturesHint")}</small>
             </div>
             <div className="mf-stat-tile">
               <span className="mf-stat-label">
-                <Sparkles size={13} aria-hidden="true" /> AI Access
+                <Sparkles size={13} aria-hidden="true" /> {t("auth.aiAccessLabel")}
               </span>
               <strong>
-                {account.isAdmin ? "Admin (Unlimited)" : "Free Trial + BYOK"}
+                {account.isAdmin ? t("auth.adminUnlimited") : t("auth.freeTrialByok")}
               </strong>
               <small>
                 {account.isAdmin
-                  ? "Unlimited AI usage · No daily or monthly limits"
-                  : `${trial?.remaining ?? 0}/${trial?.limit ?? 3} free AI trials left · Unlimited with BYOK`}
+                  ? t("auth.adminUnlimitedDesc")
+                  : t("auth.trialsRemainingDesc", {
+                      remaining: trial?.remaining ?? 0,
+                      limit: trial?.limit ?? 3,
+                    })}
               </small>
             </div>
           </div>
@@ -452,7 +456,7 @@ export function AuthModal({
               }}
             >
               <Heart size={15} aria-hidden="true" />
-              <span>Support / Donate</span>
+              <span>{t("menu.supportDonate")}</span>
             </button>
 
             {account.isAdmin && (
@@ -465,7 +469,7 @@ export function AuthModal({
                 }}
               >
                 <Shield size={15} aria-hidden="true" />
-                <span>Admin Dashboard</span>
+                <span>{t("menu.adminDashboard")}</span>
               </button>
             )}
 
@@ -477,12 +481,12 @@ export function AuthModal({
                 setBusy(true);
                 await onSignOut();
                 setBusy(false);
-                onAnnounce("Signed out");
+                onAnnounce(t("auth.signedOutToast"));
                 onClose();
               }}
             >
               <LogOut size={15} aria-hidden="true" />
-              <span>Sign Out</span>
+              <span>{t("auth.signOut")}</span>
             </button>
           </div>
         </div>
@@ -491,13 +495,11 @@ export function AuthModal({
   }
 
   return (
-    <NativeDialog open={open} onClose={onClose} title="Sign In or Create Account" maxWidth="470px">
+    <NativeDialog open={open} onClose={onClose} title={t("auth.signInTitle")} maxWidth="470px">
       <div className="mf-auth-wrap">
         <MindMapHero />
         <p className="mf-auth-subtitle">
-          Mind mapping is <strong>100% free</strong> for guests and signed-in users. Sign in for
-          cloud map sync, encrypted BYOK key vault, and{" "}
-          <strong>{account.aiLimits.maxTrialCount} free AI trials</strong>.
+          {t("auth.subtitle", { count: account.aiLimits.maxTrialCount })}
         </p>
 
         {firebaseReady ? (
@@ -510,15 +512,15 @@ export function AuthModal({
                 onClick={handleGoogleSignIn}
               >
                 <GoogleBrandIcon />
-                <span>Continue with Google</span>
+                <span>{t("auth.continueGoogle")}</span>
               </button>
             </div>
 
             <div className="mf-auth-divider">
-              <span>or use email</span>
+              <span>{t("auth.orUseEmail")}</span>
             </div>
 
-            <div className="mf-auth-tabs" role="tablist" aria-label="Authentication mode">
+            <div className="mf-auth-tabs" role="tablist" aria-label={t("auth.modeAria")}>
               <button
                 type="button"
                 role="tab"
@@ -529,7 +531,7 @@ export function AuthModal({
                   resetMessages();
                 }}
               >
-                <LogIn size={13} aria-hidden="true" /> Sign In
+                <LogIn size={13} aria-hidden="true" /> {t("auth.tabSignIn")}
               </button>
               <button
                 type="button"
@@ -541,7 +543,7 @@ export function AuthModal({
                   resetMessages();
                 }}
               >
-                <UserPlus size={13} aria-hidden="true" /> Create Account
+                <UserPlus size={13} aria-hidden="true" /> {t("auth.tabCreate")}
               </button>
               <button
                 type="button"
@@ -553,7 +555,7 @@ export function AuthModal({
                   resetMessages();
                 }}
               >
-                <KeyRound size={13} aria-hidden="true" /> Forgot Password
+                <KeyRound size={13} aria-hidden="true" /> {t("auth.tabReset")}
               </button>
             </div>
 
@@ -573,7 +575,7 @@ export function AuthModal({
             {tab === "signin" && (
               <form className="mf-auth-form" onSubmit={handleSignInSubmit}>
                 <div className="mf-form-field">
-                  <label htmlFor="auth-signin-email">Email</label>
+                  <label htmlFor="auth-signin-email">{t("auth.emailLabel")}</label>
                   <div className="mf-input-adorned">
                     <Mail size={14} className="mf-input-icon" aria-hidden="true" />
                     <input
@@ -586,12 +588,12 @@ export function AuthModal({
                       required
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder="you@example.com"
+                      placeholder={t("auth.emailPlaceholder")}
                     />
                   </div>
                 </div>
                 <div className="mf-form-field">
-                  <label htmlFor="auth-signin-password">Password</label>
+                  <label htmlFor="auth-signin-password">{t("auth.passwordLabel")}</label>
                   <div className="mf-password-row">
                     <div className="mf-input-adorned">
                       <LockKeyhole size={14} className="mf-input-icon" aria-hidden="true" />
@@ -604,13 +606,13 @@ export function AuthModal({
                         required
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
-                        placeholder="Enter your password"
+                        placeholder={t("auth.passwordPlaceholder")}
                       />
                     </div>
                     <button
                       type="button"
                       className="mf-btn"
-                      aria-label={showPassword ? "Hide password" : "Show password"}
+                      aria-label={showPassword ? t("auth.hidePassword") : t("auth.showPassword")}
                       onClick={() => setShowPassword((s) => !s)}
                     >
                       {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
@@ -626,11 +628,11 @@ export function AuthModal({
                       resetMessages();
                     }}
                   >
-                    Forgot password?
+                    {t("auth.forgotPasswordLink")}
                   </button>
                   <button type="submit" className="mf-btn mf-btn-primary" disabled={busy}>
                     {busy && <Loader2 size={14} className="mf-spin" aria-hidden="true" />}
-                    <span>Sign In</span>
+                    <span>{t("auth.tabSignIn")}</span>
                   </button>
                 </div>
               </form>
@@ -639,7 +641,7 @@ export function AuthModal({
             {tab === "signup" && (
               <form className="mf-auth-form" onSubmit={handleSignUpSubmit}>
                 <div className="mf-form-field">
-                  <label htmlFor="auth-signup-name">Full name</label>
+                  <label htmlFor="auth-signup-name">{t("auth.fullNameLabel")}</label>
                   <div className="mf-input-adorned">
                     <UserRound size={14} className="mf-input-icon" aria-hidden="true" />
                     <input
@@ -650,12 +652,12 @@ export function AuthModal({
                       enterKeyHint="next"
                       value={fullName}
                       onChange={(e) => setFullName(e.target.value)}
-                      placeholder="Your name"
+                      placeholder={t("auth.fullNamePlaceholder")}
                     />
                   </div>
                 </div>
                 <div className="mf-form-field">
-                  <label htmlFor="auth-signup-email">Email</label>
+                  <label htmlFor="auth-signup-email">{t("auth.emailLabel")}</label>
                   <div className="mf-input-adorned">
                     <Mail size={14} className="mf-input-icon" aria-hidden="true" />
                     <input
@@ -668,12 +670,12 @@ export function AuthModal({
                       required
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder="you@example.com"
+                      placeholder={t("auth.emailPlaceholder")}
                     />
                   </div>
                 </div>
                 <div className="mf-form-field">
-                  <label htmlFor="auth-signup-password">Password (6+ characters)</label>
+                  <label htmlFor="auth-signup-password">{t("auth.newPasswordLabel")}</label>
                   <div className="mf-password-row">
                     <div className="mf-input-adorned">
                       <LockKeyhole size={14} className="mf-input-icon" aria-hidden="true" />
@@ -687,13 +689,13 @@ export function AuthModal({
                         required
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
-                        placeholder="Create a strong password"
+                        placeholder={t("auth.newPasswordPlaceholder")}
                       />
                     </div>
                     <button
                       type="button"
                       className="mf-btn"
-                      aria-label={showPassword ? "Hide password" : "Show password"}
+                      aria-label={showPassword ? t("auth.hidePassword") : t("auth.showPassword")}
                       onClick={() => setShowPassword((s) => !s)}
                     >
                       {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
@@ -709,20 +711,20 @@ export function AuthModal({
                     onChange={(e) => setAcceptedLegal(e.target.checked)}
                   />
                   <span>
-                    I agree to the{" "}
+                    {t("auth.consentPrefix")}{" "}
                     <button type="button" className="mf-link-btn" onClick={onOpenTerms}>
-                      Terms &amp; Conditions
+                      {t("menu.terms")}
                     </button>{" "}
-                    and{" "}
+                    {t("auth.consentAnd")}{" "}
                     <button type="button" className="mf-link-btn" onClick={onOpenPrivacy}>
-                      Privacy Policy
+                      {t("menu.privacy")}
                     </button>
-                    , including the 90-day inactivity data deletion policy.
+                    {t("auth.consentSuffix")}
                   </span>
                 </label>
                 <button type="submit" className="mf-btn mf-btn-primary" disabled={busy}>
                   {busy && <Loader2 size={14} className="mf-spin" aria-hidden="true" />}
-                  <span>Create Account</span>
+                  <span>{t("auth.tabCreate")}</span>
                 </button>
               </form>
             )}
@@ -730,7 +732,7 @@ export function AuthModal({
             {tab === "reset" && (
               <form className="mf-auth-form" onSubmit={handleResetSubmit}>
                 <div className="mf-form-field">
-                  <label htmlFor="auth-reset-email">Account email</label>
+                  <label htmlFor="auth-reset-email">{t("auth.resetEmailLabel")}</label>
                   <div className="mf-input-adorned">
                     <Mail size={14} className="mf-input-icon" aria-hidden="true" />
                     <input
@@ -743,13 +745,13 @@ export function AuthModal({
                       required
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder="you@example.com"
+                      placeholder={t("auth.emailPlaceholder")}
                     />
                   </div>
                 </div>
                 <button type="submit" className="mf-btn mf-btn-primary" disabled={busy}>
                   {busy && <Loader2 size={14} className="mf-spin" aria-hidden="true" />}
-                  <span>Send Reset Link</span>
+                  <span>{t("auth.sendResetLink")}</span>
                 </button>
               </form>
             )}
@@ -758,10 +760,9 @@ export function AuthModal({
           <div className="mf-alert-box is-info">
             <AlertCircle size={15} aria-hidden="true" />
             <div className="mf-alert-content">
-              <strong>Firebase Auth keys not set in .env yet.</strong>
+              <strong>{t("auth.firebaseMissingTitle")}</strong>
               <p style={{ margin: "4px 0 0" }}>
-                Add <code>VITE_FIREBASE_API_KEY</code> and <code>VITE_FIREBASE_PROJECT_ID</code>{" "}
-                from your Firebase project console to enable Email and Google sign-in.
+                {t("auth.firebaseMissingDesc")}
               </p>
               {isDevEnv && (
                 <div className="mf-inline-actions" style={{ marginTop: 8 }}>
@@ -771,7 +772,7 @@ export function AuthModal({
                     disabled={busy}
                     onClick={() => handleDevLogin("user")}
                   >
-                    Dev Preview: Sign In as User
+                    {t("auth.devUserBtn")}
                   </button>
                   <button
                     type="button"
@@ -779,7 +780,7 @@ export function AuthModal({
                     disabled={busy}
                     onClick={() => handleDevLogin("admin")}
                   >
-                    <Shield size={14} aria-hidden="true" /> Dev Preview: Admin
+                    <Shield size={14} aria-hidden="true" /> {t("auth.devAdminBtn")}
                   </button>
                 </div>
               )}
@@ -789,11 +790,11 @@ export function AuthModal({
 
         <div className="mf-auth-legal-links">
           <button type="button" className="mf-link-btn" onClick={onOpenTerms}>
-            Terms &amp; Conditions
+            {t("menu.terms")}
           </button>
           <span aria-hidden="true">·</span>
           <button type="button" className="mf-link-btn" onClick={onOpenPrivacy}>
-            Privacy Policy
+            {t("menu.privacy")}
           </button>
         </div>
       </div>

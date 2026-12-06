@@ -7,6 +7,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import { useToolbarFocusGroup } from "../hooks/useToolbarFocusGroup";
+import { useI18n } from "../i18n/I18nContext";
 import {
   AlignCenter,
   AlignLeft,
@@ -143,6 +144,7 @@ export function FloatingNodeToolbar({
   onDeleteNodes,
   onActivePopoverLockChange,
 }: FloatingNodeToolbarProps) {
+  const { t } = useI18n();
   const [panel, setPanel] = useState<ActivePanel>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
@@ -373,13 +375,13 @@ export function FloatingNodeToolbar({
         <div className="mf-selection-pill">
           <span>
             {isAll
-              ? `All ${selectedNodes.length} nodes selected`
-              : `${selectedNodes.length} nodes selected`}
+              ? t("nodeToolbar.allSelected", { count: selectedNodes.length })
+              : t("nodeToolbar.selectedCount", { count: selectedNodes.length })}
           </span>
           <button
             type="button"
             className="mf-selection-clear"
-            title="Clear multi-selection (Esc)"
+            title={t("nodeToolbar.clearMultiTitle")}
             onClick={onClearMultiSelect}
           >
             <X size={12} aria-hidden="true" /> Esc
@@ -390,17 +392,17 @@ export function FloatingNodeToolbar({
       <div
         ref={toolbarRef}
         role="toolbar"
-        aria-label="Selected node styling and actions"
+        aria-label={t("nodeToolbar.toolbarAria")}
         className="mf-context-toolbar"
         {...({ focusgroup: "toolbar wrap" } as Record<string, string>)}
       >
         {/* Section 1: AI Assistant */}
-        <div role="group" aria-label="AI assistant" className="mf-toolbar-group">
+        <div role="group" aria-label={t("nodeToolbar.aiGroupAria")} className="mf-toolbar-group">
           <button
             type="button"
             className="mf-ctx-btn mf-ctx-btn-ai"
-            aria-label="Open AI Assistant for selected node (Ctrl+Shift+V)"
-            title="AI Assistant (Ctrl+Shift+V)"
+            aria-label={t("nodeToolbar.aiAria")}
+            title={t("nodeToolbar.aiTitle")}
             onClick={() => {
               setPanel(null);
               onOpenLlmChat();
@@ -413,13 +415,13 @@ export function FloatingNodeToolbar({
         <span role="separator" aria-orientation="vertical" className="mf-ctx-sep" />
 
         {/* Section 2: Style & Typography */}
-        <div role="group" aria-label="Style and typography" className="mf-toolbar-group">
+        <div role="group" aria-label={t("nodeToolbar.styleGroupAria")} className="mf-toolbar-group">
           <button
             type="button"
             className="mf-ctx-btn"
-            aria-label={effectiveFill ? "Node fill color picker" : "Node fill color picker (No fill)"}
+            aria-label={effectiveFill ? t("nodeToolbar.fillAria") : t("nodeToolbar.fillNoFillAria")}
             aria-expanded={panel === "color"}
-            title={effectiveFill ? "Choose node fill color" : "Node fill color (No fill)"}
+            title={effectiveFill ? t("nodeToolbar.fillTitle") : t("nodeToolbar.fillNoFillTitle")}
             onClick={() => togglePanel("color")}
           >
             <span
@@ -430,9 +432,9 @@ export function FloatingNodeToolbar({
           <button
             type="button"
             className="mf-ctx-btn"
-            aria-label="Node and edge color picker"
+            aria-label={t("nodeToolbar.edgeColorAria")}
             aria-expanded={panel === "edge-color"}
-            title="Change node & connected edge color"
+            title={t("nodeToolbar.edgeColorTitle")}
             onClick={() => togglePanel("edge-color")}
           >
             <span
@@ -444,9 +446,9 @@ export function FloatingNodeToolbar({
           <button
             type="button"
             className="mf-ctx-btn"
-            aria-label="Node shape and dimensions"
+            aria-label={t("nodeToolbar.shapeAria")}
             aria-expanded={panel === "shape"}
-            title="Node shape & resize presets"
+            title={t("nodeToolbar.shapeTitle")}
             onClick={() => togglePanel("shape")}
           >
             <Shapes size={16} aria-hidden="true" />
@@ -454,9 +456,9 @@ export function FloatingNodeToolbar({
           <button
             type="button"
             className="mf-ctx-btn"
-            aria-label="Typography, formatting and alignment"
+            aria-label={t("nodeToolbar.textAria")}
             aria-expanded={panel === "text"}
-            title="Typography, formatting & alignment"
+            title={t("nodeToolbar.textTitle")}
             onClick={() => togglePanel("text")}
           >
             <Baseline size={16} aria-hidden="true" />
@@ -466,13 +468,13 @@ export function FloatingNodeToolbar({
         <span role="separator" aria-orientation="vertical" className="mf-ctx-sep" />
 
         {/* Section 3: Media, Attachments, Tasks & Connections */}
-        <div role="group" aria-label="Media, tasks and connections" className="mf-toolbar-group">
+        <div role="group" aria-label={t("nodeToolbar.mediaGroupAria")} className="mf-toolbar-group">
           <button
             type="button"
             className="mf-ctx-btn"
-            aria-label="Photo actions"
+            aria-label={t("nodeToolbar.photoAria")}
             aria-expanded={panel === "photo"}
-            title="Photo upload, resize, placement & actions"
+            title={t("nodeToolbar.photoTitle")}
             onClick={() => togglePanel("photo")}
           >
             <ImagePlus size={16} aria-hidden="true" />
@@ -481,8 +483,8 @@ export function FloatingNodeToolbar({
           <button
             type="button"
             className="mf-ctx-btn"
-            aria-label="File attachments and inspector (A)"
-            title="Attachments (A)"
+            aria-label={t("nodeToolbar.attachmentsAria")}
+            title={t("nodeToolbar.attachmentsTitle")}
             onClick={() => {
               setPanel(null);
               onOpenDrawer("attachments");
@@ -494,9 +496,9 @@ export function FloatingNodeToolbar({
           <button
             type="button"
             className="mf-ctx-btn"
-            aria-label="Checklist actions"
+            aria-label={t("nodeToolbar.tasksAria")}
             aria-expanded={panel === "tasks"}
-            title="Checklist & task actions"
+            title={t("nodeToolbar.tasksTitle")}
             onClick={() => togglePanel("tasks")}
           >
             <CheckSquare size={16} aria-hidden="true" />
@@ -506,23 +508,23 @@ export function FloatingNodeToolbar({
             className="mf-ctx-btn"
             aria-label={
               !canCrossLink
-                ? "Select 1 or 2 nodes to draw a cross-link"
+                ? t("nodeToolbar.crossLinkNeedTwo")
                 : selectedNodes.length === 2
-                ? "Connect selected nodes with cross-link (Alt+X)"
+                ? t("nodeToolbar.crossLinkConnectTwo")
                 : isCrossLinkMode
-                ? "Cancel cross-link mode (Esc)"
-                : "Draw cross-link (Alt+X)"
+                ? t("nodeToolbar.crossLinkCancel")
+                : t("nodeToolbar.crossLinkDraw")
             }
             aria-pressed={selectedNodes.length === 1 ? isCrossLinkMode : undefined}
             aria-disabled={!canCrossLink ? "true" : undefined}
             title={
               !canCrossLink
-                ? "Select 1 or 2 nodes to connect"
+                ? t("nodeToolbar.crossLinkNeedTwoTitle")
                 : selectedNodes.length === 2
-                ? "Connect these 2 nodes with cross-link (Alt+X)"
+                ? t("nodeToolbar.crossLinkConnectTwoTitle")
                 : isCrossLinkMode
-                ? "Cancel cross-link mode (Esc)"
-                : "Draw cross-link arrow (Alt+X)"
+                ? t("nodeToolbar.crossLinkCancel")
+                : t("nodeToolbar.crossLinkDrawTitle")
             }
             onClick={() => canCrossLink && onToggleCrossLink()}
           >
@@ -533,12 +535,12 @@ export function FloatingNodeToolbar({
         <span role="separator" aria-orientation="vertical" className="mf-ctx-sep" />
 
         {/* Section 4: Notes & More Actions */}
-        <div role="group" aria-label="Notes and more actions" className="mf-toolbar-group">
+        <div role="group" aria-label={t("nodeToolbar.notesGroupAria")} className="mf-toolbar-group">
           <button
             type="button"
             className="mf-ctx-btn"
-            aria-label={hasNotes ? "Extended notes (has notes) (A)" : "Extended notes (A)"}
-            title="Extended Notes (A)"
+            aria-label={hasNotes ? t("nodeToolbar.notesHasAria") : t("nodeToolbar.notesAria")}
+            title={t("nodeToolbar.notesTitle")}
             onClick={() => {
               setPanel(null);
               onOpenDrawer("notes");
@@ -551,10 +553,10 @@ export function FloatingNodeToolbar({
             ref={moreBtnRef}
             type="button"
             className="mf-ctx-btn"
-            aria-label="More node actions"
+            aria-label={t("nodeToolbar.moreAria")}
             aria-haspopup="menu"
             aria-expanded={panel === "more"}
-            title="More actions"
+            title={t("nodeToolbar.moreTitle")}
             onClick={() => togglePanel("more")}
             onKeyDown={handleMoreTriggerKeyDown}
           >
@@ -567,23 +569,27 @@ export function FloatingNodeToolbar({
       {panel === "color" && (
         <div className="mf-ctx-popover">
           <div className="mf-ctx-popover-title">
-            <span>{isMulti ? `Color for ${selectedNodes.length} Selected Nodes` : "Node Colors"}</span>
+            <span>
+              {isMulti
+                ? t("nodeToolbar.colorForNodes", { count: selectedNodes.length })
+                : t("nodeToolbar.colorTitle")}
+            </span>
             <button
               type="button"
               className="mf-chip-btn mf-popover-reset"
-              title="Reset to theme branch color"
+              title={t("nodeToolbar.resetThemeColorTitle")}
               onClick={onResetColors}
             >
-              <RotateCcw size={12} aria-hidden="true" /> Auto
+              <RotateCcw size={12} aria-hidden="true" /> {t("common.auto")}
             </button>
           </div>
 
           <div className="mf-swatch-grid mf-swatch-grid-fill">
-            <label className="mf-swatch mf-swatch-picker" title="Custom color">
+            <label className="mf-swatch mf-swatch-picker" title={t("nodeToolbar.customColor")}>
               <Pipette size={14} aria-hidden="true" />
               <input
                 type="color"
-                aria-label="Custom fill color"
+                aria-label={t("nodeToolbar.customFillAria")}
                 value={pickerFillValue}
                 onChange={(e) =>
                   onSetColors({
@@ -596,9 +602,9 @@ export function FloatingNodeToolbar({
             <button
               type="button"
               className={`mf-swatch mf-swatch-no-fill ${!effectiveFill ? "is-selected" : ""}`}
-              aria-label="No fill"
+              aria-label={t("canvas.noFill")}
               aria-pressed={!effectiveFill}
-              title="No fill"
+              title={t("canvas.noFill")}
               onClick={() => onSetColors({ color: "none" })}
             />
             {NODE_PALETTE_SWATCHES.map((swatch) => (
@@ -608,7 +614,7 @@ export function FloatingNodeToolbar({
                 className={`mf-swatch ${
                   effectiveFill?.toLowerCase() === swatch.toLowerCase() ? "is-selected" : ""
                 }`}
-                aria-label={`Fill color ${swatch}`}
+                aria-label={t("nodeToolbar.fillSwatchAria", { color: swatch })}
                 style={{ background: swatch }}
                 onClick={() =>
                   onSetColors({
@@ -628,25 +634,25 @@ export function FloatingNodeToolbar({
           <div className="mf-ctx-popover-title">
             <span>
               {isMulti
-                ? `Node + Edge Color (${selectedNodes.length} Nodes)`
-                : "Node & Connected Edge Color"}
+                ? t("nodeToolbar.edgeColorNodes", { count: selectedNodes.length })
+                : t("nodeToolbar.edgeColorTitleSingle")}
             </span>
             <button
               type="button"
               className="mf-chip-btn mf-popover-reset"
-              title="Reset to theme branch color"
+              title={t("nodeToolbar.resetThemeColorTitle")}
               onClick={onResetColors}
             >
-              <RotateCcw size={12} aria-hidden="true" /> Auto
+              <RotateCcw size={12} aria-hidden="true" /> {t("common.auto")}
             </button>
           </div>
 
           <div className="mf-swatch-grid">
-            <label className="mf-swatch mf-swatch-picker" title="Custom color">
+            <label className="mf-swatch mf-swatch-picker" title={t("nodeToolbar.customColor")}>
               <Pipette size={14} aria-hidden="true" />
               <input
                 type="color"
-                aria-label="Custom border and edge color"
+                aria-label={t("nodeToolbar.customEdgeAria")}
                 value={pickerEdgeValue}
                 onChange={(e) => {
                   const v = e.target.value;
@@ -659,7 +665,7 @@ export function FloatingNodeToolbar({
                 key={swatch}
                 type="button"
                 className="mf-swatch"
-                aria-label={`Border and edge color ${swatch}`}
+                aria-label={t("nodeToolbar.edgeSwatchAria", { color: swatch })}
                 style={{ background: swatch }}
                 onClick={() =>
                   onSetColors({
@@ -675,59 +681,59 @@ export function FloatingNodeToolbar({
 
       {panel === "text" && (
         <div className="mf-ctx-popover" style={{ minWidth: 300 }}>
-          <div className="mf-ctx-popover-title">Typography &amp; Alignment</div>
+          <div className="mf-ctx-popover-title">{t("nodeToolbar.typographyTitle")}</div>
 
-          <div className="mf-ctx-popover-sub">Formatting</div>
+          <div className="mf-ctx-popover-sub">{t("nodeToolbar.formatting")}</div>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
             <button
               type="button"
               className={`mf-chip-btn ${isBold ? "is-active" : ""}`}
               aria-pressed={isBold}
-              title="Toggle Bold (**text**)"
+              title={t("nodeToolbar.boldTitle")}
               onClick={() => onToggleFormatting("**")}
             >
-              <Bold size={13} aria-hidden="true" /> Bold
+              <Bold size={13} aria-hidden="true" /> {t("nodeToolbar.bold")}
             </button>
             <button
               type="button"
               className={`mf-chip-btn ${isItalic ? "is-active" : ""}`}
               aria-pressed={isItalic}
-              title="Toggle Italic (*text*)"
+              title={t("nodeToolbar.italicTitle")}
               onClick={() => onToggleFormatting("*")}
             >
-              <Italic size={13} aria-hidden="true" /> Italic
+              <Italic size={13} aria-hidden="true" /> {t("nodeToolbar.italic")}
             </button>
             <button
               type="button"
               className={`mf-chip-btn ${isStrike ? "is-active" : ""}`}
               aria-pressed={isStrike}
-              title="Toggle Strikethrough (~~text~~)"
+              title={t("nodeToolbar.strikeTitle")}
               onClick={() => onToggleFormatting("~~")}
             >
-              <Strikethrough size={13} aria-hidden="true" /> Strike
+              <Strikethrough size={13} aria-hidden="true" /> {t("nodeToolbar.strike")}
             </button>
             <button
               type="button"
               className={`mf-chip-btn ${isCode ? "is-active" : ""}`}
               aria-pressed={isCode}
-              title="Toggle Inline Code (`text`)"
+              title={t("nodeToolbar.codeTitle")}
               onClick={() => onToggleFormatting("`")}
             >
-              <Code size={13} aria-hidden="true" /> Code
+              <Code size={13} aria-hidden="true" /> {t("nodeToolbar.code")}
             </button>
           </div>
 
-          <div className="mf-ctx-popover-sub">Alignment</div>
+          <div className="mf-ctx-popover-sub">{t("nodeToolbar.alignment")}</div>
           <div
             role="group"
-            aria-label="Text alignment"
+            aria-label={t("nodeToolbar.textAlignAria")}
             style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}
           >
             {(
               [
-                { id: "left", label: "Left", shortcut: "Shift+Ctrl+L", Icon: AlignLeft },
-                { id: "center", label: "Center", shortcut: "Shift+Ctrl+E", Icon: AlignCenter },
-                { id: "right", label: "Right", shortcut: "Shift+Ctrl+R", Icon: AlignRight },
+                { id: "left", label: t("common.left"), shortcut: "Shift+Ctrl+L", Icon: AlignLeft },
+                { id: "center", label: t("common.center"), shortcut: "Shift+Ctrl+E", Icon: AlignCenter },
+                { id: "right", label: t("common.right"), shortcut: "Shift+Ctrl+R", Icon: AlignRight },
               ] as const
             ).map(({ id, label, shortcut, Icon }) => (
               <button
@@ -735,7 +741,7 @@ export function FloatingNodeToolbar({
                 type="button"
                 className={`mf-chip-btn ${currentAlign === id ? "is-active" : ""}`}
                 aria-pressed={currentAlign === id}
-                title={`Align ${label} (${shortcut})`}
+                title={t("nodeToolbar.alignTitle", { align: label, shortcut })}
                 onClick={() => onSetAlign(id)}
               >
                 <Icon size={13} aria-hidden="true" /> {label}
@@ -745,15 +751,15 @@ export function FloatingNodeToolbar({
 
           <div className="mf-font-slider-header">
             <label htmlFor="mf-font-size-slider" className="mf-ctx-popover-sub" style={{ marginBottom: 0 }}>
-              Font Size
+              {t("nodeToolbar.fontSize")}
             </label>
             <button
               type="button"
               className="mf-chip-btn"
-              title="Reset font size to default"
+              title={t("nodeToolbar.fontResetTitle")}
               onClick={() => onSetFontSize("reset")}
             >
-              <RotateCcw size={11} aria-hidden="true" /> Reset
+              <RotateCcw size={11} aria-hidden="true" /> {t("common.reset")}
             </button>
           </div>
           <div className="mf-font-slider-row">
@@ -765,7 +771,7 @@ export function FloatingNodeToolbar({
               max={34}
               step={1}
               value={currentFont}
-              aria-valuetext={`${currentFont} pixels`}
+              aria-valuetext={t("nodeToolbar.fontPixels", { size: currentFont })}
               style={
                 {
                   "--attr-min": 10,
@@ -784,13 +790,13 @@ export function FloatingNodeToolbar({
         <div
           ref={moreMenuRef}
           role="menu"
-          aria-label="More node actions"
+          aria-label={t("nodeToolbar.moreAria")}
           className="mf-ctx-popover mf-ctx-more-popover"
           onKeyDown={handleMoreMenuKeyDown}
         >
           {!isMulti && (
             <>
-              <div className="mf-ctx-popover-sub">Create</div>
+              <div className="mf-ctx-popover-sub">{t("nodeToolbar.create")}</div>
               <div className="mf-ctx-menu-list">
                 <button
                   type="button"
@@ -802,7 +808,7 @@ export function FloatingNodeToolbar({
                   }}
                 >
                   <GitBranchPlus size={14} aria-hidden="true" />
-                  <span>Add Child</span>
+                  <span>{t("nodeToolbar.addChild")}</span>
                   <span className="mf-ctx-menu-hint" aria-hidden="true">
                     Tab
                   </span>
@@ -817,7 +823,7 @@ export function FloatingNodeToolbar({
                   }}
                 >
                   <CornerDownRight size={14} aria-hidden="true" />
-                  <span>Add Sibling</span>
+                  <span>{t("nodeToolbar.addSibling")}</span>
                   <span className="mf-ctx-menu-hint" aria-hidden="true">
                     Enter
                   </span>
@@ -832,7 +838,7 @@ export function FloatingNodeToolbar({
                   }}
                 >
                   <GitFork size={14} aria-hidden="true" />
-                  <span>Insert Parent</span>
+                  <span>{t("nodeToolbar.insertParent")}</span>
                   <span className="mf-ctx-menu-hint" aria-hidden="true">
                     Shift+Tab
                   </span>
@@ -844,14 +850,14 @@ export function FloatingNodeToolbar({
 
           {!isMulti && primary.parentId !== null && moveCapabilities && (
             <>
-              <div className="mf-ctx-popover-sub">Move Node</div>
+              <div className="mf-ctx-popover-sub">{t("nodeToolbar.moveNode")}</div>
               <div className="mf-ctx-move-grid">
                 <button
                   type="button"
                   role="menuitem"
                   className="mf-chip-btn"
-                  aria-label="Move node up among siblings (Ctrl+Up)"
-                  title="Move up (Ctrl+Up)"
+                  aria-label={t("nodeToolbar.moveUpAria")}
+                  title={t("nodeToolbar.moveUpTitle")}
                   aria-disabled={!moveCapabilities.canMoveUp ? "true" : undefined}
                   onClick={() => moveCapabilities.canMoveUp && onMoveNode("up")}
                 >
@@ -861,8 +867,8 @@ export function FloatingNodeToolbar({
                   type="button"
                   role="menuitem"
                   className="mf-chip-btn"
-                  aria-label="Move node down among siblings (Ctrl+Down)"
-                  title="Move down (Ctrl+Down)"
+                  aria-label={t("nodeToolbar.moveDownAria")}
+                  title={t("nodeToolbar.moveDownTitle")}
                   aria-disabled={!moveCapabilities.canMoveDown ? "true" : undefined}
                   onClick={() => moveCapabilities.canMoveDown && onMoveNode("down")}
                 >
@@ -872,8 +878,8 @@ export function FloatingNodeToolbar({
                   type="button"
                   role="menuitem"
                   className="mf-chip-btn"
-                  aria-label="Move node left of parent (Ctrl+Left)"
-                  title="Move left (Ctrl+Left)"
+                  aria-label={t("nodeToolbar.moveLeftAria")}
+                  title={t("nodeToolbar.moveLeftTitle")}
                   aria-disabled={!moveCapabilities.canMoveLeft ? "true" : undefined}
                   onClick={() => moveCapabilities.canMoveLeft && onMoveNode("left")}
                 >
@@ -883,8 +889,8 @@ export function FloatingNodeToolbar({
                   type="button"
                   role="menuitem"
                   className="mf-chip-btn"
-                  aria-label="Move node right of parent (Ctrl+Right)"
-                  title="Move right (Ctrl+Right)"
+                  aria-label={t("nodeToolbar.moveRightAria")}
+                  title={t("nodeToolbar.moveRightTitle")}
                   aria-disabled={!moveCapabilities.canMoveRight ? "true" : undefined}
                   onClick={() => moveCapabilities.canMoveRight && onMoveNode("right")}
                 >
@@ -895,7 +901,7 @@ export function FloatingNodeToolbar({
             </>
           )}
 
-          <div className="mf-ctx-popover-sub">Node Actions</div>
+          <div className="mf-ctx-popover-sub">{t("nodeToolbar.nodeActions")}</div>
           <div className="mf-ctx-menu-list">
             <button
               type="button"
@@ -907,7 +913,7 @@ export function FloatingNodeToolbar({
               }}
             >
               <Smile size={14} aria-hidden="true" />
-              <span>Stickers</span>
+              <span>{t("nodeToolbar.stickers")}</span>
               <span className="mf-ctx-menu-hint" aria-hidden="true">
                 Shift+S
               </span>
@@ -924,7 +930,7 @@ export function FloatingNodeToolbar({
               }}
             >
               <Unlink size={14} aria-hidden="true" />
-              <span>Detach to Root</span>
+              <span>{t("nodeToolbar.detachToRoot")}</span>
               <span className="mf-ctx-menu-hint" aria-hidden="true">
                 D
               </span>
@@ -936,7 +942,7 @@ export function FloatingNodeToolbar({
               onClick={() => onBatchCollapse(true)}
             >
               <FolderMinus size={14} aria-hidden="true" />
-              <span>Fold Branch</span>
+              <span>{t("nodeToolbar.foldBranch")}</span>
             </button>
             <button
               type="button"
@@ -945,7 +951,7 @@ export function FloatingNodeToolbar({
               onClick={() => onBatchCollapse(false)}
             >
               <FolderPlus size={14} aria-hidden="true" />
-              <span>Unfold Branch</span>
+              <span>{t("nodeToolbar.unfoldBranch")}</span>
             </button>
             <button
               type="button"
@@ -957,7 +963,7 @@ export function FloatingNodeToolbar({
               }}
             >
               <CopyPlus size={14} aria-hidden="true" />
-              <span>Duplicate</span>
+              <span>{t("nodeToolbar.duplicate")}</span>
             </button>
           </div>
 
@@ -974,7 +980,7 @@ export function FloatingNodeToolbar({
               }}
             >
               <Trash2 size={14} aria-hidden="true" />
-              <span>Delete</span>
+              <span>{t("common.delete")}</span>
               <span className="mf-ctx-menu-hint" aria-hidden="true">
                 Backspace
               </span>
@@ -985,14 +991,14 @@ export function FloatingNodeToolbar({
 
       {panel === "shape" && (
         <div className="mf-ctx-popover" style={{ minWidth: 336 }}>
-          <div className="mf-ctx-popover-title">Shape &amp; Node Dimensions</div>
+          <div className="mf-ctx-popover-title">{t("nodeToolbar.shapeAndDims")}</div>
           <div className="mf-preview-chip-grid mf-preview-chip-grid-4" style={{ marginBottom: 12 }}>
             {(
               [
-                { id: "rounded", label: "Rounded" },
-                { id: "card", label: "Card" },
-                { id: "underline", label: "Underline" },
-                { id: "cloud", label: "Cloud" },
+                { id: "rounded", label: t("nodeToolbar.shapeRounded") },
+                { id: "card", label: t("nodeToolbar.shapeCard") },
+                { id: "underline", label: t("nodeToolbar.shapeUnderline") },
+                { id: "cloud", label: t("nodeToolbar.shapeCloud") },
               ] as const
             ).map((sh) => (
               <button
@@ -1040,15 +1046,15 @@ export function FloatingNodeToolbar({
 
           <div className="mf-ctx-popover-title">
             <Maximize2 size={11} style={{ marginRight: 4 }} aria-hidden="true" />
-            Node Width (or drag corner handle)
+            {t("nodeToolbar.nodeWidth")}
           </div>
           <div className="mf-preview-chip-grid mf-preview-chip-grid-4">
             {(
               [
-                { id: "auto", label: "Auto Fit", sub: "Hug", active: !currentWidth },
-                { id: 180, label: "Compact", sub: "180px", active: currentWidth === 180 },
-                { id: 280, label: "Medium", sub: "280px", active: currentWidth === 280 },
-                { id: 400, label: "Wide", sub: "400px", active: currentWidth === 400 },
+                { id: "auto", label: t("nodeToolbar.widthAuto"), sub: t("nodeToolbar.widthHug"), active: !currentWidth },
+                { id: 180, label: t("nodeToolbar.widthCompact"), sub: "180px", active: currentWidth === 180 },
+                { id: 280, label: t("nodeToolbar.widthMedium"), sub: "280px", active: currentWidth === 280 },
+                { id: 400, label: t("nodeToolbar.widthWide"), sub: "400px", active: currentWidth === 400 },
               ] as const
             ).map((opt) => (
               <button
@@ -1113,24 +1119,24 @@ export function FloatingNodeToolbar({
 
       {panel === "tasks" && (
         <div className="mf-ctx-popover">
-          <div className="mf-ctx-popover-title">Checklist Actions</div>
+          <div className="mf-ctx-popover-title">{t("nodeToolbar.checklistTitle")}</div>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
             <button type="button" className="mf-chip-btn" onClick={onAddTaskItem}>
-              + Add Task Line
+              {t("nodeToolbar.addTaskLine")}
             </button>
             <button
               type="button"
               className="mf-chip-btn"
               onClick={() => onToggleAllTasks(true)}
             >
-              Check All Tasks
+              {t("nodeToolbar.checkAllTasks")}
             </button>
             <button
               type="button"
               className="mf-chip-btn"
               onClick={() => onToggleAllTasks(false)}
             >
-              Uncheck All Tasks
+              {t("nodeToolbar.uncheckAllTasks")}
             </button>
           </div>
         </div>
@@ -1139,7 +1145,12 @@ export function FloatingNodeToolbar({
       {panel === "photo" && (
         <div className="mf-ctx-popover" style={{ minWidth: 290 }}>
           <div className="mf-ctx-popover-title">
-            Photo Actions ({totalPhotos} on {isMulti ? `${selectedNodes.length} nodes` : "node"})
+            {isMulti
+              ? t("nodeToolbar.photoCountOnNodes", {
+                  photos: totalPhotos,
+                  count: selectedNodes.length,
+                })
+              : t("nodeToolbar.photoCountSingle", { photos: totalPhotos })}
           </div>
 
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
@@ -1151,7 +1162,7 @@ export function FloatingNodeToolbar({
                 onOpenImagePicker();
               }}
             >
-              <ImagePlus size={12} aria-hidden="true" /> Add / Upload Photo (I)
+              <ImagePlus size={12} aria-hidden="true" /> {t("nodeToolbar.addUploadPhoto")}
             </button>
             {firstPhoto && !isMulti && (
               <button
@@ -1162,14 +1173,14 @@ export function FloatingNodeToolbar({
                   onOpenPhotoLightbox(firstPhoto);
                 }}
               >
-                <Eye size={12} aria-hidden="true" /> Full Preview
+                <Eye size={12} aria-hidden="true" /> {t("nodeToolbar.fullPreview")}
               </button>
             )}
           </div>
 
           {totalPhotos > 0 && (
             <>
-              <div className="mf-ctx-popover-sub">Photo Size</div>
+              <div className="mf-ctx-popover-sub">{t("nodeToolbar.photoSize")}</div>
               <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginBottom: 8 }}>
                 {[120, 200, 280, 380].map((w) => (
                   <button
@@ -1183,39 +1194,39 @@ export function FloatingNodeToolbar({
                 ))}
               </div>
 
-              <div className="mf-ctx-popover-sub">Placement &amp; Fit</div>
+              <div className="mf-ctx-popover-sub">{t("nodeToolbar.placementFit")}</div>
               <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginBottom: 8 }}>
                 <button
                   type="button"
                   className={`mf-chip-btn ${firstPhoto?.position !== "bottom" ? "is-active" : ""}`}
                   onClick={() => onUpdatePhotoProps({ position: "top" })}
                 >
-                  Above Text
+                  {t("nodeToolbar.aboveText")}
                 </button>
                 <button
                   type="button"
                   className={`mf-chip-btn ${firstPhoto?.position === "bottom" ? "is-active" : ""}`}
                   onClick={() => onUpdatePhotoProps({ position: "bottom" })}
                 >
-                  Below Text
+                  {t("nodeToolbar.belowText")}
                 </button>
                 <button
                   type="button"
                   className={`mf-chip-btn ${firstPhoto?.fit !== "cover" ? "is-active" : ""}`}
                   onClick={() => onUpdatePhotoProps({ fit: "contain" })}
                 >
-                  Contain
+                  {t("nodeToolbar.contain")}
                 </button>
                 <button
                   type="button"
                   className={`mf-chip-btn ${firstPhoto?.fit === "cover" ? "is-active" : ""}`}
                   onClick={() => onUpdatePhotoProps({ fit: "cover", height: 140 })}
                 >
-                  Crop Cover
+                  {t("nodeToolbar.cropCover")}
                 </button>
               </div>
 
-              <div className="mf-ctx-popover-sub">Photo Alignment</div>
+              <div className="mf-ctx-popover-sub">{t("nodeToolbar.photoAlign")}</div>
               <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginBottom: 8 }}>
                 {(["left", "center", "right"] as const).map((al) => (
                   <button
@@ -1224,17 +1235,17 @@ export function FloatingNodeToolbar({
                     className={`mf-chip-btn ${(firstPhoto?.align || "left") === al ? "is-active" : ""}`}
                     onClick={() => onUpdatePhotoProps({ align: al })}
                   >
-                    {al}
+                    {t(al === "left" ? "common.left" : al === "center" ? "common.center" : "common.right")}
                   </button>
                 ))}
               </div>
 
-              <div className="mf-ctx-popover-sub">Caption</div>
+              <div className="mf-ctx-popover-sub">{t("nodeToolbar.caption")}</div>
               <div style={{ display: "flex", gap: 6, marginBottom: 8 }}>
                 <input
                   type="text"
                   value={captionDraft}
-                  placeholder="Photo caption…"
+                  placeholder={t("nodeToolbar.captionPlaceholder")}
                   onChange={(e) => setCaptionDraft(e.target.value)}
                   onKeyDown={(e) => {
                     e.stopPropagation();
@@ -1259,7 +1270,7 @@ export function FloatingNodeToolbar({
                     onUpdatePhotoProps({ caption: captionDraft.trim() || undefined })
                   }
                 >
-                  Save
+                  {t("common.save")}
                 </button>
               </div>
 
@@ -1271,7 +1282,7 @@ export function FloatingNodeToolbar({
                   setPanel(null);
                 }}
               >
-                <Trash2 size={12} aria-hidden="true" /> Remove Photo(s)
+                <Trash2 size={12} aria-hidden="true" /> {t("nodeToolbar.removePhotos")}
               </button>
             </>
           )}

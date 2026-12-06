@@ -15,12 +15,18 @@
         document.querySelector('meta[name="color-scheme"]').content =
           localStorage.getItem("color-scheme") ?? "light dark";
       } catch {}
+      try {
+        var lmLoc = localStorage.getItem("lm_locale");
+        if (lmLoc === "en" || lmLoc === "my" || lmLoc === "th" || lmLoc === "ja" || lmLoc === "zh-Hans") {
+          document.documentElement.lang = lmLoc;
+        }
+      } catch {}
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+JP:wght@400;500;600;700&family=Noto+Sans+Myanmar:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap"
     />
     <title>LazyMindmap — Keyboard-First Rich Mind Mapping</title>
   </head>

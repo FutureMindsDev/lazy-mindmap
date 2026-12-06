@@ -4,10 +4,10 @@
 :root {
   color-scheme: light dark;
 
-  --font-ui: "Instrument Sans", "Helvetica Neue", Helvetica, sans-serif;
-  --font-display: "Instrument Serif", "Iowan Old Style", Georgia, serif;
+  --font-ui: "Instrument Sans", "Noto Sans Myanmar", "Noto Sans Thai", "Noto Sans JP", "Noto Sans SC", "Helvetica Neue", Helvetica, sans-serif;
+  --font-display: "Instrument Serif", "Noto Sans Myanmar", "Noto Sans Thai", "Noto Sans JP", "Noto Sans SC", "Iowan Old Style", Georgia, serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-  --font-node: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-node: Inter, "Noto Sans Myanmar", "Noto Sans Thai", "Noto Sans JP", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
   --dur-1: 120ms;
   --dur-2: 200ms;
@@ -6359,4 +6359,69 @@ dialog.mf-onboarding-coach[open] {
   .mf-menu-label {
     display: none;
   }
+}
+
+/* Language Switcher & Multi-Script Typography Safeguards (Burmese/Thai diacritics & CJK) */
+.mf-language-row {
+  margin-top: 8px;
+}
+
+.mf-language-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mf-language-select {
+  min-inline-size: 136px;
+}
+
+:where(body, .mf-dialog, .mf-side-drawer, .mf-llm-drawer) {
+  font-size-adjust: from-font;
+}
+
+@supports not (font-size-adjust: from-font) {
+  :where(:lang(my), :lang(th)) .mf-dialog-body,
+  :where(:lang(my), :lang(th)) .mf-menu-body {
+    line-height: 1.65;
+  }
+}
+
+:where(:lang(my), :lang(th)) body {
+  line-height: 1.6;
+}
+
+:where(:lang(my), :lang(th)) :is(
+  .mf-btn,
+  .mf-chip-btn,
+  .mf-sync-pill,
+  .mf-account-pill,
+  .mf-menu-tab,
+  .mf-menu-item-btn,
+  .mf-select,
+  .mf-ctx-btn,
+  .mf-selection-pill,
+  .mf-search-result-badge,
+  .mf-pill-badge,
+  .mf-status-pill,
+  .mf-dialog-header h2,
+  .mf-onboarding-header h2
+) {
+  line-height: 1.5;
+}
+
+:where(:lang(my), :lang(th)) :is(.mf-sync-pill, .mf-account-pill, .mf-chip-btn, .mf-menu-tab, .mf-select) {
+  padding-block: 5px;
+}
+
+:where(:lang(ja), :lang(zh-Hans)) :is(
+  .mf-btn,
+  .mf-chip-btn,
+  .mf-sync-pill,
+  .mf-account-pill,
+  .mf-menu-tab,
+  .mf-menu-item-btn,
+  .mf-select
+) {
+  line-height: 1.38;
 }
