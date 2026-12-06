@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FileUp, ImagePlus, Trash2, X } from "lucide-react";
 import type { MindMapNode } from "../types/mindmap";
 import { renderRichNodeContent } from "../utils/llmMathNormalizer";
@@ -28,17 +28,30 @@ export function NodeSideDrawer({
 }: NodeSideDrawerProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const notesRef = useRef<HTMLTextAreaElement>(null);
+  const notesSectionRef = useRef<HTMLDivElement>(null);
   const attachmentsSectionRef = useRef<HTMLDivElement>(null);
+  const [isNotesOpen, setIsNotesOpen] = useState(false);
+
+  useEffect(() => {
+    setIsNotesOpen(false);
+  }, [node.id]);
 
   useEffect(() => {
     if (!focusSection) return;
-    if (focusSection === "notes" && notesRef.current) {
-      notesRef.current.scrollIntoView({ block: "nearest", behavior: "smooth" });
-      notesRef.current.focus();
+    if (focusSection === "notes" && notesSectionRef.current) {
+      notesSectionRef.current.scrollIntoView({ block: "nearest", behavior: "smooth" });
     } else if (focusSection === "attachments" && attachmentsSectionRef.current) {
       attachmentsSectionRef.current.scrollIntoView({ block: "nearest", behavior: "smooth" });
     }
   }, [focusSection, node.id]);
+
+  const handleToggleNotes = () => {
+    const next = !isNotesOpen;
+    setIsNotesOpen(next);
+    if (next) {
+      requestAnimationFrame(() => notesRef.current?.focus());
+    }
+  };
 
   return (
     <aside className="mf-side-drawer" aria-label="Node Notes and Attachments">
@@ -81,19 +94,28 @@ export function NodeSideDrawer({
           />
         </div>
 
-        <div>
-          <label htmlFor="drawer-node-notes" style={{ fontWeight: 600, fontSize: "0.84rem" }}>
+        <div ref={notesSectionRef}>
+          <button
+            type="button"
+            className="mf-drawer-notes-toggle"
+            aria-expanded={isNotesOpen}
+            aria-controls="drawer-node-notes"
+            onClick={handleToggleNotes}
+          >
             Extended Side Notes (Markdown &amp; LaTeX)
-          </label>
-          <textarea
-            ref={notesRef}
-            id="drawer-node-notes"
-            className="mf-drawer-textarea"
-            style={{ marginTop: 6, minHeight: 96 }}
-            placeholder="Write detailed study notes, derivations, or links here..."
-            value={node.notes || ""}
-            onChange={(e) => onUpdateNotes(node.id, e.target.value)}
-          />
+          </button>
+          {isNotesOpen && (
+            <textarea
+              ref={notesRef}
+              id="drawer-node-notes"
+              aria-label="Extended Side Notes (Markdown & LaTeX)"
+              className="mf-drawer-textarea"
+              style={{ marginTop: 6, minHeight: 96 }}
+              placeholder="Write detailed study notes, derivations, or links here..."
+              value={node.notes || ""}
+              onChange={(e) => onUpdateNotes(node.id, e.target.value)}
+            />
+          )}
         </div>
 
         <div>
