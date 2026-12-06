@@ -779,27 +779,27 @@ function getThemeVars(isDark: boolean): Record<string, string> {
     const cs = getComputedStyle(document.documentElement);
     const read = (name: string, fallback: string) => cs.getPropertyValue(name).trim() || fallback;
     return {
-      "--bg-canvas": read("--bg-canvas", isDark ? "#0b1120" : "#f4f7fb"),
-      "--bg-surface": read("--bg-surface", isDark ? "#131c31" : "#ffffff"),
-      "--bg-elevated": read("--bg-elevated", isDark ? "#1e293b" : "#f1f5f9"),
-      "--text-primary": read("--text-primary", isDark ? "#f1f5f9" : "#0f172a"),
-      "--text-muted": read("--text-muted", isDark ? "#94a3b8" : "#475569"),
-      "--border-color": read("--border-color", isDark ? "#334155" : "#cbd5e1"),
+      "--bg-canvas": read("--bg-canvas", isDark ? "#0b1120" : "#e8eaed"),
+      "--bg-surface": read("--bg-surface", isDark ? "#131c31" : "#f8f9fa"),
+      "--bg-elevated": read("--bg-elevated", isDark ? "#1e293b" : "#e2e5e9"),
+      "--text-primary": read("--text-primary", isDark ? "#f1f5f9" : "#181a1f"),
+      "--text-muted": read("--text-muted", isDark ? "#94a3b8" : "#5a606c"),
+      "--border-color": read("--border-color", isDark ? "#334155" : "#d4d8df"),
       "--accent-color": read("--accent-color", isDark ? "#60a5fa" : "#2563eb"),
-      "--dot-color": read("--dot-color", isDark ? "#1e293b" : "#cbd5e1"),
-      "--grid-line-color": read("--grid-line-color", isDark ? "#172033" : "#e2e8f0"),
+      "--dot-color": read("--dot-color", isDark ? "#1e293b" : "#c0c6d0"),
+      "--grid-line-color": read("--grid-line-color", isDark ? "#172033" : "#dcdfe5"),
     };
   }
   return {
-    "--bg-canvas": isDark ? "#0b1120" : "#f4f7fb",
-    "--bg-surface": isDark ? "#131c31" : "#ffffff",
-    "--bg-elevated": isDark ? "#1e293b" : "#f1f5f9",
-    "--text-primary": isDark ? "#f1f5f9" : "#0f172a",
-    "--text-muted": isDark ? "#94a3b8" : "#475569",
-    "--border-color": isDark ? "#334155" : "#cbd5e1",
+    "--bg-canvas": isDark ? "#0b1120" : "#e8eaed",
+    "--bg-surface": isDark ? "#131c31" : "#f8f9fa",
+    "--bg-elevated": isDark ? "#1e293b" : "#e2e5e9",
+    "--text-primary": isDark ? "#f1f5f9" : "#181a1f",
+    "--text-muted": isDark ? "#94a3b8" : "#5a606c",
+    "--border-color": isDark ? "#334155" : "#d4d8df",
     "--accent-color": isDark ? "#60a5fa" : "#2563eb",
-    "--dot-color": isDark ? "#1e293b" : "#cbd5e1",
-    "--grid-line-color": isDark ? "#172033" : "#e2e8f0",
+    "--dot-color": isDark ? "#1e293b" : "#c0c6d0",
+    "--grid-line-color": isDark ? "#172033" : "#dcdfe5",
   };
 }
 
