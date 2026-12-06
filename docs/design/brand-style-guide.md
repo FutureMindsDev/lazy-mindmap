@@ -19,29 +19,29 @@
     - Deep Teal beanie/scarf, branch nodes & AI audio/text cues: `#0F766E` (light) / `#2DD4BF` (dark)
     - **No orange or violet** anywhere in the mascot, props, or backgrounds.
 
-### 1.1 Google Flow Generation Prompts (Ready to Paste)
-Use these prompts in **Google Flow** to generate or refine concepts before exporting/vectorizing into the SVG/PNG deliverables below:
+### 1.1 Google Flow Source Assets (4 Generated PNGs Only)
+LazyMindmap requires **exactly 4 Google Flow source PNGs** in `src/assets/`. **Never** draw or invent replacement SVGs from scratch — derive, downscale, and optimize every web/favicon/PWA asset directly from these 4 files (and remove the raw unoptimized `1024×1024` `.png` copies once optimized outputs are verified so Vite never bundles multi-MB PNGs):
 
-1. **Primary Logo Mark & Favicon (`lazy-bear-mark.svg`, `favicon.svg`):**
+1. **`src/assets/favicon.png` (App & PWA Icon Source):**
    > *"Minimalist flat vector mascot icon of a cute relaxed sleepy brown bear lounging lazily on a curved mind-map branch with two simple connected node dots, wearing a cozy deep teal beanie (#0F766E), cocoa-brown fur (#8B6B4F), cream muzzle (#F3E9DC), tiny deep teal soundwave and text-sparkle cue floating gently above, rounded friendly geometric shapes, bold clean silhouette, legible at 16px favicon size, centered on solid warm off-white background (#FBFAF6), no text, no gradients, no orange or purple."*
 
-2. **Empty State Illustration (`lazy-bear-empty.svg` — "Ask lazily with audio or text"):**
-   > *"Clean flat vector spot illustration on warm off-white (#FBFAF6) of a cozy sleepy brown bear (#8B6B4F, cream muzzle #F3E9DC) lounging back in a deep teal scarf (#0F766E) beside a minimal mind-map tree, gently speaking into a soft teal microphone wave and a simple chat bubble to sprout tidy connected nodes, calm editorial drafting-studio aesthetic, minimal geometric shapes, no text, no gradients, no orange or purple."*
+2. **`src/assets/lazy-bear-mark.png` (Navbar Mark, Lockup & Animated Loading Reuse):**
+   > *"Minimalist flat vector mascot mark of a cute relaxed sleepy brown bear lounging lazily on a curved mind-map branch with two simple connected node dots, wearing a cozy deep teal beanie (#0F766E), cocoa-brown fur (#8B6B4F), cream muzzle (#F3E9DC), tiny deep teal soundwave and text-sparkle cue floating gently above, transparent background, clean silhouette crisp at 24px, no text, no gradients, no orange or purple."*
 
-3. **AI Thinking / Loading State (`lazy-bear-loading.svg`):**
-   > *"Minimalist flat vector illustration of a relaxed sleepy brown bear (#8B6B4F, #F3E9DC) resting peacefully on a branch while three clean deep teal (#0F766E / #2DD4BF) mind-map nodes float softly above like a calm daydream, flat geometric vector, solid #FBFAF6 background, no text, no orange or purple."*
+3. **`src/assets/lazy-bear-empty.png` (Empty Canvas / AI Welcome — "Ask lazily with audio or text"):**
+   > *"Clean flat vector spot illustration on transparent or warm off-white (#FBFAF6) background of a cozy sleepy brown bear (#8B6B4F, cream muzzle #F3E9DC) lounging back in a deep teal scarf (#0F766E) beside a minimal mind-map tree, gently speaking into a soft teal microphone wave and a simple chat bubble to sprout tidy connected nodes, calm editorial drafting-studio aesthetic, minimal geometric shapes, no text, no gradients, no orange or purple."*
 
-4. **404 / Missing Branch Illustration (`lazy-bear-404.svg`):**
-   > *"Minimalist flat vector spot illustration of a sleepy brown bear (#8B6B4F, #F3E9DC) wearing a deep teal beanie (#0F766E) peeking curiously at a single detached mind-map branch with one floating node, clean geometric shapes, solid #FBFAF6 background, no text, no orange or purple."*
+4. **`src/assets/lazy-bear-404.png` (Missing Map / Empty Search / 404):**
+   > *"Minimalist flat vector spot illustration of a sleepy brown bear (#8B6B4F, #F3E9DC) wearing a deep teal beanie (#0F766E) peeking curiously at a single detached mind-map branch with one floating node, clean geometric shapes, transparent or solid #FBFAF6 background, no text, no orange or purple."*
 
-### 1.2 Required Asset Deliverables (Sprint 8)
-- `src/assets/lazy-bear-mark.svg` — Clean bear-on-branch mark for the top navbar (`24×24` / `28×28` px, light & dark mode crisp)
-- `src/assets/lazy-bear-lockup.svg` — Lazy Bear mark paired with `LazyMindmap` (`Instrument Serif`)
-- `src/assets/lazy-bear-empty.svg` — Empty canvas / AI welcome visual (*"Just speak or type — let AI map it"*)
-- `src/assets/lazy-bear-loading.svg` — AI generation / map loading indicator state
-- `src/assets/lazy-bear-404.svg` — Missing map / not-found illustration
-- `public/favicon.svg` & `public/favicon.ico` (`16×16` & `32×32`)
-- `public/apple-touch-icon.png` (`180×180`), `public/icon-192.png` (`192×192`), `public/icon-512.png` (`512×512`), and `public/site.webmanifest`
+### 1.2 Source-to-Deliverable Mapping (Sprint 8)
+
+| Google Flow Source (`src/assets/`) | Derived Production Deliverables | Where Used |
+| :--- | :--- | :--- |
+| **`favicon.png`** (`1024×1024` RGB) | `public/favicon.ico` (`16×16` + `32×32`), `public/favicon-32x32.png`, `public/apple-touch-icon.png` (`180×180`), `public/icon-192.png`, `public/icon-512.png`, `public/site.webmanifest` | Browser tabs, bookmarks, iOS/Android home screen & PWA manifest (`index.html`) |
+| **`lazy-bear-mark.png`** (`1024×1024` RGBA) | `src/assets/lazy-bear-mark.webp` (`128×128`) | Reused for **3 places**: (1) Top navbar mark (`24–28px` in `TopToolbar.tsx`), (2) `<LazyBearLockup />` React component (`lazy-bear-mark.webp` + `LazyMindmap` in `Instrument Serif`), (3) AI thinking/loading state with subtle CSS breathing/pulse (`prefers-reduced-motion` safe) |
+| **`lazy-bear-empty.png`** (`1024×1024` RGBA) | `src/assets/lazy-bear-empty.webp` (`<= 512px`, `<= 80 KB`) | Empty canvas / AI welcome state (*"Just speak or type — let AI map it"*) |
+| **`lazy-bear-404.png`** (`1024×1024` RGBA) | `src/assets/lazy-bear-404.webp` (`<= 512px`, `<= 80 KB`) | Missing map / empty search / 404 state |
 
 ---
 
