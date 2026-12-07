@@ -9,6 +9,7 @@ import {
 import { BringToFront, Pencil, SendToBack, Trash2, X } from "lucide-react";
 import { useToolbarFocusGroup } from "../hooks/useToolbarFocusGroup";
 import { useI18n } from "../i18n/I18nContext";
+import { FloatingToolbarTooltip } from "./FloatingToolbarTooltip";
 import { MOBILE_SHEET_BREAKPOINT_PX } from "../utils/pointerGestures";
 import type {
   CrossLink,
@@ -311,7 +312,7 @@ export function FloatingCrossLinkToolbar({
             className="mf-ctx-btn"
             aria-label={t("crossLinkToolbar.lineColorAria")}
             aria-expanded={activePopover === "color"}
-            title={t("crossLinkToolbar.lineColorTitle")}
+            data-tooltip={t("crossLinkToolbar.lineColorTitle")}
             onClick={() => setActivePopover((o) => (o === "color" ? null : "color"))}
           >
             <span
@@ -330,7 +331,7 @@ export function FloatingCrossLinkToolbar({
             className="mf-ctx-btn"
             aria-label={t("crossLinkToolbar.editAria")}
             aria-expanded={activePopover === "edit"}
-            title={t("crossLinkToolbar.editTitle")}
+            data-tooltip={t("crossLinkToolbar.editTitle")}
             onClick={() => {
               setLabelDraft(crossLink.label || "");
               setActivePopover((o) => (o === "edit" ? null : "edit"));
@@ -350,7 +351,7 @@ export function FloatingCrossLinkToolbar({
             className="mf-ctx-btn"
             aria-label={t("crossLinkToolbar.aboveAria")}
             aria-pressed={currentLayer === "above"}
-            title={t("crossLinkToolbar.aboveTitle")}
+            data-tooltip={t("crossLinkToolbar.aboveTitle")}
             onClick={() => onUpdateCrossLink({ layer: "above" })}
           >
             <BringToFront size={14} aria-hidden="true" />
@@ -361,7 +362,7 @@ export function FloatingCrossLinkToolbar({
             className="mf-ctx-btn"
             aria-label={t("crossLinkToolbar.behindAria")}
             aria-pressed={currentLayer === "behind"}
-            title={t("crossLinkToolbar.behindTitle")}
+            data-tooltip={t("crossLinkToolbar.behindTitle")}
             onClick={() => onUpdateCrossLink({ layer: "behind" })}
           >
             <SendToBack size={14} aria-hidden="true" />
@@ -386,7 +387,7 @@ export function FloatingCrossLinkToolbar({
               className="mf-ctx-btn"
               aria-label={t("crossLinkToolbar.patternAria", { pattern: pat.label })}
               aria-pressed={currentStyle === pat.id}
-              title={t("crossLinkToolbar.patternTitle", { pattern: pat.label })}
+              data-tooltip={t("crossLinkToolbar.patternTitle", { pattern: pat.label })}
               onClick={() => onUpdateCrossLink({ strokeStyle: pat.id })}
             >
               <svg width="18" height="10" viewBox="0 0 18 10" aria-hidden="true">
@@ -415,7 +416,7 @@ export function FloatingCrossLinkToolbar({
             className="mf-ctx-btn"
             aria-label={t("crossLinkToolbar.headsAria")}
             aria-expanded={activePopover === "heads"}
-            title={t("crossLinkToolbar.headsTitle")}
+            data-tooltip={t("crossLinkToolbar.headsTitle")}
             onClick={() => setActivePopover((o) => (o === "heads" ? null : "heads"))}
           >
             <svg width="24" height="10" viewBox="0 0 24 10" aria-hidden="true">
@@ -445,7 +446,7 @@ export function FloatingCrossLinkToolbar({
             type="button"
             className="mf-ctx-btn mf-ctx-danger"
             aria-label={t("crossLinkToolbar.deleteAria")}
-            title={t("crossLinkToolbar.deleteTitle")}
+            data-tooltip={t("crossLinkToolbar.deleteTitle")}
             onClick={onDeleteCrossLink}
           >
             <Trash2 size={14} aria-hidden="true" />
@@ -454,13 +455,19 @@ export function FloatingCrossLinkToolbar({
             type="button"
             className="mf-ctx-btn"
             aria-label={t("crossLinkToolbar.deselectAria")}
-            title={t("crossLinkToolbar.deselectTitle")}
+            data-tooltip={t("crossLinkToolbar.deselectTitle")}
             onClick={onDeselect}
           >
             <X size={14} aria-hidden="true" />
           </button>
         </div>
       </div>
+
+      <FloatingToolbarTooltip
+        toolbarRef={toolbarRef}
+        wrapRef={barRef}
+        hasOpenPopover={activePopover !== null}
+      />
 
       {activePopover === "edit" && (
         <div className="mf-ctx-popover" style={{ minWidth: 300 }}>

@@ -8,6 +8,7 @@ import {
 } from "react";
 import { useToolbarFocusGroup } from "../hooks/useToolbarFocusGroup";
 import { useI18n } from "../i18n/I18nContext";
+import { FloatingToolbarTooltip } from "./FloatingToolbarTooltip";
 import {
   AlignCenter,
   AlignLeft,
@@ -402,7 +403,7 @@ export function FloatingNodeToolbar({
             type="button"
             className="mf-ctx-btn mf-ctx-btn-ai"
             aria-label={t("nodeToolbar.aiAria")}
-            title={t("nodeToolbar.aiTitle")}
+            data-tooltip={t("nodeToolbar.aiTitle")}
             onClick={() => {
               setPanel(null);
               onOpenLlmChat();
@@ -421,7 +422,7 @@ export function FloatingNodeToolbar({
             className="mf-ctx-btn"
             aria-label={effectiveFill ? t("nodeToolbar.fillAria") : t("nodeToolbar.fillNoFillAria")}
             aria-expanded={panel === "color"}
-            title={effectiveFill ? t("nodeToolbar.fillTitle") : t("nodeToolbar.fillNoFillTitle")}
+            data-tooltip={effectiveFill ? t("nodeToolbar.fillTitle") : t("nodeToolbar.fillNoFillTitle")}
             onClick={() => togglePanel("color")}
           >
             <span
@@ -434,7 +435,7 @@ export function FloatingNodeToolbar({
             className="mf-ctx-btn"
             aria-label={t("nodeToolbar.edgeColorAria")}
             aria-expanded={panel === "edge-color"}
-            title={t("nodeToolbar.edgeColorTitle")}
+            data-tooltip={t("nodeToolbar.edgeColorTitle")}
             onClick={() => togglePanel("edge-color")}
           >
             <span
@@ -448,7 +449,7 @@ export function FloatingNodeToolbar({
             className="mf-ctx-btn"
             aria-label={t("nodeToolbar.shapeAria")}
             aria-expanded={panel === "shape"}
-            title={t("nodeToolbar.shapeTitle")}
+            data-tooltip={t("nodeToolbar.shapeTitle")}
             onClick={() => togglePanel("shape")}
           >
             <Shapes size={16} aria-hidden="true" />
@@ -458,7 +459,7 @@ export function FloatingNodeToolbar({
             className="mf-ctx-btn"
             aria-label={t("nodeToolbar.textAria")}
             aria-expanded={panel === "text"}
-            title={t("nodeToolbar.textTitle")}
+            data-tooltip={t("nodeToolbar.textTitle")}
             onClick={() => togglePanel("text")}
           >
             <Baseline size={16} aria-hidden="true" />
@@ -474,7 +475,7 @@ export function FloatingNodeToolbar({
             className="mf-ctx-btn"
             aria-label={t("nodeToolbar.photoAria")}
             aria-expanded={panel === "photo"}
-            title={t("nodeToolbar.photoTitle")}
+            data-tooltip={t("nodeToolbar.photoTitle")}
             onClick={() => togglePanel("photo")}
           >
             <ImagePlus size={16} aria-hidden="true" />
@@ -484,7 +485,7 @@ export function FloatingNodeToolbar({
             type="button"
             className="mf-ctx-btn"
             aria-label={t("nodeToolbar.attachmentsAria")}
-            title={t("nodeToolbar.attachmentsTitle")}
+            data-tooltip={t("nodeToolbar.attachmentsTitle")}
             onClick={() => {
               setPanel(null);
               onOpenDrawer("attachments");
@@ -498,7 +499,7 @@ export function FloatingNodeToolbar({
             className="mf-ctx-btn"
             aria-label={t("nodeToolbar.tasksAria")}
             aria-expanded={panel === "tasks"}
-            title={t("nodeToolbar.tasksTitle")}
+            data-tooltip={t("nodeToolbar.tasksTitle")}
             onClick={() => togglePanel("tasks")}
           >
             <CheckSquare size={16} aria-hidden="true" />
@@ -517,7 +518,7 @@ export function FloatingNodeToolbar({
             }
             aria-pressed={selectedNodes.length === 1 ? isCrossLinkMode : undefined}
             aria-disabled={!canCrossLink ? "true" : undefined}
-            title={
+            data-tooltip={
               !canCrossLink
                 ? t("nodeToolbar.crossLinkNeedTwoTitle")
                 : selectedNodes.length === 2
@@ -540,7 +541,7 @@ export function FloatingNodeToolbar({
             type="button"
             className="mf-ctx-btn"
             aria-label={hasNotes ? t("nodeToolbar.notesHasAria") : t("nodeToolbar.notesAria")}
-            title={t("nodeToolbar.notesTitle")}
+            data-tooltip={t("nodeToolbar.notesTitle")}
             onClick={() => {
               setPanel(null);
               onOpenDrawer("notes");
@@ -556,7 +557,7 @@ export function FloatingNodeToolbar({
             aria-label={t("nodeToolbar.moreAria")}
             aria-haspopup="menu"
             aria-expanded={panel === "more"}
-            title={t("nodeToolbar.moreTitle")}
+            data-tooltip={t("nodeToolbar.moreTitle")}
             onClick={() => togglePanel("more")}
             onKeyDown={handleMoreTriggerKeyDown}
           >
@@ -564,6 +565,12 @@ export function FloatingNodeToolbar({
           </button>
         </div>
       </div>
+
+      <FloatingToolbarTooltip
+        toolbarRef={toolbarRef}
+        wrapRef={barRef}
+        hasOpenPopover={panel !== null}
+      />
 
       {/* Sub-Panels */}
       {panel === "color" && (
