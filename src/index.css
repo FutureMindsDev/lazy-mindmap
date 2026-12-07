@@ -3165,6 +3165,46 @@ dialog.mf-onboarding-coach[open] {
   }
 }
 
+.mf-ctx-tooltip {
+  position: absolute;
+  z-index: 46;
+  max-width: min(280px, 82vw);
+  padding: 5px 9px;
+  border-radius: 8px;
+  background: var(--ctx-bg);
+  color: #f4f1ea;
+  border: 1px solid rgb(255 255 255 / 0.14);
+  box-shadow: 0 10px 24px -6px rgb(0 0 0 / 0.52);
+  font-size: 0.74rem;
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: nowrap;
+  pointer-events: auto;
+}
+
+.mf-ctx-tooltip.is-above {
+  transform: translate(-50%, -100%);
+}
+
+.mf-ctx-tooltip.is-below {
+  transform: translate(-50%, 0);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mf-ctx-tooltip {
+    animation: mf-tooltip-fade-in 90ms var(--ease-spring) both;
+  }
+}
+
+@keyframes mf-tooltip-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 .mf-ctx-sep {
   display: inline-block;
   width: 0;
