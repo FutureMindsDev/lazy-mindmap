@@ -4238,6 +4238,75 @@ dialog.mf-onboarding-coach[open] {
   max-width: 310px;
 }
 
+.mf-llm-templates {
+  width: 100%;
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.mf-llm-templates-label {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-weight: 500;
+  color: var(--text-muted);
+  text-align: left;
+}
+
+.mf-llm-template-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+}
+
+.mf-llm-template-btn {
+  min-block-size: 38px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 10px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 0.77rem;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: var(--shadow-1);
+  transition: border-color var(--dur-1) var(--ease-spring),
+    background-color var(--dur-1) var(--ease-spring),
+    color var(--dur-1) var(--ease-spring);
+}
+
+.mf-llm-template-btn svg {
+  flex-shrink: 0;
+  color: var(--accent-color);
+}
+
+.mf-llm-template-btn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (hover: hover) {
+  .mf-llm-template-btn:hover {
+    border-color: var(--accent-color);
+    background: var(--accent-soft);
+  }
+}
+
+.mf-llm-template-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
 .mf-llm-msg {
   display: flex;
   flex-direction: column;
@@ -4356,6 +4425,74 @@ dialog.mf-onboarding-coach[open] {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
+}
+
+.mf-llm-followups {
+  margin-top: 2px;
+  padding-top: 7px;
+  border-top: 1px dashed var(--border-color);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.mf-llm-followups-title {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.mf-llm-followup-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.mf-llm-followup-btn {
+  min-block-size: 32px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 0.77rem;
+  font-weight: 500;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: var(--shadow-1);
+  transition: border-color var(--dur-1) var(--ease-spring),
+    background-color var(--dur-1) var(--ease-spring),
+    opacity var(--dur-1) var(--ease-spring);
+}
+
+.mf-llm-followup-btn svg {
+  flex-shrink: 0;
+  color: var(--accent-color);
+}
+
+.mf-llm-followup-btn[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@media (hover: hover) {
+  .mf-llm-followup-btn:not([aria-disabled="true"]):hover {
+    border-color: var(--accent-color);
+    background: var(--accent-soft);
+  }
+}
+
+.mf-llm-followup-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
 .mf-llm-node-chip {

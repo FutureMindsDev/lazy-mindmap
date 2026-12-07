@@ -11,11 +11,16 @@ import {
 import {
   AlertCircle,
   AudioLines,
+  BookOpen,
   ChevronDown,
   ChevronRight,
+  CornerDownRight,
   Cpu,
   FileText,
+  FileUp,
+  GitBranch,
   KeyRound,
+  ListTree,
   Loader2,
   Mic,
   Paperclip,
@@ -68,6 +73,7 @@ interface AiChatViewProps {
   onRemoveStagedFile: (fileId: string) => void;
   onFilesSelected: (files: FileList | File[]) => Promise<void>;
   onSubmitPrompt: () => Promise<void>;
+  onSendFollowUp: (question: string) => void;
   onRetryError: (errorMessageId: string) => Promise<void>;
   onToggleRawError: (msgId: string) => void;
   onFocusNode: (nodeId: string) => void;
@@ -108,6 +114,7 @@ export function AiChatView({
   onRemoveStagedFile,
   onFilesSelected,
   onSubmitPrompt,
+  onSendFollowUp,
   onRetryError,
   onToggleRawError,
   onFocusNode,
@@ -383,6 +390,46 @@ export function AiChatView({
     }
   };
 
+  const promptTemplates = [
+    {
+      id: "from-file",
+      icon: FileUp,
+      label: t("ai.chat.tplFromFileLabel"),
+      prompt: t("ai.chat.tplFromFilePrompt"),
+      needsFile: true,
+    },
+    {
+      id: "brainstorm",
+      icon: GitBranch,
+      label: t("ai.chat.tplBrainstormLabel"),
+      prompt: t("ai.chat.tplBrainstormPrompt"),
+      needsFile: false,
+    },
+    {
+      id: "summarize",
+      icon: ListTree,
+      label: t("ai.chat.tplSummarizeLabel"),
+      prompt: t("ai.chat.tplSummarizePrompt"),
+      needsFile: false,
+    },
+    {
+      id: "study",
+      icon: BookOpen,
+      label: t("ai.chat.tplStudyLabel"),
+      prompt: t("ai.chat.tplStudyPrompt"),
+      needsFile: false,
+    },
+  ];
+
+  const handleApplyTemplate = (templatePrompt: string, needsFile: boolean) => {
+    onUpdatePrompt(templatePrompt);
+    if (needsFile && stagedFiles.length === 0) {
+      fileInputRef.current?.click();
+      return;
+    }
+    requestAnimationFrame(() => textareaRef.current?.focus());
+  };
+
   return (
     <>
       <div className="mf-llm-messages" role="log" aria-live="polite" aria-label={t("ai.chat.messagesAria")}>
@@ -399,6 +446,26 @@ export function AiChatView({
             />
             <h4>{t("ai.chat.emptyTitle")}</h4>
             <p>{t("ai.chat.emptyDesc")}</p>
+            <div className="mf-llm-templates" aria-label={t("ai.chat.templatesLabel")}>
+              <span className="mf-llm-templates-label">{t("ai.chat.templatesLabel")}</span>
+              <div className="mf-llm-template-grid">
+                {promptTemplates.map((tpl) => {
+                  const Icon = tpl.icon;
+                  return (
+                    <button
+                      key={tpl.id}
+                      type="button"
+                      className="mf-llm-template-btn"
+                      title={tpl.prompt}
+                      onClick={() => handleApplyTemplate(tpl.prompt, tpl.needsFile)}
+                    >
+                      <Icon size={14} aria-hidden="true" />
+                      <span>{tpl.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
             <button
               type="button"
               className="mf-chip-btn"
@@ -559,6 +626,29 @@ export function AiChatView({
                               {actionLabel(item.action)}:
                             </span>{" "}
                             <span>{item.nodeLabel}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {msg.role === "assistant" && msg.followUps && msg.followUps.length > 0 && (
+                    <div className="mf-llm-followups">
+                      <div className="mf-llm-followups-title">{t("ai.chat.followUpsLabel")}</div>
+                      <div className="mf-llm-followup-list">
+                        {msg.followUps.map((question, idx) => (
+                          <button
+                            key={`${msg.id}-fu-${idx}`}
+                            type="button"
+                            className="mf-llm-followup-btn"
+                            aria-disabled={sending || uploadingFiles ? "true" : undefined}
+                            onClick={() => {
+                              if (sending || uploadingFiles) return;
+                              onSendFollowUp(question);
+                            }}
+                          >
+                            <CornerDownRight size={13} aria-hidden="true" />
+                            <span>{question}</span>
                           </button>
                         ))}
                       </div>

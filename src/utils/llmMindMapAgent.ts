@@ -818,11 +818,13 @@ INSTRUCTIONS:
       "children": []
     }
   ],
-  "explanation": "1-2 short sentences in your sleepy, deadpan, zero-hustle lazy-bear voice naming the nodes modified or created (e.g., 'Yawn... branched out Q3 Roadmap so your paws can rest. Back to napping.')."
+  "explanation": "1-2 short sentences in your sleepy, deadpan, zero-hustle lazy-bear voice naming the nodes modified or created (e.g., 'Yawn... branched out Q3 Roadmap so your paws can rest. Back to napping.').",
+  "followUps": ["Short follow-up prompt 1", "Short follow-up prompt 2", "Short follow-up prompt 3"]
 }
 
 RULES:
 - Voice & quality: Write "explanation" in a warm, cozy, slightly drowsy lazy-bear persona (1-2 short sentences, zero corporate fluff) while keeping output tokens reserved for "operations". NEVER be lazy with the mind-map nodes themselves — keep node text, notes, Markdown, KaTeX, code, and hierarchy crisp, accurate, and well-organized.
+- Follow-ups: Always include 2-3 short, clickable prompts in "followUps" (under 10 words each, e.g., "Add examples to each branch", "Turn these into a task checklist", "Break down the top priority") in the same language as the user's request so the user can keep expanding the map in one click.
 - Use exact node IDs from the provided Current Mind Map Nodes JSON.
 - If the user didn't specify a target node and no existing node is clearly related, create child nodes under the currently selected node (or Primary Root ID if nothing is selected), OR create a new root node if they asked for a separate topic.
 - Use rich Markdown, KaTeX math ($...$ or $$...$$), task lists (- [ ]), tables, or fenced code/mermaid blocks inside node text when appropriate.
@@ -858,6 +860,7 @@ interface LlmOperationInput {
 interface LlmStructuredPayload {
   explanation?: string;
   operations?: LlmOperationInput[];
+  followUps?: string[];
 }
 
 function extractJsonPayload(rawText: string): LlmStructuredPayload | null {
@@ -975,6 +978,33 @@ function pushAffectedRecord(
   }
 }
 
+function sanitizeFollowUps(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== "string") continue;
+    const trimmed = item.trim().slice(0, 120);
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(trimmed);
+    if (out.length >= 3) break;
+  }
+  return out;
+}
+
+function buildFallbackFollowUps(affectedNodes: LlmNodeChangeRecord[]): string[] {
+  if (affectedNodes.length === 0) return [];
+  const label = affectedNodes[0].nodeLabel.slice(0, 40);
+  return [
+    `Expand "${label}" with concrete examples`,
+    `Add a task checklist under "${label}"`,
+    `Summarize key takeaways for "${label}"`,
+  ];
+}
+
 export function parseAndApplyLlmResponse(
   doc: MindMapDocument,
   rawResponse: string,
@@ -986,6 +1016,7 @@ export function parseAndApplyLlmResponse(
   explanation: string;
   affectedNodes: LlmNodeChangeRecord[];
   firstAffectedNodeId: string | null;
+  followUps: string[];
 } {
   const safeFallbackParentId = doc.nodes[fallbackParentId]
     ? fallbackParentId
@@ -1004,6 +1035,7 @@ export function parseAndApplyLlmResponse(
         explanation: `${reasonHint} No nodes were changed. Try breaking large inputs into smaller requests, or use Menu → Import for .html, .mup, .mm, .md, or .json mind map files.`,
         affectedNodes: [],
         firstAffectedNodeId: null,
+        followUps: [],
       };
     }
 
@@ -1014,6 +1046,7 @@ export function parseAndApplyLlmResponse(
         explanation: rawResponse.trim() || "No changes were applied to the mind map.",
         affectedNodes: [],
         firstAffectedNodeId: null,
+        followUps: [],
       };
     }
 
@@ -1046,6 +1079,7 @@ export function parseAndApplyLlmResponse(
       explanation: `Added ${branches.length} new branch(es) under "${parentLabel}".`,
       affectedNodes,
       firstAffectedNodeId: res.firstAddedId || safeFallbackParentId,
+      followUps: buildFallbackFollowUps(affectedNodes),
     };
   }
 
@@ -1230,6 +1264,7 @@ export function parseAndApplyLlmResponse(
         "No node modifications were produced.",
       affectedNodes: [],
       firstAffectedNodeId: null,
+      followUps: sanitizeFollowUps(structured.followUps),
     };
   }
 
@@ -1240,11 +1275,14 @@ export function parseAndApplyLlmResponse(
       ? structured.explanation.trim()
       : `Updated mind map (${affectedNodes.map((a) => a.nodeLabel).join(", ")}).`;
 
+  const parsedFollowUps = sanitizeFollowUps(structured.followUps);
+
   return {
     doc: next,
     explanation,
     affectedNodes,
     firstAffectedNodeId,
+    followUps: parsedFollowUps.length > 0 ? parsedFollowUps : buildFallbackFollowUps(affectedNodes),
   };
 }
 
