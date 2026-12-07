@@ -9,6 +9,7 @@ import {
 } from "../utils/exporters";
 import { extractMarkdownFromHtml, renderRichNodeContent } from "../utils/llmMathNormalizer";
 import {
+  buildMindMapSystemPrompt,
   callLlmProvider,
   clearLlmComposerDraft,
   createNewConversation,
@@ -2598,5 +2599,65 @@ describe("Guest Keyboard Onboarding State (lm_onboarding)", () => {
       seen: 1,
       ts: 1796360000,
     });
+  });
+});
+
+describe("LazyAI follow-up suggestions & system prompt", () => {
+  it("includes followUps schema and instructions in buildMindMapSystemPrompt", () => {
+    const doc = createInitialMap();
+    const prompt = buildMindMapSystemPrompt(doc, [doc.rootIds[0]], []);
+    expect(prompt).toContain('"followUps"');
+    expect(prompt).toContain("Follow-ups:");
+  });
+
+  it("extracts, trims, deduplicates, and caps followUps to 3 from structured responses", () => {
+    const doc = createInitialMap();
+    const rootId = doc.rootIds[0];
+    const raw = JSON.stringify({
+      operations: [
+        {
+          type: "create_child_nodes",
+          parentId: rootId,
+          branches: [{ text: "Q3 Launch Plan" }],
+        },
+      ],
+      explanation: "Yawn... added Q3 Launch Plan.",
+      followUps: [
+        "  Add milestones to Q3 Launch Plan  ",
+        "add milestones to q3 launch plan",
+        "",
+        "List top launch risks",
+        "Create a launch checklist",
+        "Extra fourth item should be dropped",
+      ],
+    });
+
+    const result = parseAndApplyLlmResponse(doc, raw, rootId);
+    expect(result.affectedNodes.length).toBeGreaterThan(0);
+    expect(result.followUps).toEqual([
+      "Add milestones to Q3 Launch Plan",
+      "List top launch risks",
+      "Create a launch checklist",
+    ]);
+  });
+
+  it("provides contextual fallback followUps when the model omits followUps after editing nodes", () => {
+    const doc = createInitialMap();
+    const rootId = doc.rootIds[0];
+    const raw = JSON.stringify({
+      operations: [
+        {
+          type: "create_child_nodes",
+          parentId: rootId,
+          branches: [{ text: "Study Plan" }],
+        },
+      ],
+      explanation: "Done.",
+    });
+
+    const result = parseAndApplyLlmResponse(doc, raw, rootId);
+    expect(result.affectedNodes.length).toBeGreaterThan(0);
+    expect(result.followUps).toHaveLength(3);
+    expect(result.followUps[0]).toContain(result.affectedNodes[0].nodeLabel);
   });
 });

@@ -294,6 +294,7 @@ export interface LlmChatMessage {
   createdAt: string;
   files?: LlmChatFile[];
   affectedNodes?: LlmNodeChangeRecord[];
+  followUps?: string[];
   rawError?: string;
 }
 
