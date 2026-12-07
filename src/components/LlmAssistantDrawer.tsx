@@ -852,6 +852,7 @@ export function LlmAssistantDrawer({
         content: applied.explanation,
         createdAt: new Date().toISOString(),
         affectedNodes: applied.affectedNodes,
+        followUps: applied.followUps.length > 0 ? applied.followUps : undefined,
       };
       updateConversationMessages(convId, (prev) => [...prev, assistantMessage]);
       if (effectiveRunMode === "trial" || effectiveRunMode === "managed") {
@@ -964,13 +965,14 @@ export function LlmAssistantDrawer({
     return true;
   };
 
-  const submitPrompt = async () => {
-    const trimmed = prompt.trim();
-    if ((!trimmed && stagedFiles.length === 0) || sending || uploadingFiles) return;
+  const submitPrompt = async (overridePrompt?: string) => {
+    const isFollowUp = typeof overridePrompt === "string";
+    const trimmed = (isFollowUp ? overridePrompt : prompt).trim();
+    const currentFiles = isFollowUp ? [] : stagedFiles;
+    if ((!trimmed && currentFiles.length === 0) || sending || uploadingFiles) return;
     if (!activeConversation) return;
 
     const convId = activeConversation.id;
-    const currentFiles = stagedFiles;
     const userMessage: LlmChatMessage = {
       id: makeId("msg"),
       role: "user",
@@ -985,7 +987,9 @@ export function LlmAssistantDrawer({
 
     const nextHistory = [...activeConversation.messages, userMessage];
     updateConversationMessages(convId, () => nextHistory);
-    resetComposerDraft();
+    if (!isFollowUp) {
+      resetComposerDraft();
+    }
     setHistoryViewOpen(false);
     setSettingsOpen(false);
 
@@ -1233,7 +1237,8 @@ export function LlmAssistantDrawer({
                 updateStagedFilesDraft((prev) => prev.filter((item) => item.id !== fileId))
               }
               onFilesSelected={handleFilesSelected}
-              onSubmitPrompt={submitPrompt}
+              onSubmitPrompt={() => submitPrompt()}
+              onSendFollowUp={(q) => void submitPrompt(q)}
               onRetryError={handleRetryError}
               onToggleRawError={(msgId) =>
                 setExpandedRawErrors((prev) => ({
