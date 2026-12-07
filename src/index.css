@@ -3680,6 +3680,7 @@ dialog.mf-onboarding-coach[open] {
   right: 18px;
   width: 52px;
   height: 52px;
+  padding: 0;
   border-radius: var(--r-pill);
   border: 1px solid var(--border-strong);
   background: var(--text-primary);
@@ -3689,6 +3690,25 @@ dialog.mf-onboarding-coach[open] {
   cursor: pointer;
   z-index: 43;
   box-shadow: var(--shadow-3);
+}
+
+.mf-llm-fab-icon {
+  width: 100%;
+  height: 100%;
+  border-radius: var(--r-pill);
+  object-fit: cover;
+  display: block;
+  user-select: none;
+}
+
+.mf-llm-header-icon {
+  width: 20px;
+  height: 20px;
+  border-radius: var(--r-sm);
+  object-fit: cover;
+  display: block;
+  flex-shrink: 0;
+  user-select: none;
 }
 
 .mf-llm-fab:focus-visible {

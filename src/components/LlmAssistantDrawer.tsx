@@ -15,9 +15,9 @@ import {
   History,
   KeyRound,
   MessageSquarePlus,
-  Sparkles,
   X,
 } from "lucide-react";
+import lazyAiIconUrl from "../assets/lazy-ai-icon.webp";
 import type {
   AiAccessMode,
   ByokStorageMode,
@@ -1052,7 +1052,19 @@ export function LlmAssistantDrawer({
         title={t("ai.fabTitle")}
         onClick={onToggleOpen}
       >
-        {open ? <X size={22} aria-hidden="true" /> : <Sparkles size={22} aria-hidden="true" />}
+        {open ? (
+          <X size={22} aria-hidden="true" />
+        ) : (
+          <img
+            src={lazyAiIconUrl}
+            alt=""
+            aria-hidden="true"
+            width={50}
+            height={50}
+            decoding="async"
+            className="mf-llm-fab-icon"
+          />
+        )}
         <span
           className={`mf-llm-fab-status ${isAiReady ? "is-ready" : "is-missing-key"}`}
           aria-hidden="true"
@@ -1101,7 +1113,15 @@ export function LlmAssistantDrawer({
         <div className="mf-llm-drawer-inner">
           <header className="mf-llm-drawer-header">
             <div className="mf-llm-drawer-title">
-              <Sparkles size={17} aria-hidden="true" />
+              <img
+                src={lazyAiIconUrl}
+                alt=""
+                aria-hidden="true"
+                width={20}
+                height={20}
+                decoding="async"
+                className="mf-llm-header-icon"
+              />
               <span>{t("ai.title")}</span>
             </div>
 
