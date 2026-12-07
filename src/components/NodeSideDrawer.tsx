@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, FileUp, ImagePlus, Trash2, X } from "lucide-react";
+import { Check, ChevronDown, ChevronUp, FileUp, ImagePlus, Pencil, Trash2, X } from "lucide-react";
 import { useI18n } from "../i18n/I18nContext";
 import type { MindMapNode } from "../types/mindmap";
 import { renderRichNodeContent } from "../utils/llmMathNormalizer";
@@ -7,6 +7,7 @@ import { renderRichNodeContent } from "../utils/llmMathNormalizer";
 interface NodeSideDrawerProps {
   node: MindMapNode;
   focusSection?: "notes" | "attachments" | null;
+  focusNonce?: number;
   onClose: () => void;
   onUpdateText: (id: string, text: string) => void;
   onUpdateNotes: (id: string, notes: string) => void;
@@ -19,6 +20,7 @@ interface NodeSideDrawerProps {
 export function NodeSideDrawer({
   node,
   focusSection = null,
+  focusNonce = 0,
   onClose,
   onUpdateText,
   onUpdateNotes,
@@ -32,27 +34,40 @@ export function NodeSideDrawer({
   const notesRef = useRef<HTMLTextAreaElement>(null);
   const notesSectionRef = useRef<HTMLDivElement>(null);
   const attachmentsSectionRef = useRef<HTMLDivElement>(null);
-  const [isNotesOpen, setIsNotesOpen] = useState(false);
+  const [isNotesOpen, setIsNotesOpen] = useState(focusSection === "notes");
+  const [isEditingNotes, setIsEditingNotes] = useState(false);
 
   useEffect(() => {
-    setIsNotesOpen(false);
+    setIsEditingNotes(false);
+    setIsNotesOpen(focusSection === "notes");
   }, [node.id]);
 
   useEffect(() => {
     if (!focusSection) return;
-    if (focusSection === "notes" && notesSectionRef.current) {
-      notesSectionRef.current.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    if (focusSection === "notes") {
+      setIsNotesOpen(true);
+      setIsEditingNotes(false);
+      notesSectionRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
     } else if (focusSection === "attachments" && attachmentsSectionRef.current) {
       attachmentsSectionRef.current.scrollIntoView({ block: "nearest", behavior: "smooth" });
     }
-  }, [focusSection, node.id]);
+  }, [focusSection, focusNonce, node.id]);
 
   const handleToggleNotes = () => {
     const next = !isNotesOpen;
     setIsNotesOpen(next);
-    if (next) {
-      requestAnimationFrame(() => notesRef.current?.focus());
+    if (!next) {
+      setIsEditingNotes(false);
     }
+  };
+
+  const handleStartEditNotes = () => {
+    setIsEditingNotes(true);
+    requestAnimationFrame(() => notesRef.current?.focus());
+  };
+
+  const handleConfirmNotes = () => {
+    setIsEditingNotes(false);
   };
 
   return (
@@ -97,34 +112,67 @@ export function NodeSideDrawer({
         </div>
 
         <div ref={notesSectionRef}>
-          <button
-            type="button"
-            className="mf-drawer-notes-toggle"
-            aria-expanded={isNotesOpen}
-            aria-controls="drawer-node-notes"
-            onClick={handleToggleNotes}
-          >
-            <span className="mf-drawer-notes-toggle-text">
-              {t("drawer.extendedNotes")}
-            </span>
-            {isNotesOpen ? (
-              <ChevronUp size={15} className="mf-drawer-notes-chevron" aria-hidden="true" />
+          <div className="mf-drawer-notes-header">
+            <button
+              type="button"
+              className="mf-drawer-notes-toggle"
+              aria-expanded={isNotesOpen}
+              aria-controls="drawer-node-notes"
+              onClick={handleToggleNotes}
+            >
+              <span className="mf-drawer-notes-toggle-text">
+                {t("drawer.extendedNotes")}
+              </span>
+              {isNotesOpen ? (
+                <ChevronUp size={15} className="mf-drawer-notes-chevron" aria-hidden="true" />
+              ) : (
+                <ChevronDown size={15} className="mf-drawer-notes-chevron" aria-hidden="true" />
+              )}
+            </button>
+            {isNotesOpen &&
+              (isEditingNotes ? (
+                <button
+                  type="button"
+                  className="mf-chip-btn mf-drawer-notes-action-btn is-confirm"
+                  onClick={handleConfirmNotes}
+                >
+                  <Check size={13} aria-hidden="true" /> {t("drawer.confirmNotes")}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="mf-chip-btn mf-drawer-notes-action-btn"
+                  onClick={handleStartEditNotes}
+                >
+                  <Pencil size={13} aria-hidden="true" /> {t("drawer.editNotes")}
+                </button>
+              ))}
+          </div>
+          {isNotesOpen &&
+            (isEditingNotes ? (
+              <textarea
+                ref={notesRef}
+                id="drawer-node-notes"
+                aria-label={t("drawer.extendedNotes")}
+                className="mf-drawer-textarea"
+                style={{ marginTop: 6, minHeight: 96 }}
+                placeholder={t("drawer.extendedNotesPlaceholder")}
+                value={node.notes || ""}
+                onChange={(e) => onUpdateNotes(node.id, e.target.value)}
+              />
             ) : (
-              <ChevronDown size={15} className="mf-drawer-notes-chevron" aria-hidden="true" />
-            )}
-          </button>
-          {isNotesOpen && (
-            <textarea
-              ref={notesRef}
-              id="drawer-node-notes"
-              aria-label={t("drawer.extendedNotes")}
-              className="mf-drawer-textarea"
-              style={{ marginTop: 6, minHeight: 96 }}
-              placeholder={t("drawer.extendedNotesPlaceholder")}
-              value={node.notes || ""}
-              onChange={(e) => onUpdateNotes(node.id, e.target.value)}
-            />
-          )}
+              <div id="drawer-node-notes" className="mf-node-content mf-drawer-notes-preview">
+                {(node.notes || "").trim() ? (
+                  <div
+                    dangerouslySetInnerHTML={{
+                      __html: renderRichNodeContent(node.notes || ""),
+                    }}
+                  />
+                ) : (
+                  <span className="mf-drawer-notes-empty">{t("drawer.extendedNotesEmpty")}</span>
+                )}
+              </div>
+            ))}
         </div>
 
         <div>

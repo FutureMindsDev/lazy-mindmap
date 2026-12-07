@@ -2365,6 +2365,13 @@ button svg[class*="lucide-chevron"] {
   outline: none;
 }
 
+.mf-drawer-notes-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .mf-drawer-notes-toggle {
   display: inline-flex;
   align-items: center;
@@ -2399,6 +2406,45 @@ button svg[class*="lucide-chevron"] {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
   border-radius: var(--r-xs);
+}
+
+.mf-side-drawer .mf-drawer-notes-action-btn {
+  min-block-size: 30px;
+  padding: 4px 10px;
+  font-size: 0.78rem;
+  flex-shrink: 0;
+}
+
+.mf-side-drawer .mf-drawer-notes-action-btn.is-confirm {
+  background: var(--accent-color);
+  border-color: var(--accent-color);
+  color: var(--on-accent);
+  transition: background-color var(--dur-1) var(--ease-spring),
+    border-color var(--dur-1) var(--ease-spring);
+}
+
+@media (hover: hover) {
+  .mf-side-drawer .mf-drawer-notes-action-btn.is-confirm:hover {
+    background: var(--accent-hover);
+    border-color: var(--accent-hover);
+  }
+}
+
+.mf-drawer-notes-preview {
+  margin-top: 6px;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 10px;
+  background: var(--bg-elevated);
+  min-height: 72px;
+  max-height: 280px;
+  overflow: auto;
+}
+
+.mf-drawer-notes-empty {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  font-style: italic;
 }
 
 .mf-side-drawer .mf-chip-btn,

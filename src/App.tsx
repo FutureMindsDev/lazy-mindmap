@@ -220,6 +220,7 @@ export function App() {
   const [adminModalOpen, setAdminModalOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerFocusSection, setDrawerFocusSection] = useState<"notes" | "attachments" | null>(null);
+  const [drawerFocusNonce, setDrawerFocusNonce] = useState(0);
   const [llmChatOpen, setLlmChatOpen] = useState(false);
   const [stylePopoverOpen, setStylePopoverOpen] = useState(false);
   const [stickerPopoverOpen, setStickerPopoverOpen] = useState(false);
@@ -3367,6 +3368,7 @@ export function App() {
               onOpenLlmChat={() => setLlmChatOpen(true)}
               onOpenDrawer={(section?: "notes" | "attachments") => {
                 setDrawerFocusSection(section ?? null);
+                setDrawerFocusNonce((n) => n + 1);
                 setDrawerOpen(true);
               }}
               onToggleStickers={() => {
@@ -3413,6 +3415,7 @@ export function App() {
           <NodeSideDrawer
             node={primaryNode}
             focusSection={drawerFocusSection}
+            focusNonce={drawerFocusNonce}
             onClose={() => {
               setDrawerOpen(false);
               setDrawerFocusSection(null);
