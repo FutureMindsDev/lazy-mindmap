@@ -291,6 +291,7 @@ export function App() {
   const {
     account,
     loading: accountLoading,
+    signingOut: accountSigningOut,
     authVersion,
     refreshAccount,
     signInDevUser,
@@ -2946,6 +2947,8 @@ export function App() {
         saveError={saveError}
         autoSaveIntervalSec={autoSaveIntervalSec}
         account={account}
+        accountLoading={accountLoading}
+        accountSigningOut={accountSigningOut}
         onSelectMap={async (id) => {
           const loaded = await loadMapDual(id);
           if (loaded) {

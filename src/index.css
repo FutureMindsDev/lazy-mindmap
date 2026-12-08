@@ -4968,6 +4968,12 @@ dialog.mf-onboarding-coach[open] {
   padding-inline: 10px;
 }
 
+.mf-account-pill.is-loading {
+  padding-inline: 10px;
+  opacity: 0.82;
+  cursor: progress;
+}
+
 .mf-account-pill-label {
   overflow: hidden;
   text-overflow: ellipsis;
