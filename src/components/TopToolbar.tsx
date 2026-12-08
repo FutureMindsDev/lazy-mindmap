@@ -70,6 +70,8 @@ interface TopToolbarProps {
   saveError: string | null;
   autoSaveIntervalSec: number;
   account: UserAccountState;
+  accountLoading?: boolean;
+  accountSigningOut?: boolean;
   onSelectMap: (id: string) => void;
   onCreateNewMap: () => void;
   onDeleteCurrentMap: () => void;
@@ -230,6 +232,8 @@ export function TopToolbar({
   saveError,
   autoSaveIntervalSec,
   account,
+  accountLoading = false,
+  accountSigningOut = false,
   onSelectMap,
   onCreateNewMap,
   onDeleteCurrentMap,
@@ -306,6 +310,8 @@ export function TopToolbar({
     }
     return <CheckCircle2 size={12} aria-hidden="true" />;
   };
+
+  const accountBusy = Boolean(accountLoading || accountSigningOut);
 
   return (
     <header className="mf-topbar">
@@ -417,22 +423,36 @@ export function TopToolbar({
 
         <button
           type="button"
-          className={`mf-btn mf-account-pill${account.authenticated ? " is-signed-in" : ""}`}
+          className={`mf-btn mf-account-pill${account.authenticated && !accountBusy ? " is-signed-in" : ""}${accountBusy ? " is-loading" : ""}`}
+          aria-busy={accountBusy || undefined}
+          aria-disabled={accountBusy || undefined}
           title={
-            account.authenticated
+            accountBusy
+              ? accountSigningOut
+                ? t("auth.signingOut")
+                : t("common.loading")
+              : account.authenticated
               ? t("topbar.manageAccountTitle", { email: account.user?.email || t("topbar.account") })
               : t("topbar.signInTitle")
           }
           aria-label={
-            account.authenticated
+            accountBusy
+              ? accountSigningOut
+                ? t("auth.signingOut")
+                : t("common.loading")
+              : account.authenticated
               ? t("topbar.accountAria", {
                   name: account.user?.displayName || account.user?.email || t("topbar.account"),
                 })
               : t("topbar.signIn")
           }
-          onClick={onOpenAuth}
+          onClick={() => {
+            if (!accountBusy) onOpenAuth();
+          }}
         >
-          {account.authenticated && account.user?.photoURL ? (
+          {accountBusy ? (
+            <Loader2 size={14} className="mf-spin" aria-hidden="true" />
+          ) : account.authenticated && account.user?.photoURL ? (
             <TopBarAvatar
               key={account.user.photoURL}
               photoURL={account.user.photoURL}
@@ -444,13 +464,17 @@ export function TopToolbar({
             <UserCircle2 size={15} aria-hidden="true" />
           )}
           <span className="mf-account-pill-label mf-account-label">
-            {account.authenticated
+            {accountBusy
+              ? accountSigningOut
+                ? t("auth.signingOut")
+                : t("common.loading")
+              : account.authenticated
               ? account.user?.displayName ||
                 account.user?.email?.split("@")[0] ||
                 t("topbar.account")
               : t("topbar.signIn")}
           </span>
-          {account.authenticated && account.user?.emailVerified && (
+          {!accountBusy && account.authenticated && account.user?.emailVerified && (
             <span
               className="mf-account-status-dot"
               aria-hidden="true"

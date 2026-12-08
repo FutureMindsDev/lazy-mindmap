@@ -36,6 +36,18 @@ import { NativeDialog } from "./NativeDialog";
 
 type AuthTab = "signin" | "signup" | "reset";
 
+type AuthBusyAction =
+  | "signin"
+  | "signup"
+  | "reset"
+  | "google"
+  | "signout"
+  | "resend"
+  | "verify"
+  | "dev-user"
+  | "dev-admin"
+  | null;
+
 interface AuthModalProps {
   open: boolean;
   onClose: () => void;
@@ -198,9 +210,10 @@ export function AuthModal({
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [acceptedLegal, setAcceptedLegal] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [busyAction, setBusyAction] = useState<AuthBusyAction>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const busy = busyAction !== null;
 
   const firebaseReady = account.firebaseConfigured && isFirebaseWebConfigured();
   const isDevEnv = import.meta.env.DEV;
@@ -213,7 +226,7 @@ export function AuthModal({
   const handleSignInSubmit = async (e: FormEvent) => {
     e.preventDefault();
     resetMessages();
-    setBusy(true);
+    setBusyAction("signin");
     try {
       await signInWithEmail(email, password);
       await onRefreshAccount(true);
@@ -222,7 +235,7 @@ export function AuthModal({
     } catch (err) {
       setError(formatFirebaseAuthError(err));
     } finally {
-      setBusy(false);
+      setBusyAction(null);
     }
   };
 
@@ -233,7 +246,7 @@ export function AuthModal({
       setError(t("auth.mustAcceptLegal"));
       return;
     }
-    setBusy(true);
+    setBusyAction("signup");
     try {
       await signUpWithEmail(fullName, email, password);
       await onRefreshAccount(true);
@@ -242,27 +255,27 @@ export function AuthModal({
     } catch (err) {
       setError(formatFirebaseAuthError(err));
     } finally {
-      setBusy(false);
+      setBusyAction(null);
     }
   };
 
   const handleResetSubmit = async (e: FormEvent) => {
     e.preventDefault();
     resetMessages();
-    setBusy(true);
+    setBusyAction("reset");
     try {
       await sendPasswordReset(email);
       setNotice(t("auth.resetSentNotice"));
     } catch (err) {
       setError(formatFirebaseAuthError(err));
     } finally {
-      setBusy(false);
+      setBusyAction(null);
     }
   };
 
   const handleGoogleSignIn = async () => {
     resetMessages();
-    setBusy(true);
+    setBusyAction("google");
     try {
       const user = await signInWithGoogle();
       if (user) {
@@ -273,26 +286,26 @@ export function AuthModal({
     } catch (err) {
       setError(formatFirebaseAuthError(err));
     } finally {
-      setBusy(false);
+      setBusyAction(null);
     }
   };
 
   const handleResendVerification = async () => {
     resetMessages();
-    setBusy(true);
+    setBusyAction("resend");
     try {
       await resendEmailVerification();
       setNotice(t("auth.verificationSentNotice"));
     } catch (err) {
       setError(formatFirebaseAuthError(err));
     } finally {
-      setBusy(false);
+      setBusyAction(null);
     }
   };
 
   const handleCheckVerification = async () => {
     resetMessages();
-    setBusy(true);
+    setBusyAction("verify");
     try {
       await reloadFirebaseUser();
       const updated = await onRefreshAccount(true);
@@ -304,13 +317,13 @@ export function AuthModal({
     } catch (err) {
       setError(formatFirebaseAuthError(err));
     } finally {
-      setBusy(false);
+      setBusyAction(null);
     }
   };
 
   const handleDevLogin = async (kind: "user" | "admin") => {
     resetMessages();
-    setBusy(true);
+    setBusyAction(kind === "admin" ? "dev-admin" : "dev-user");
     try {
       const devUser: DevPreviewUser =
         kind === "admin"
@@ -334,7 +347,21 @@ export function AuthModal({
     } catch (err) {
       setError(err instanceof Error ? err.message : t("auth.devLoginFailed"));
     } finally {
-      setBusy(false);
+      setBusyAction(null);
+    }
+  };
+
+  const handleSignOut = async () => {
+    resetMessages();
+    setBusyAction("signout");
+    try {
+      await onSignOut();
+      onAnnounce(t("auth.signedOutToast"));
+      onClose();
+    } catch (err) {
+      setError(formatFirebaseAuthError(err));
+    } finally {
+      setBusyAction(null);
     }
   };
 
@@ -343,7 +370,7 @@ export function AuthModal({
 
     return (
       <NativeDialog open={open} onClose={onClose} title={t("auth.yourAccount")} maxWidth="520px">
-        <div className="mf-account-card">
+        <div className="mf-account-card" aria-busy={busy}>
           <div className="mf-account-header">
             <div className="mf-account-avatar-wrap">
               <AccountAvatar
@@ -390,16 +417,26 @@ export function AuthModal({
                     type="button"
                     className="mf-chip-btn"
                     disabled={busy}
+                    aria-busy={busyAction === "resend"}
                     onClick={handleResendVerification}
                   >
-                    <MailCheck size={13} aria-hidden="true" /> {t("auth.resendEmail")}
+                    {busyAction === "resend" ? (
+                      <Loader2 size={13} className="mf-spin" aria-hidden="true" />
+                    ) : (
+                      <MailCheck size={13} aria-hidden="true" />
+                    )}{" "}
+                    {t("auth.resendEmail")}
                   </button>
                   <button
                     type="button"
                     className="mf-chip-btn"
                     disabled={busy}
+                    aria-busy={busyAction === "verify"}
                     onClick={handleCheckVerification}
                   >
+                    {busyAction === "verify" && (
+                      <Loader2 size={13} className="mf-spin" aria-hidden="true" />
+                    )}{" "}
                     {t("auth.iVerified")}
                   </button>
                 </div>
@@ -450,6 +487,7 @@ export function AuthModal({
             <button
               type="button"
               className="mf-btn mf-btn-outline"
+              disabled={busy}
               onClick={() => {
                 onClose();
                 onOpenDonate();
@@ -463,6 +501,7 @@ export function AuthModal({
               <button
                 type="button"
                 className="mf-btn mf-btn-outline"
+                disabled={busy}
                 onClick={() => {
                   onClose();
                   onOpenAdmin();
@@ -477,16 +516,15 @@ export function AuthModal({
               type="button"
               className="mf-btn mf-btn-outline"
               disabled={busy}
-              onClick={async () => {
-                setBusy(true);
-                await onSignOut();
-                setBusy(false);
-                onAnnounce(t("auth.signedOutToast"));
-                onClose();
-              }}
+              aria-busy={busyAction === "signout"}
+              onClick={handleSignOut}
             >
-              <LogOut size={15} aria-hidden="true" />
-              <span>{t("auth.signOut")}</span>
+              {busyAction === "signout" ? (
+                <Loader2 size={15} className="mf-spin" aria-hidden="true" />
+              ) : (
+                <LogOut size={15} aria-hidden="true" />
+              )}
+              <span>{busyAction === "signout" ? t("auth.signingOut") : t("auth.signOut")}</span>
             </button>
           </div>
         </div>
@@ -496,7 +534,7 @@ export function AuthModal({
 
   return (
     <NativeDialog open={open} onClose={onClose} title={t("auth.signInTitle")} maxWidth="470px">
-      <div className="mf-auth-wrap">
+      <div className="mf-auth-wrap" aria-busy={busy}>
         <MindMapHero />
         <p className="mf-auth-subtitle">
           {t("auth.subtitle", { count: account.aiLimits.maxTrialCount })}
@@ -509,10 +547,17 @@ export function AuthModal({
                 type="button"
                 className="mf-btn mf-oauth-btn mf-oauth-google"
                 disabled={busy}
+                aria-busy={busyAction === "google"}
                 onClick={handleGoogleSignIn}
               >
-                <GoogleBrandIcon />
-                <span>{t("auth.continueGoogle")}</span>
+                {busyAction === "google" ? (
+                  <Loader2 size={16} className="mf-spin" aria-hidden="true" />
+                ) : (
+                  <GoogleBrandIcon />
+                )}
+                <span>
+                  {busyAction === "google" ? t("auth.signingIn") : t("auth.continueGoogle")}
+                </span>
               </button>
             </div>
 
@@ -525,6 +570,7 @@ export function AuthModal({
                 type="button"
                 role="tab"
                 aria-selected={tab === "signin"}
+                disabled={busy}
                 className={`mf-chip-btn ${tab === "signin" ? "is-active" : ""}`}
                 onClick={() => {
                   setTab("signin");
@@ -537,6 +583,7 @@ export function AuthModal({
                 type="button"
                 role="tab"
                 aria-selected={tab === "signup"}
+                disabled={busy}
                 className={`mf-chip-btn ${tab === "signup" ? "is-active" : ""}`}
                 onClick={() => {
                   setTab("signup");
@@ -549,6 +596,7 @@ export function AuthModal({
                 type="button"
                 role="tab"
                 aria-selected={tab === "reset"}
+                disabled={busy}
                 className={`mf-chip-btn ${tab === "reset" ? "is-active" : ""}`}
                 onClick={() => {
                   setTab("reset");
@@ -623,6 +671,7 @@ export function AuthModal({
                   <button
                     type="button"
                     className="mf-link-btn"
+                    disabled={busy}
                     onClick={() => {
                       setTab("reset");
                       resetMessages();
@@ -630,9 +679,18 @@ export function AuthModal({
                   >
                     {t("auth.forgotPasswordLink")}
                   </button>
-                  <button type="submit" className="mf-btn mf-btn-primary" disabled={busy}>
-                    {busy && <Loader2 size={14} className="mf-spin" aria-hidden="true" />}
-                    <span>{t("auth.tabSignIn")}</span>
+                  <button
+                    type="submit"
+                    className="mf-btn mf-btn-primary"
+                    disabled={busy}
+                    aria-busy={busyAction === "signin"}
+                  >
+                    {busyAction === "signin" && (
+                      <Loader2 size={14} className="mf-spin" aria-hidden="true" />
+                    )}
+                    <span>
+                      {busyAction === "signin" ? t("auth.signingIn") : t("auth.tabSignIn")}
+                    </span>
                   </button>
                 </div>
               </form>
@@ -722,9 +780,18 @@ export function AuthModal({
                     {t("auth.consentSuffix")}
                   </span>
                 </label>
-                <button type="submit" className="mf-btn mf-btn-primary" disabled={busy}>
-                  {busy && <Loader2 size={14} className="mf-spin" aria-hidden="true" />}
-                  <span>{t("auth.tabCreate")}</span>
+                <button
+                  type="submit"
+                  className="mf-btn mf-btn-primary"
+                  disabled={busy}
+                  aria-busy={busyAction === "signup"}
+                >
+                  {busyAction === "signup" && (
+                    <Loader2 size={14} className="mf-spin" aria-hidden="true" />
+                  )}
+                  <span>
+                    {busyAction === "signup" ? t("auth.creatingAccount") : t("auth.tabCreate")}
+                  </span>
                 </button>
               </form>
             )}
@@ -749,9 +816,18 @@ export function AuthModal({
                     />
                   </div>
                 </div>
-                <button type="submit" className="mf-btn mf-btn-primary" disabled={busy}>
-                  {busy && <Loader2 size={14} className="mf-spin" aria-hidden="true" />}
-                  <span>{t("auth.sendResetLink")}</span>
+                <button
+                  type="submit"
+                  className="mf-btn mf-btn-primary"
+                  disabled={busy}
+                  aria-busy={busyAction === "reset"}
+                >
+                  {busyAction === "reset" && (
+                    <Loader2 size={14} className="mf-spin" aria-hidden="true" />
+                  )}
+                  <span>
+                    {busyAction === "reset" ? t("auth.sendingReset") : t("auth.sendResetLink")}
+                  </span>
                 </button>
               </form>
             )}
@@ -770,17 +846,31 @@ export function AuthModal({
                     type="button"
                     className="mf-btn mf-btn-primary"
                     disabled={busy}
+                    aria-busy={busyAction === "dev-user"}
                     onClick={() => handleDevLogin("user")}
                   >
-                    {t("auth.devUserBtn")}
+                    {busyAction === "dev-user" && (
+                      <Loader2 size={14} className="mf-spin" aria-hidden="true" />
+                    )}
+                    <span>
+                      {busyAction === "dev-user" ? t("auth.signingIn") : t("auth.devUserBtn")}
+                    </span>
                   </button>
                   <button
                     type="button"
                     className="mf-btn mf-btn-outline"
                     disabled={busy}
+                    aria-busy={busyAction === "dev-admin"}
                     onClick={() => handleDevLogin("admin")}
                   >
-                    <Shield size={14} aria-hidden="true" /> {t("auth.devAdminBtn")}
+                    {busyAction === "dev-admin" ? (
+                      <Loader2 size={14} className="mf-spin" aria-hidden="true" />
+                    ) : (
+                      <Shield size={14} aria-hidden="true" />
+                    )}{" "}
+                    <span>
+                      {busyAction === "dev-admin" ? t("auth.signingIn") : t("auth.devAdminBtn")}
+                    </span>
                   </button>
                 </div>
               )}
