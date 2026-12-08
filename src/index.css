@@ -4003,6 +4003,12 @@ dialog.mf-onboarding-coach[open] {
   padding: 6px 8px;
 }
 
+.mf-llm-key-notice.is-ready {
+  color: var(--text-primary);
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent-color) 32%, var(--border-color));
+}
+
 .mf-llm-key-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -5166,6 +5172,32 @@ dialog.mf-onboarding-coach[open] {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.mf-llm-mode-tab-check {
+  margin-left: 2px;
+  color: currentColor;
+  flex-shrink: 0;
+}
+
+.mf-llm-active-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: fit-content;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--success);
+  background: var(--success-soft);
+  border: 1px solid color-mix(in srgb, var(--success) 35%, var(--border-color));
+}
+
+.mf-llm-mode-feedback {
+  margin: 0;
+  color: var(--success);
+  font-weight: 500;
 }
 
 .mf-llm-storage-toggle {

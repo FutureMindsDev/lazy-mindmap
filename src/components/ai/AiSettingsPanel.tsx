@@ -25,6 +25,7 @@ interface AiSettingsPanelProps {
   account: UserAccountState;
   draftConfig: LlmConfig;
   setDraftConfig: React.Dispatch<React.SetStateAction<LlmConfig>>;
+  isUsingByok: boolean;
   isDraftByok: boolean;
   isAdminManaged: boolean;
   savingSettings: boolean;
@@ -47,6 +48,7 @@ export function AiSettingsPanel({
   account,
   draftConfig,
   setDraftConfig,
+  isUsingByok,
   isDraftByok,
   isAdminManaged,
   savingSettings,
@@ -79,6 +81,12 @@ export function AiSettingsPanel({
     typeof draftConfig.temperature === "number" && Number.isFinite(draftConfig.temperature)
       ? draftConfig.temperature
       : 0.2;
+  const isTrialReady = Boolean(
+    account.authenticated &&
+      !isAdminManaged &&
+      (account.user?.emailVerified || !account.firebaseConfigured) &&
+      (account.trial?.remaining ?? 0) > 0
+  );
 
   return (
     <div className="mf-llm-settings-view" role="region" aria-label={t("ai.settings.aria")}>
@@ -101,7 +109,11 @@ export function AiSettingsPanel({
           className={`mf-chip-btn ${!isDraftByok ? "is-active" : ""}`}
           onClick={() => onSwitchMode("managed")}
         >
-          <Sparkles size={14} aria-hidden="true" /> {account.isAdmin ? t("ai.settings.adminAiTab") : t("ai.settings.freeTrialTab")}
+          <Sparkles size={14} aria-hidden="true" />{" "}
+          {account.isAdmin ? t("ai.settings.adminAiTab") : t("ai.settings.freeTrialTab")}
+          {!isUsingByok && (
+            <Check size={12} className="mf-llm-mode-tab-check" aria-hidden="true" />
+          )}
         </button>
         <button
           type="button"
@@ -111,6 +123,9 @@ export function AiSettingsPanel({
           onClick={() => onSwitchMode("byok")}
         >
           <KeyRound size={14} aria-hidden="true" /> {t("ai.settings.byokTab")}
+          {isUsingByok && (
+            <Check size={12} className="mf-llm-mode-tab-check" aria-hidden="true" />
+          )}
         </button>
       </div>
 
@@ -135,18 +150,39 @@ export function AiSettingsPanel({
               </div>
             </>
           ) : isAdminManaged ? (
-            <p className="mf-llm-key-notice">
-              {t("ai.settings.adminNotice", {
-                provider:
-                  LLM_PROVIDER_META[account.aiLimits.managedProvider || "gemini"]?.label ||
-                  account.aiLimits.managedProvider ||
-                  "Google Gemini",
-                model: account.aiLimits.managedModel,
-              })}
-            </p>
+            <>
+              <div className="mf-llm-active-status">
+                <Check size={13} aria-hidden="true" />
+                <span>
+                  {t("ai.settings.activeBadge")} · {t("ai.settings.adminAiTab")}
+                </span>
+              </div>
+              <p className="mf-llm-key-notice is-ready">
+                {t("ai.settings.adminNotice", {
+                  provider:
+                    LLM_PROVIDER_META[account.aiLimits.managedProvider || "gemini"]?.label ||
+                    account.aiLimits.managedProvider ||
+                    "Google Gemini",
+                  model: account.aiLimits.managedModel,
+                })}
+              </p>
+              <div className="mf-inline-actions">
+                <button type="button" className="mf-btn mf-btn-primary" onClick={onBackToChat}>
+                  {t("ai.settings.continueToChat")}
+                </button>
+              </div>
+            </>
           ) : (
             <>
-              <p className="mf-llm-key-notice">
+              {isTrialReady && (
+                <div className="mf-llm-active-status">
+                  <Check size={13} aria-hidden="true" />
+                  <span>
+                    {t("ai.settings.activeBadge")} · {t("ai.settings.freeTrialTab")}
+                  </span>
+                </div>
+              )}
+              <p className={`mf-llm-key-notice ${isTrialReady ? "is-ready" : ""}`}>
                 {t("ai.settings.trialNotice", {
                   remaining: account.trial?.remaining ?? 0,
                   limit: account.aiLimits.maxTrialCount,
@@ -158,24 +194,50 @@ export function AiSettingsPanel({
                 })}
               </p>
               <div className="mf-inline-actions">
-                <button
-                  type="button"
-                  className="mf-btn mf-btn-primary"
-                  onClick={() => onSwitchMode("byok")}
-                >
-                  <KeyRound size={14} aria-hidden="true" /> {t("ai.settings.switchToByok")}
-                </button>
-                {(account.trial?.remaining ?? 0) <= 0 && onRequestQuotaIncrease && (
-                  <button
-                    type="button"
-                    className="mf-chip-btn"
-                    onClick={() => onRequestQuotaIncrease("ai")}
-                  >
-                    {t("ai.chat.requestQuota")}
-                  </button>
+                {isTrialReady ? (
+                  <>
+                    <button
+                      type="button"
+                      className="mf-btn mf-btn-primary"
+                      onClick={onBackToChat}
+                    >
+                      {t("ai.settings.continueToChat")}
+                    </button>
+                    <button
+                      type="button"
+                      className="mf-btn"
+                      onClick={() => onSwitchMode("byok")}
+                    >
+                      <KeyRound size={14} aria-hidden="true" /> {t("ai.settings.switchToByok")}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className="mf-btn mf-btn-primary"
+                      onClick={() => onSwitchMode("byok")}
+                    >
+                      <KeyRound size={14} aria-hidden="true" /> {t("ai.settings.switchToByok")}
+                    </button>
+                    {(account.trial?.remaining ?? 0) <= 0 && onRequestQuotaIncrease && (
+                      <button
+                        type="button"
+                        className="mf-chip-btn"
+                        onClick={() => onRequestQuotaIncrease("ai")}
+                      >
+                        {t("ai.chat.requestQuota")}
+                      </button>
+                    )}
+                  </>
                 )}
               </div>
             </>
+          )}
+          {settingsFeedback && (
+            <p className="mf-help-text mf-llm-mode-feedback" role="status">
+              {settingsFeedback}
+            </p>
           )}
         </div>
       ) : (
