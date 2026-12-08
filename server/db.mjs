@@ -552,6 +552,25 @@ export function createDatabase(
         };
       },
 
+      async resetTrialUsageForUser(uid) {
+        const cleanUid = sanitizeId(uid);
+        if (!cleanUid) return 0;
+        const { firestore: fsDb } = await getFirestoreRuntime(cfg);
+        const snap = await fsDb.collection("trial_ledger").where("uid", "==", cleanUid).get();
+        if (snap.empty) return 0;
+        let deleted = 0;
+        for (let i = 0; i < snap.docs.length; i += 450) {
+          const batch = fsDb.batch();
+          const chunk = snap.docs.slice(i, i + 450);
+          for (const doc of chunk) {
+            batch.delete(doc.ref);
+            deleted += 1;
+          }
+          await batch.commit();
+        }
+        return deleted;
+      },
+
       async saveUploadedFile(filename, buffer, { mimeType, originalName } = {}) {
         const safeFilename = path.basename(String(filename || ""));
         if (!safeFilename || safeFilename !== filename) {
@@ -901,6 +920,18 @@ export function createDatabase(
         ip24hCount,
         ip30dCount,
       };
+    },
+
+    async resetTrialUsageForUser(uid) {
+      const cleanUid = sanitizeId(uid);
+      if (!cleanUid) return 0;
+      return mutateCollectionList("trial_ledger", (list) => {
+        const before = list.length;
+        const remaining = list.filter((row) => row.uid !== cleanUid);
+        list.length = 0;
+        list.push(...remaining);
+        return before - remaining.length;
+      });
     },
 
     async saveUploadedFile(filename, buffer, { mimeType, originalName } = {}) {

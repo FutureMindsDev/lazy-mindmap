@@ -679,6 +679,9 @@ export function createApiMiddleware(
         }
         if (body.resetTrials === true) {
           patch.trial = { used: 0, lastUsedAt: null };
+          if (typeof db.resetTrialUsageForUser === "function") {
+            await db.resetTrialUsageForUser(targetUid);
+          }
         }
         if (body.resetQuota === true) {
           patch.quota = {
@@ -1447,8 +1450,7 @@ export function createApiMiddleware(
             PROVIDER_REGISTRY[provider]?.defaultModel ||
             "gemini-3.1-flash-lite";
           baseUrl = provider === "custom" ? aiConfig.trialBaseUrl || "" : "";
-          const trialTemperature =
-            temperature !== undefined ? temperature : aiConfig.trialTemperature;
+          const trialTemperature = aiConfig.trialTemperature;
           const trialSystemPrompt = aiConfig.trialSystemPromptOverride
             ? `${systemPrompt}\n\nCUSTOM TRIAL INSTRUCTIONS:\n${aiConfig.trialSystemPromptOverride}`
             : systemPrompt;
@@ -1551,8 +1553,7 @@ export function createApiMiddleware(
             PROVIDER_REGISTRY[provider]?.defaultModel ||
             "gemini-3.1-flash-lite";
           baseUrl = provider === "custom" ? aiConfig.managedBaseUrl || "" : "";
-          const managedTemperature =
-            temperature !== undefined ? temperature : aiConfig.managedTemperature;
+          const managedTemperature = aiConfig.managedTemperature;
           const managedSystemPrompt = aiConfig.managedSystemPromptOverride
             ? `${systemPrompt}\n\nCUSTOM ADMIN INSTRUCTIONS:\n${aiConfig.managedSystemPromptOverride}`
             : systemPrompt;

@@ -1748,4 +1748,133 @@ describe("Sprint 3: 9-Provider Registry, Live Model Discovery, SSRF Guard & Fall
     expect(lastTrialCall.url).toContain("api.groq.com/openai/v1/chat/completions");
     expect(lastTrialCall.body).toContain("Trial concise mode.");
   });
+
+  it("clears trial_ledger on admin resetTrials and ignores client model/temperature overrides in trial and managed modes", async () => {
+    const { baseUrl, calls } = await startMockModelsAndChatServer();
+    const adminToken = makeDevToken({
+      uid: "admin_reset_temp",
+      email: "admin@lazymindmap.app",
+      isAdmin: true,
+    });
+    const userToken = makeDevToken({
+      uid: "user_reset_temp",
+      email: "resetme@gmail.com",
+      emailVerified: true,
+    });
+
+    const saveRes = await fetch(`${baseUrl}/api/admin/ai-config`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        managedProvider: "gemini",
+        managedModel: "gemini-4-hydrogen",
+        managedTemperature: 0.7,
+        managedApiKey: "AIza-admin-managed-reset",
+        trialProvider: "gemini",
+        trialModel: "gemini-4-hydrogen",
+        trialTemperature: 0.9,
+        trialApiKey: "AIza-admin-trial-reset",
+        maxTrialCount: 3,
+      }),
+    });
+    expect(saveRes.status).toBe(200);
+
+    // Exhaust all 3 trials as the non-admin user while sending stale client defaults
+    for (let i = 0; i < 3; i += 1) {
+      const r = await fetch(`${baseUrl}/api/llm/chat`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${userToken}`,
+          "X-Device-Fingerprint": "fp-reset-trials",
+        },
+        body: JSON.stringify({
+          mode: "trial",
+          provider: "gemini",
+          model: "gemini-3.1-flash-lite",
+          temperature: 0.2,
+          systemPrompt: "Base",
+          messages: [{ role: "user", content: `Try ${i + 1}` }],
+        }),
+      });
+      expect(r.status).toBe(200);
+      const upstream = calls[calls.length - 1];
+      expect(upstream.url).toContain("/models/gemini-4-hydrogen:generateContent");
+      expect(JSON.parse(upstream.body).generationConfig.temperature).toBe(0.9);
+    }
+
+    // 4th attempt is blocked with 403 TRIAL_EXHAUSTED
+    const blockedRes = await fetch(`${baseUrl}/api/llm/chat`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${userToken}`,
+        "X-Device-Fingerprint": "fp-reset-trials",
+      },
+      body: JSON.stringify({
+        mode: "trial",
+        systemPrompt: "Base",
+        messages: [{ role: "user", content: "Try 4" }],
+      }),
+    });
+    expect(blockedRes.status).toBe(403);
+    expect((await blockedRes.json()).code).toBe("TRIAL_EXHAUSTED");
+
+    // Admin resets trials for that user -> clears both user.trial and trial_ledger
+    const resetRes = await fetch(`${baseUrl}/api/admin/users/user_reset_temp`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ resetTrials: true }),
+    });
+    expect(resetRes.status).toBe(200);
+    expect((await resetRes.json()).user.trial.used).toBe(0);
+
+    // User can immediately run a trial again and gets trialRemaining: 2
+    const afterResetRes = await fetch(`${baseUrl}/api/llm/chat`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${userToken}`,
+        "X-Device-Fingerprint": "fp-reset-trials",
+      },
+      body: JSON.stringify({
+        mode: "trial",
+        systemPrompt: "Base",
+        messages: [{ role: "user", content: "After reset" }],
+      }),
+    });
+    expect(afterResetRes.status).toBe(200);
+    const afterResetJson = (await afterResetRes.json()) as {
+      usage: { trialRemaining: number; model: string };
+    };
+    expect(afterResetJson.usage.trialRemaining).toBe(2);
+    expect(afterResetJson.usage.model).toBe("gemini-4-hydrogen");
+
+    // Managed mode also ignores client-sent model/temperature overrides
+    const managedRes = await fetch(`${baseUrl}/api/llm/chat`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        mode: "managed",
+        provider: "gemini",
+        model: "gemini-3.1-flash-lite",
+        temperature: 0.2,
+        systemPrompt: "Base",
+        messages: [{ role: "user", content: "Admin run" }],
+      }),
+    });
+    expect(managedRes.status).toBe(200);
+    const managedUpstream = calls[calls.length - 1];
+    expect(managedUpstream.url).toContain("/models/gemini-4-hydrogen:generateContent");
+    expect(JSON.parse(managedUpstream.body).generationConfig.temperature).toBe(0.7);
+  });
 });

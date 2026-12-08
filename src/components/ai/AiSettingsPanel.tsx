@@ -193,9 +193,10 @@ export function AiSettingsPanel({
                   model: account.aiLimits.trialModel,
                 })}
               </p>
-              <div className="mf-inline-actions">
-                {isTrialReady ? (
-                  <>
+              {(isTrialReady ||
+                ((account.trial?.remaining ?? 0) <= 0 && Boolean(onRequestQuotaIncrease))) && (
+                <div className="mf-inline-actions">
+                  {isTrialReady ? (
                     <button
                       type="button"
                       className="mf-btn mf-btn-primary"
@@ -203,24 +204,8 @@ export function AiSettingsPanel({
                     >
                       {t("ai.settings.continueToChat")}
                     </button>
-                    <button
-                      type="button"
-                      className="mf-btn"
-                      onClick={() => onSwitchMode("byok")}
-                    >
-                      <KeyRound size={14} aria-hidden="true" /> {t("ai.settings.switchToByok")}
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      className="mf-btn mf-btn-primary"
-                      onClick={() => onSwitchMode("byok")}
-                    >
-                      <KeyRound size={14} aria-hidden="true" /> {t("ai.settings.switchToByok")}
-                    </button>
-                    {(account.trial?.remaining ?? 0) <= 0 && onRequestQuotaIncrease && (
+                  ) : (
+                    onRequestQuotaIncrease && (
                       <button
                         type="button"
                         className="mf-chip-btn"
@@ -228,10 +213,10 @@ export function AiSettingsPanel({
                       >
                         {t("ai.chat.requestQuota")}
                       </button>
-                    )}
-                  </>
-                )}
-              </div>
+                    )
+                  )}
+                </div>
+              )}
             </>
           )}
           {settingsFeedback && (
