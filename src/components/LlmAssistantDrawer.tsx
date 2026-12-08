@@ -620,7 +620,6 @@ export function LlmAssistantDrawer({
   };
 
   const handleSwitchMode = (nextMode: "managed" | "byok") => {
-    setSettingsFeedback(null);
     const resolvedMode: AiAccessMode =
       nextMode === "byok"
         ? draftConfig.byokStorage === "session"
@@ -633,9 +632,14 @@ export function LlmAssistantDrawer({
     setConfig(nextCfg);
     setDraftConfig((prev) => ({ ...prev, mode: resolvedMode }));
     saveLlmConfig(nextCfg);
-    onAnnounce(
-      nextMode === "byok" ? t("ai.settings.switchedByok") : t("ai.settings.switchedManaged")
-    );
+    const msg =
+      nextMode === "byok"
+        ? t("ai.settings.switchedByok")
+        : isAdminManaged
+        ? t("ai.settings.switchedManaged")
+        : t("ai.settings.switchedTrial");
+    setSettingsFeedback(msg);
+    onAnnounce(msg);
   };
 
   const handleDeleteVaultKey = async () => {
@@ -1183,6 +1187,7 @@ export function LlmAssistantDrawer({
               account={account}
               draftConfig={draftConfig}
               setDraftConfig={setDraftConfig}
+              isUsingByok={isUsingByok}
               isDraftByok={isDraftByok}
               isAdminManaged={isAdminManaged}
               savingSettings={savingSettings}
