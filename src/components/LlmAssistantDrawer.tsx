@@ -825,11 +825,45 @@ export function LlmAssistantDrawer({
         curDoc,
         curSelected,
         userFiles,
-        config.systemPromptOverride
+        isUsingByok ? config.systemPromptOverride : undefined
       );
+      const effectiveConfig: LlmConfig =
+        effectiveRunMode === "managed"
+          ? (() => {
+              const provider = account.aiLimits.managedProvider || "gemini";
+              const model =
+                account.aiLimits.managedModel || LLM_PROVIDER_META[provider].defaultModel;
+              return {
+                ...config,
+                provider,
+                model,
+                apiKey: "",
+                baseUrl: "",
+                mode: "managed",
+                temperature: undefined,
+                systemPromptOverride: "",
+              };
+            })()
+          : effectiveRunMode === "trial"
+          ? (() => {
+              const provider = account.aiLimits.trialProvider || "gemini";
+              const model =
+                account.aiLimits.trialModel || LLM_PROVIDER_META[provider].defaultModel;
+              return {
+                ...config,
+                provider,
+                model,
+                apiKey: "",
+                baseUrl: "",
+                mode: "trial",
+                temperature: undefined,
+                systemPromptOverride: "",
+              };
+            })()
+          : config;
       let replyMeta: { truncated?: boolean; finishReason?: string } = {};
       const rawReply = await callLlmProvider({
-        config,
+        config: effectiveConfig,
         mode: effectiveRunMode,
         systemPrompt,
         messages: historyUpToUserMsg,

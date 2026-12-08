@@ -1466,6 +1466,7 @@ export async function callLlmProvider(params: {
 }): Promise<string> {
   const { config, systemPrompt, messages } = params;
   const effectiveMode: AiAccessMode = params.mode || config.mode || "byok_session";
+  const isServerManagedMode = effectiveMode === "trial" || effectiveMode === "managed";
   const apiKey = (config.apiKey || "").trim();
   const temperature = normalizeTemperature(config.temperature);
 
@@ -1518,8 +1519,10 @@ export async function callLlmProvider(params: {
         mode: effectiveMode,
         provider: config.provider,
         model: config.model.trim() || LLM_PROVIDER_META[config.provider].defaultModel,
-        baseUrl: config.baseUrl?.trim(),
-        ...(temperature !== undefined ? { temperature } : {}),
+        ...(!isServerManagedMode && config.baseUrl?.trim()
+          ? { baseUrl: config.baseUrl.trim() }
+          : {}),
+        ...(!isServerManagedMode && temperature !== undefined ? { temperature } : {}),
         systemPrompt,
         messages: sanitizedMessages,
       }),
