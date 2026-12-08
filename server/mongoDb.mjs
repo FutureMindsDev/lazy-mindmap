@@ -363,6 +363,14 @@ export function createMongoDatabase({
       };
     },
 
+    async resetTrialUsageForUser(uid) {
+      const cleanUid = String(uid || "").trim();
+      if (!cleanUid) return 0;
+      const db = await getDb();
+      const result = await db.collection("trial_ledger").deleteMany({ uid: cleanUid });
+      return result.deletedCount || 0;
+    },
+
     async saveUploadedFile(filename, buffer, { mimeType, originalName, uid = null } = {}) {
       const safeFilename = path.basename(String(filename || ""));
       if (!safeFilename || safeFilename !== filename) {

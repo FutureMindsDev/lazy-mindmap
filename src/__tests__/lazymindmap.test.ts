@@ -639,6 +639,46 @@ describe("LLM Mind Map Assistant Agent", () => {
     }
   });
 
+  it("sends active trial model/provider and omits baseUrl and temperature in trial mode", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ ok: true, text: "{\"explanation\":\"ok\",\"operations\":[]}" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      await callLlmProvider({
+        config: {
+          provider: "gemini",
+          apiKey: "",
+          model: "gemini-4-hydrogen",
+          baseUrl: "https://custom.invalid/v1",
+          mode: "trial",
+          temperature: 0.2,
+        },
+        mode: "trial",
+        authToken: "tok_test",
+        deviceFingerprint: "fp_test",
+        systemPrompt: "sys",
+        messages: [
+          { id: "m1", role: "user", content: "Hello", createdAt: new Date().toISOString() },
+        ],
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe("/api/llm/chat");
+      const sentBody = JSON.parse(String(init.body)) as Record<string, unknown>;
+      expect(sentBody.mode).toBe("trial");
+      expect(sentBody.provider).toBe("gemini");
+      expect(sentBody.model).toBe("gemini-4-hydrogen");
+      expect("baseUrl" in sentBody).toBe(false);
+      expect("temperature" in sentBody).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("derives conversation titles, migrates legacy history, and persists conversations without heavy dataUrls", () => {
     const store = new Map<string, string>();
     vi.stubGlobal("localStorage", {
