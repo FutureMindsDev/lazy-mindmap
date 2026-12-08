@@ -27,6 +27,7 @@ const DEFAULT_GUEST_ACCOUNT: UserAccountState = {
 export function useAccount() {
   const [account, setAccount] = useState<UserAccountState>(DEFAULT_GUEST_ACCOUNT);
   const [loading, setLoading] = useState<boolean>(true);
+  const [signingOut, setSigningOut] = useState<boolean>(false);
   const [authVersion, setAuthVersion] = useState<number>(0);
 
   useEffect(() => {
@@ -94,14 +95,20 @@ export function useAccount() {
   );
 
   const signOut = useCallback(async () => {
-    await signOutAll();
-    await refreshAccount();
-    setAuthVersion((v) => v + 1);
+    setSigningOut(true);
+    try {
+      await signOutAll();
+      await refreshAccount();
+      setAuthVersion((v) => v + 1);
+    } finally {
+      setSigningOut(false);
+    }
   }, [refreshAccount]);
 
   return {
     account,
     loading,
+    signingOut,
     authVersion,
     refreshAccount,
     signInDevUser,
