@@ -149,6 +149,7 @@ Defined in `src/types/mindmap.ts` (`"contrast" | "colorful" | "custom"`):
 | `vercel.json` | Vercel build, `maxDuration: 60`, API/upload rewrites, and SPA routing configuration |
 | `src/__tests__/lazymindmap.test.ts` | Core Vitest unit test suite |
 | `src/__tests__/authBillingAdmin.test.ts` | Security, encryption, SSRF, anti-abuse, donations-mode 404 guards, admin pagination & MongoDB adapter tests |
+| `marketing_assets/` | Offline HTML visual asset/thumbnail studio (`Mindmap_Asset_Maker.html`) + Excel/Playwright batch exporter (`export_assets.py`) |
 
 ---
 

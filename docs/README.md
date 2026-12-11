@@ -33,6 +33,7 @@ Welcome to the engineering, architecture, design, and planning documentation for
 - [Sprint Roadmap](./roadmap/sprints.md) — Multi-sprint delivery plan (Sprints 0–8) with goals, user stories, acceptance criteria, risks, and dependency graph.
 - [Sprint Implementation Prompts & Parallelism Guide](./prompts/sprint-prompts.md) — Recommended implementation order, 5-wave parallel safety matrix, and ready-to-paste prompts for Sprints 1–8.
 - [Brand & Style Guide](./design/brand-style-guide.md) — Lazy Bear mascot brief, Google Flow prompts, SVG/icon deliverables, Deep Teal tokens, WCAG AA contrast table, typography, and motion rules.
+- [Marketing Asset & Thumbnail Studio](../marketing_assets/README.md) — Self-contained HTML canvas studio (`Mindmap_Asset_Maker.html`) and Excel + Playwright batch exporter (`export_assets.py`).
 - [Engineering Workflow](./process/engineering-workflow.md) — Git flow, Conventional Commits, Definition of Ready/Done, sprint cadence, ADR lifecycle, and release checklist.
 - [i18n Session Prompt](./prompts/i18n-session-prompt.md) — Ready-to-paste prompt for implementing multi-language support (`en`, `my`, `th`, `ja`, `zh-Hans`) in a dedicated session.
 

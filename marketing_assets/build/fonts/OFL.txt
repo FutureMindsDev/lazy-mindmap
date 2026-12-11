@@ -1,0 +1,11 @@
+Font Assets License Summary (SIL Open Font License 1.1)
+
+The .woff2 font subsets cached in this directory are downloaded from Google Fonts
+and embedded into Mindmap_Asset_Maker.html under the SIL Open Font License 1.1:
+
+- Inter (Rasmus Andersson) — OFL-1.1
+- Instrument Serif (Instrument) — OFL-1.1
+- JetBrains Mono (JetBrains) — OFL-1.1
+- Noto Sans Myanmar (Google) — OFL-1.1
+
+Full OFL 1.1 text: https://openfontlicense.org/
