@@ -11,3 +11,4 @@ data
 !.env.example
 atlas-credentials.env
 firebase-service-account*.json
+marketing_assets/output_assets/
