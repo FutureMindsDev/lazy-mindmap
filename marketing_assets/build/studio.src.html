@@ -1,0 +1,2034 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>LazyMindmap — Visual Asset &amp; Thumbnail Studio</title>
+  <style>
+/*__FONT_FACES__*/
+
+:root {
+  --bg-canvas: #0D0E10;
+  --bg-surface: #16171A;
+  --bg-elevated: #1E2024;
+  --bg-raised: #222428;
+  --text-primary: #ECE8DF;
+  --text-muted: #A19D93;
+  --border-color: #2C2E33;
+  --accent-color: #2DD4BF;
+  --accent-hover: #5EEAD4;
+  --accent-soft: rgba(45, 212, 191, 0.14);
+  --on-accent: #042F2E;
+  --warn: #FACC15;
+  --danger: #F87171;
+  --font-ui: "Inter", "Noto Sans Myanmar", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: "Instrument Serif", "Noto Sans Myanmar", Georgia, serif;
+  --font-mono: "JetBrains Mono", "Noto Sans Myanmar", ui-monospace, monospace;
+}
+
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  line-height: 1.45;
+  height: 100%;
+}
+
+.studio-shell {
+  display: grid;
+  grid-template-columns: 380px 1fr;
+  min-height: 100vh;
+}
+
+@media (max-width: 960px) {
+  .studio-shell { grid-template-columns: 1fr; }
+}
+
+.sidebar {
+  background: var(--bg-surface);
+  border-right: 1px solid var(--border-color);
+  padding: 18px 18px 28px;
+  overflow-y: auto;
+  max-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.brand-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-color);
+}
+.brand-bar img {
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
+}
+.brand-title {
+  font-family: var(--font-display);
+  font-size: 24px;
+  line-height: 1;
+  letter-spacing: 0.01em;
+}
+.brand-sub {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--accent-color);
+  margin-left: auto;
+  background: var(--accent-soft);
+  padding: 3px 8px;
+  border-radius: 999px;
+}
+
+.field-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.field.full { grid-column: 1 / -1; }
+.field label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+input[type="text"], select, textarea {
+  width: 100%;
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-family: var(--font-ui);
+  font-size: 13px;
+  transition: border-color 140ms ease;
+}
+select {
+  padding-right: 28px;
+}
+textarea {
+  resize: vertical;
+  min-height: 58px;
+}
+input:focus, select:focus, textarea:focus {
+  outline: none;
+  border-color: var(--accent-color);
+}
+
+.dropzone {
+  border: 1px dashed var(--border-color);
+  border-radius: 10px;
+  background: var(--bg-elevated);
+  padding: 12px;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+.dropzone.dragover {
+  border-color: var(--accent-color);
+  background: var(--accent-soft);
+}
+.dropzone-title {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.dropzone-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+.photo-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+}
+.photo-status {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.toggles-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 12px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+.toggle-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  cursor: pointer;
+  user-select: none;
+}
+.toggle-item input[type="checkbox"] {
+  accent-color: var(--accent-color);
+  width: 14px;
+  height: 14px;
+}
+
+.actions-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 4px;
+}
+.btn {
+  appearance: none;
+  border: 1px solid var(--border-color);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  border-radius: 8px;
+  padding: 9px 13px;
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+.btn:hover { border-color: var(--accent-color); }
+.btn-primary {
+  background: var(--accent-color);
+  color: var(--on-accent);
+  border-color: var(--accent-color);
+  flex: 1 1 auto;
+}
+.btn-primary:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+.btn-sm {
+  padding: 5px 9px;
+  font-size: 11px;
+}
+
+.stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 20px 24px;
+  gap: 12px;
+  min-width: 0;
+}
+.stage-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  max-width: 1080px;
+  gap: 12px;
+}
+.dim-pill {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-muted);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  padding: 5px 10px;
+  border-radius: 999px;
+}
+.canvas-frame {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+#studioCanvas {
+  max-width: 100%;
+  max-height: calc(100vh - 110px);
+  width: auto;
+  height: auto;
+  border-radius: 10px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+  border: 1px solid var(--border-color);
+  background: #0D0E10;
+}
+.warnings-box {
+  width: 100%;
+  max-width: 1080px;
+  background: rgba(250, 204, 21, 0.1);
+  border: 1px solid rgba(250, 204, 21, 0.35);
+  color: var(--warn);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  display: none;
+}
+.warnings-box.visible { display: block; }
+  </style>
+</head>
+<body>
+  <div class="studio-shell">
+    <aside class="sidebar">
+      <div class="brand-bar">
+        <img id="brandLogoImg" alt="Lazy Bear" />
+        <div class="brand-title">LazyMindmap</div>
+        <span class="brand-sub">ASSET STUDIO</span>
+      </div>
+
+      <div class="field-grid">
+        <div class="field">
+          <label for="fSize">Size Preset</label>
+          <select id="fSize"></select>
+        </div>
+        <div class="field">
+          <label for="fTpl">Template</label>
+          <select id="fTpl"></select>
+        </div>
+        <div class="field full">
+          <label for="fBg">Background Theme</label>
+          <select id="fBg"></select>
+        </div>
+        <div class="field">
+          <label for="fBadge">Badge / Category</label>
+          <input id="fBadge" type="text" placeholder="TUTORIAL" />
+        </div>
+        <div class="field">
+          <label for="fKicker">Kicker</label>
+          <input id="fKicker" type="text" placeholder="LazyMindmap in 5 min" />
+        </div>
+        <div class="field full">
+          <label for="fTitle">Title / Quote</label>
+          <textarea id="fTitle" rows="3" placeholder="Map Your Ideas at the Speed of Thought"></textarea>
+        </div>
+        <div class="field full">
+          <label for="fSubtitle">Subtitle / Role</label>
+          <input id="fSubtitle" type="text" placeholder="No mouse needed. Tab, Enter, done." />
+        </div>
+        <div class="field full">
+          <label for="fChips">Chips / Steps / Bullets (| separated)</label>
+          <textarea id="fChips" rows="2" placeholder="Tab|Enter|Shift+Tab|Ctrl+D"></textarea>
+        </div>
+        <div class="field">
+          <label for="fAuthor">Author / Label</label>
+          <input id="fAuthor" type="text" placeholder="Lazy Bear" />
+        </div>
+        <div class="field">
+          <label for="fCta">CTA Pill</label>
+          <input id="fCta" type="text" placeholder="Watch now" />
+        </div>
+        <div class="field full">
+          <label for="fFooter">Footer URL</label>
+          <input id="fFooter" type="text" placeholder="github.com/FutureMindsDev/lazy-mindmap" />
+        </div>
+        <div class="field full">
+          <label for="fFilename">Export Filename</label>
+          <input id="fFilename" type="text" placeholder="lazymindmap_post" />
+        </div>
+      </div>
+
+      <div>
+        <div class="dropzone" id="photoDrop">
+          <div class="dropzone-title">Drop screenshot or image here</div>
+          <div class="dropzone-hint">PNG, JPG, WebP — or click to browse</div>
+          <input id="photoInput" type="file" accept="image/*" hidden />
+        </div>
+        <div class="photo-bar">
+          <span class="photo-status" id="photoStatus">No image uploaded (mock mindmap used)</span>
+          <button type="button" class="btn btn-sm" id="clearPhotoBtn">Clear</button>
+        </div>
+      </div>
+
+      <div class="toggles-grid" id="togglesGrid">
+        <label class="toggle-item"><input type="checkbox" data-sec="logo" checked /> Show Logo</label>
+        <label class="toggle-item"><input type="checkbox" data-sec="footer" checked /> Show Footer</label>
+        <label class="toggle-item"><input type="checkbox" data-sec="artwork" checked /> Node Artwork</label>
+        <label class="toggle-item"><input type="checkbox" data-sec="grid" /> Dot Grid</label>
+        <label class="toggle-item"><input type="checkbox" data-sec="badge" checked /> Show Badge</label>
+        <label class="toggle-item"><input type="checkbox" data-sec="kicker" checked /> Show Kicker</label>
+        <label class="toggle-item"><input type="checkbox" data-sec="subtitle" checked /> Show Subtitle</label>
+        <label class="toggle-item"><input type="checkbox" data-sec="chips" checked /> Show Chips</label>
+        <label class="toggle-item"><input type="checkbox" data-sec="photo" checked /> Show Photo</label>
+        <label class="toggle-item"><input type="checkbox" data-sec="mascot" checked /> Show Mascot</label>
+      </div>
+
+      <div class="actions-bar">
+        <button type="button" class="btn btn-primary" id="exportBtn">Export PNG</button>
+        <button type="button" class="btn" id="copyCfgBtn">Copy Config JSON</button>
+        <button type="button" class="btn" id="resetBtn">Reset</button>
+      </div>
+    </aside>
+
+    <main class="stage">
+      <div class="stage-meta">
+        <span class="dim-pill" id="dimPill">1280 × 720 px</span>
+        <span class="dim-pill" id="tplMetaPill">youtube · dark</span>
+      </div>
+      <div class="canvas-frame">
+        <canvas id="studioCanvas" width="1280" height="720"></canvas>
+      </div>
+      <div class="warnings-box" id="warningsBox" role="status"></div>
+    </main>
+  </div>
+
+  <script>
+(() => {
+  const ASSETS = /*__ASSETS_JSON__*/;
+  const DEFAULT_FOOTER_URL = "github.com/FutureMindsDev/lazy-mindmap";
+  const STORAGE_KEY = "lazymindmap_asset_maker_v1";
+
+  const SIZES = {
+    yt:     { w: 1280, h: 720,  label: "YouTube Thumbnail 16:9 (1280×720)" },
+    post:   { w: 1080, h: 1350, label: "Social Feed Post 4:5 (1080×1350)" },
+    square: { w: 1080, h: 1080, label: "Square Photo Post 1:1 (1080×1080)" },
+    story:  { w: 1080, h: 1920, label: "Story / Reel Cover 9:16 (1080×1920)", safeTop: 250, safeBottom: 300 },
+  };
+
+  const DARK_BRANCHES = ["#2dd4bf", "#38bdf8", "#34d399", "#60a5fa", "#a3e635"];
+  const LIGHT_BRANCHES = ["#0891b2", "#0284c7", "#059669", "#2563eb", "#0e7490"];
+
+  function drawDotGrid(ctx, W, H, s, color, spacing, radius) {
+    ctx.save();
+    ctx.fillStyle = color;
+    const step = spacing * s;
+    const r = radius * s;
+    for (let y = step * 0.5; y < H; y += step) {
+      for (let x = step * 0.5; x < W; x += step) {
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  const GROUNDS = {
+    dark: {
+      label: "Dark Canvas (#0D0E10)",
+      isDark: true,
+      base: "#0D0E10",
+      surface: "#16171A",
+      elevated: "#1E2024",
+      ink: "#ECE8DF",
+      muted: "#A19D93",
+      border: "#2C2E33",
+      accent: "#2DD4BF",
+      accentSoft: "rgba(45, 212, 191, 0.14)",
+      onAccent: "#042F2E",
+      pillBg: "#2DD4BF",
+      pillText: "#042F2E",
+      chipBg: "#1E2024",
+      chipText: "#ECE8DF",
+      branches: DARK_BRANCHES,
+      paint(ctx, W, H) {
+        ctx.fillStyle = "#0D0E10";
+        ctx.fillRect(0, 0, W, H);
+        const g1 = ctx.createRadialGradient(W * 0.84, H * 0.14, 0, W * 0.84, H * 0.14, Math.max(W, H) * 0.65);
+        g1.addColorStop(0, "rgba(45, 212, 191, 0.12)");
+        g1.addColorStop(1, "rgba(45, 212, 191, 0)");
+        ctx.fillStyle = g1;
+        ctx.fillRect(0, 0, W, H);
+      },
+    },
+    dotgrid: {
+      label: "Dot-Grid Canvas (Dark)",
+      isDark: true,
+      base: "#0D0E10",
+      surface: "#16171A",
+      elevated: "#1E2024",
+      ink: "#ECE8DF",
+      muted: "#A19D93",
+      border: "#2C2E33",
+      accent: "#2DD4BF",
+      accentSoft: "rgba(45, 212, 191, 0.14)",
+      onAccent: "#042F2E",
+      pillBg: "#2DD4BF",
+      pillText: "#042F2E",
+      chipBg: "#1E2024",
+      chipText: "#ECE8DF",
+      branches: DARK_BRANCHES,
+      paint(ctx, W, H, s) {
+        ctx.fillStyle = "#0D0E10";
+        ctx.fillRect(0, 0, W, H);
+        drawDotGrid(ctx, W, H, s, "#2C2E33", 28, 1.6);
+      },
+    },
+    paper: {
+      label: "Paper Canvas (Light #F2EFE8)",
+      isDark: false,
+      base: "#F2EFE8",
+      surface: "#FBFAF6",
+      elevated: "#EEEBE3",
+      ink: "#1B1A17",
+      muted: "#5D5A52",
+      border: "#DCD7CB",
+      accent: "#0F766E",
+      accentSoft: "#D5EFEA",
+      onAccent: "#FFFFFF",
+      pillBg: "#0F766E",
+      pillText: "#FFFFFF",
+      chipBg: "#FBFAF6",
+      chipText: "#1B1A17",
+      branches: LIGHT_BRANCHES,
+      paint(ctx, W, H, s) {
+        ctx.fillStyle = "#F2EFE8";
+        ctx.fillRect(0, 0, W, H);
+        drawDotGrid(ctx, W, H, s, "rgba(220, 215, 203, 0.85)", 30, 1.4);
+      },
+    },
+    nodewash: {
+      label: "Node-Graph Teal Wash",
+      isDark: true,
+      base: "#0D0E10",
+      surface: "#16171A",
+      elevated: "#1E2024",
+      ink: "#ECE8DF",
+      muted: "#A19D93",
+      border: "#2C2E33",
+      accent: "#2DD4BF",
+      accentSoft: "rgba(45, 212, 191, 0.16)",
+      onAccent: "#042F2E",
+      pillBg: "#2DD4BF",
+      pillText: "#042F2E",
+      chipBg: "#1E2024",
+      chipText: "#ECE8DF",
+      branches: DARK_BRANCHES,
+      paint(ctx, W, H, s) {
+        const g = ctx.createLinearGradient(0, 0, W, H);
+        g.addColorStop(0, "#16171A");
+        g.addColorStop(1, "#0D0E10");
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, W, H);
+
+        const glow = ctx.createRadialGradient(W * 0.2, H * 0.85, 0, W * 0.2, H * 0.85, Math.max(W, H) * 0.7);
+        glow.addColorStop(0, "rgba(56, 189, 248, 0.08)");
+        glow.addColorStop(1, "rgba(56, 189, 248, 0)");
+        ctx.fillStyle = glow;
+        ctx.fillRect(0, 0, W, H);
+
+        ctx.save();
+        ctx.globalAlpha = 0.12;
+        ctx.lineWidth = 3 * s;
+        const curves = [
+          [[-40, H * 0.78], [W * 0.35, H * 0.72], [W * 0.55, H * 0.35], [W * 1.04, H * 0.28], "#2DD4BF"],
+          [[-40, H * 0.84], [W * 0.30, H * 0.88], [W * 0.62, H * 0.65], [W * 1.04, H * 0.56], "#38BDF8"],
+          [[W * 0.58, -30], [W * 0.62, H * 0.22], [W * 0.78, H * 0.32], [W * 1.04, H * 0.40], "#34D399"],
+        ];
+        for (const [p0, p1, p2, p3, col] of curves) {
+          ctx.strokeStyle = col;
+          ctx.beginPath();
+          ctx.moveTo(p0[0], p0[1]);
+          ctx.bezierCurveTo(p1[0], p1[1], p2[0], p2[1], p3[0], p3[1]);
+          ctx.stroke();
+        }
+        ctx.restore();
+      },
+    },
+    accent: {
+      label: "Deep Teal Brand (#0F766E)",
+      isDark: true,
+      base: "#0F766E",
+      surface: "#0A4F4A",
+      elevated: "#073E3A",
+      ink: "#FFFFFF",
+      muted: "#D5EFEA",
+      border: "rgba(213, 239, 234, 0.28)",
+      accent: "#5EEAD4",
+      accentSoft: "rgba(4, 47, 46, 0.55)",
+      onAccent: "#042F2E",
+      pillBg: "#042F2E",
+      pillText: "#5EEAD4",
+      chipBg: "rgba(4, 47, 46, 0.65)",
+      chipText: "#FFFFFF",
+      branches: ["#5EEAD4", "#A7F3D0", "#BAE6FD", "#D5EFEA", "#99F6E4"],
+      paint(ctx, W, H) {
+        const g = ctx.createLinearGradient(0, 0, W, H);
+        g.addColorStop(0, "#0F766E");
+        g.addColorStop(1, "#115E59");
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, W, H);
+        const rad = ctx.createRadialGradient(W * 0.5, H * 0.38, 0, W * 0.5, H * 0.38, Math.max(W, H) * 0.6);
+        rad.addColorStop(0, "rgba(94, 234, 212, 0.16)");
+        rad.addColorStop(1, "rgba(94, 234, 212, 0)");
+        ctx.fillStyle = rad;
+        ctx.fillRect(0, 0, W, H);
+      },
+    },
+  };
+
+  const IMAGE_CACHE = new Map();
+  const DECODED_ASSETS = {};
+
+  function loadImage(src) {
+    if (!src) return Promise.resolve(null);
+    if (IMAGE_CACHE.has(src)) return IMAGE_CACHE.get(src);
+    const p = new Promise((resolve) => {
+      const img = new Image();
+      img.onload = async () => {
+        if (img.decode) {
+          try { await img.decode(); } catch (_) {}
+        }
+        resolve(img);
+      };
+      img.onerror = () => resolve(null);
+      img.src = src;
+    });
+    IMAGE_CACHE.set(src, p);
+    return p;
+  }
+
+  window.__assetsReady = (async () => {
+    const entries = await Promise.all(
+      Object.entries(ASSETS).map(async ([k, uri]) => [k, await loadImage(uri)])
+    );
+    for (const [k, img] of entries) DECODED_ASSETS[k] = img;
+
+    const fontSpecs = [
+      ['400 40px Inter', 'LazyMindmap'],
+      ['600 40px Inter', 'LazyMindmap'],
+      ['800 64px Inter', 'Map Your Ideas'],
+      ['400 40px "Instrument Serif"', 'LazyMindmap'],
+      ['italic 64px "Instrument Serif"', 'LazyMindmap'],
+      ['500 28px "JetBrains Mono"', 'github.com/FutureMindsDev/lazy-mindmap'],
+      ['700 28px "JetBrains Mono"', 'TUTORIAL'],
+      ['400 48px "Noto Sans Myanmar"', 'မြန်မာစာ'],
+      ['700 64px "Noto Sans Myanmar"', 'မြန်မာ'],
+    ];
+    await Promise.allSettled(
+      fontSpecs.map(([font, sample]) => document.fonts.load(font, sample))
+    );
+    await document.fonts.ready;
+    return true;
+  })();
+
+  function hasMyanmar(text) {
+    return /[\u1000-\u109F]/.test(String(text || ""));
+  }
+
+  function fontStack(role) {
+    if (role === "display") return '"Instrument Serif", "Noto Sans Myanmar", Georgia, serif';
+    if (role === "mono") return '"JetBrains Mono", "Noto Sans Myanmar", monospace';
+    return '"Inter", "Noto Sans Myanmar", sans-serif';
+  }
+
+  function makeFont(weight, sizePx, role, style = "normal") {
+    const px = Math.max(10, Math.round(sizePx));
+    return `${style} ${weight} ${px}px ${fontStack(role)}`;
+  }
+
+  function getSegments(text) {
+    const str = String(text || "");
+    const lang = hasMyanmar(str) ? "my" : "en";
+    if (typeof Intl !== "undefined" && Intl.Segmenter) {
+      const seg = new Intl.Segmenter(lang, { granularity: "word" });
+      return Array.from(seg.segment(str), (x) => x.segment);
+    }
+    return str.split(/(\s+)/);
+  }
+
+  function getGraphemes(text) {
+    const str = String(text || "");
+    if (typeof Intl !== "undefined" && Intl.Segmenter) {
+      const seg = new Intl.Segmenter(hasMyanmar(str) ? "my" : "en", { granularity: "grapheme" });
+      return Array.from(seg.segment(str), (x) => x.segment);
+    }
+    return Array.from(str);
+  }
+
+  function wrapText(ctx, text, maxW) {
+    const rawLines = String(text || "").split(/\r?\n/);
+    const lines = [];
+    for (const raw of rawLines) {
+      const trimmed = raw.trim();
+      if (!trimmed) {
+        if (lines.length) lines.push("");
+        continue;
+      }
+      const segments = getSegments(trimmed);
+      let cur = "";
+      for (const seg of segments) {
+        if (!cur && /^\s+$/.test(seg)) continue;
+        const candidate = cur + seg;
+        if (ctx.measureText(candidate).width <= maxW) {
+          cur = candidate;
+          continue;
+        }
+        if (cur.trimEnd()) {
+          lines.push(cur.trimEnd());
+          cur = "";
+        }
+        const cleanSeg = seg.trimStart();
+        if (!cleanSeg) continue;
+        if (ctx.measureText(cleanSeg).width <= maxW) {
+          cur = cleanSeg;
+        } else {
+          // Break oversized token by graphemes
+          let gBuf = "";
+          for (const g of getGraphemes(cleanSeg)) {
+            if (ctx.measureText(gBuf + g).width <= maxW || !gBuf) {
+              gBuf += g;
+            } else {
+              lines.push(gBuf);
+              gBuf = g;
+            }
+          }
+          cur = gBuf;
+        }
+      }
+      if (cur.trimEnd()) lines.push(cur.trimEnd());
+    }
+    return lines;
+  }
+
+  function truncateLine(ctx, line, maxW) {
+    if (ctx.measureText(line).width <= maxW) return line;
+    const graphemes = getGraphemes(line);
+    while (graphemes.length > 1) {
+      graphemes.pop();
+      const cand = graphemes.join("").trimEnd() + "…";
+      if (ctx.measureText(cand).width <= maxW) return cand;
+    }
+    return "…";
+  }
+
+  function fitText({
+    ctx,
+    text,
+    role = "ui",
+    weight = 700,
+    style = "normal",
+    maxSize,
+    minSize,
+    maxLines,
+    maxW,
+    maxH,
+    lineHeight,
+    warnings,
+    label = "text",
+  }) {
+    const clean = String(text || "").trim();
+    if (!clean) {
+      return { lines: [], size: maxSize, lineH: 0, height: 0, topPad: 0, bottomPad: 0, font: makeFont(weight, maxSize, role, style) };
+    }
+    const isMy = hasMyanmar(clean);
+    const lhRatio = lineHeight || (isMy ? 1.5 : 1.15);
+    let chosen = null;
+
+    for (let sz = Math.round(maxSize); sz >= Math.round(minSize); sz -= 2) {
+      const f = makeFont(weight, sz, role, style);
+      ctx.font = f;
+      const lines = wrapText(ctx, clean, maxW);
+      const lineH = sz * lhRatio;
+      const m = ctx.measureText(lines[0] || clean);
+      const ascent = m.actualBoundingBoxAscent || sz * 0.85;
+      const descent = m.actualBoundingBoxDescent || sz * 0.25;
+      const topPad = Math.max(isMy ? sz * 0.22 : sz * 0.08, ascent - sz * 0.78);
+      const bottomPad = Math.max(isMy ? sz * 0.22 : sz * 0.08, descent - sz * 0.18);
+      const totalH = topPad + lines.length * lineH + bottomPad;
+
+      if (lines.length <= maxLines && totalH <= maxH) {
+        chosen = { lines, size: sz, lineH, height: totalH, topPad, bottomPad, font: f };
+        break;
+      }
+    }
+
+    if (!chosen) {
+      const sz = Math.max(12, Math.round(minSize));
+      const f = makeFont(weight, sz, role, style);
+      ctx.font = f;
+      let lines = wrapText(ctx, clean, maxW);
+      if (lines.length > maxLines) {
+        lines = lines.slice(0, maxLines);
+        lines[maxLines - 1] = truncateLine(ctx, lines[maxLines - 1], maxW);
+        if (warnings) warnings.push(`${label} truncated at ${maxLines} lines (${sz}px).`);
+      } else {
+        const lineH = sz * lhRatio;
+        const maxPossible = Math.max(1, Math.floor((maxH - sz * 0.3) / lineH));
+        if (lines.length > maxPossible) {
+          lines = lines.slice(0, maxPossible);
+          lines[maxPossible - 1] = truncateLine(ctx, lines[maxPossible - 1], maxW);
+          if (warnings) warnings.push(`${label} truncated vertically to ${maxPossible} lines.`);
+        }
+      }
+      const lineH = sz * lhRatio;
+      const topPad = isMy ? sz * 0.22 : sz * 0.08;
+      const bottomPad = isMy ? sz * 0.22 : sz * 0.08;
+      const totalH = topPad + lines.length * lineH + bottomPad;
+      chosen = { lines, size: sz, lineH, height: totalH, topPad, bottomPad, font: f };
+    }
+
+    return chosen;
+  }
+
+  function drawFittedText(ctx, fit, x, y, color, align = "left", maxW = 0, rects = null, tag = "text") {
+    if (!fit || !fit.lines.length) return { x, y, w: 0, h: 0 };
+    ctx.save();
+    ctx.font = fit.font;
+    ctx.fillStyle = color;
+    ctx.textBaseline = "top";
+    ctx.textAlign = align;
+    const drawX = align === "center" ? x + maxW / 2 : align === "right" ? x + maxW : x;
+    let maxMeasuredW = 0;
+    for (let i = 0; i < fit.lines.length; i++) {
+      const line = fit.lines[i];
+      const ly = y + fit.topPad + i * fit.lineH;
+      ctx.fillText(line, drawX, ly);
+      const w = ctx.measureText(line).width;
+      if (w > maxMeasuredW) maxMeasuredW = w;
+    }
+    ctx.restore();
+    const boxW = Math.min(maxW || maxMeasuredW, maxMeasuredW);
+    const rectX = align === "center" ? x + (maxW - boxW) / 2 : align === "right" ? x + maxW - boxW : x;
+    const rect = { x: rectX, y, w: boxW, h: fit.height, isText: true, tag };
+    if (rects) rects.push(rect);
+    return rect;
+  }
+
+  function roundRectPath(ctx, x, y, w, h, r) {
+    const rad = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rad, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rad);
+    ctx.arcTo(x + w, y + h, x, y + h, rad);
+    ctx.arcTo(x, y + h, x, y, rad);
+    ctx.arcTo(x, y, x + w, y, rad);
+    ctx.closePath();
+  }
+
+  function drawPill(ctx, text, x, y, opts) {
+    const { font, bg, fg, border = null, padX = 18, padY = 9, radius = 999, uppercase = false, rects = null, tag = "pill" } = opts;
+    const raw = String(text || "").trim();
+    if (!raw) return { x, y, w: 0, h: 0 };
+    const display = uppercase && !hasMyanmar(raw) ? raw.toUpperCase() : raw;
+    ctx.save();
+    ctx.font = font;
+    const m = ctx.measureText(display);
+    const szMatch = /(\d+)px/.exec(font);
+    const px = szMatch ? Number(szMatch[1]) : 20;
+    const w = Math.ceil(m.width + padX * 2);
+    const h = Math.ceil(px * (hasMyanmar(display) ? 1.5 : 1.2) + padY * 2);
+    roundRectPath(ctx, x, y, w, h, radius);
+    ctx.fillStyle = bg;
+    ctx.fill();
+    if (border) {
+      ctx.strokeStyle = border;
+      ctx.lineWidth = Math.max(1, px * 0.06);
+      ctx.stroke();
+    }
+    ctx.fillStyle = fg;
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "center";
+    ctx.fillText(display, x + w / 2, y + h / 2 + (hasMyanmar(display) ? px * 0.04 : 0));
+    ctx.restore();
+    const rect = { x, y, w, h, isText: true, tag };
+    if (rects) rects.push(rect);
+    return rect;
+  }
+
+  function drawImageCover(ctx, img, x, y, w, h) {
+    const ir = img.width / img.height;
+    const br = w / h;
+    let sw, sh, sx, sy;
+    if (ir > br) {
+      sh = img.height;
+      sw = sh * br;
+      sx = (img.width - sw) / 2;
+      sy = 0;
+    } else {
+      sw = img.width;
+      sh = sw / br;
+      sx = 0;
+      sy = (img.height - sh) / 2;
+    }
+    ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
+  }
+
+  function drawImageContain(ctx, img, x, y, w, h) {
+    const scale = Math.min(w / img.width, h / img.height);
+    const dw = img.width * scale;
+    const dh = img.height * scale;
+    ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+  }
+
+  function drawDecorativeNodes(ctx, W, H, s, theme, mode = "corners") {
+    ctx.save();
+    ctx.globalAlpha = 0.28;
+    const cols = theme.branches;
+
+    if (mode === "radial") {
+      const cx = W * 0.5;
+      const cy = H * 0.44;
+      const spokes = [
+        [cx - 320 * s, cy - 260 * s, cols[0]],
+        [cx + 340 * s, cy - 240 * s, cols[1]],
+        [cx - 380 * s, cy + 120 * s, cols[2]],
+        [cx + 370 * s, cy + 150 * s, cols[3]],
+      ];
+      for (const [tx, ty, col] of spokes) {
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 2.5 * s;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.bezierCurveTo(cx + (tx - cx) * 0.4, cy, cx + (tx - cx) * 0.6, ty, tx, ty);
+        ctx.stroke();
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.arc(tx, ty, 7 * s, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+      return;
+    }
+
+    // Corner mindmap branches (tucked near corners so headlines stay clear)
+    const rootX = W + 24 * s;
+    const rootY = H * 0.08;
+    const targets = [
+      [W - 96 * s, H * 0.04, cols[0], 54 * s, 18 * s],
+      [W - 64 * s, H * 0.12, cols[1], 48 * s, 18 * s],
+    ];
+    for (const [tx, ty, col, nw, nh] of targets) {
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2.5 * s;
+      ctx.beginPath();
+      ctx.moveTo(rootX, rootY);
+      ctx.bezierCurveTo(rootX - 60 * s, rootY, tx + 45 * s, ty, tx, ty);
+      ctx.stroke();
+
+      roundRectPath(ctx, tx - nw, ty - nh / 2, nw, nh, 8 * s);
+      ctx.fillStyle = theme.surface;
+      ctx.fill();
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2 * s;
+      ctx.stroke();
+    }
+
+    // Bottom-left subtle node branch
+    const blX = -20 * s;
+    const blY = H * 0.88;
+    const blTargets = [
+      [88 * s, H * 0.80, cols[3]],
+      [130 * s, H * 0.92, cols[4] || cols[0]],
+    ];
+    for (const [tx, ty, col] of blTargets) {
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2.5 * s;
+      ctx.beginPath();
+      ctx.moveTo(blX, blY);
+      ctx.bezierCurveTo(blX + 55 * s, blY, tx - 45 * s, ty, tx, ty);
+      ctx.stroke();
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.arc(tx, ty, 6 * s, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawMockMindmap(ctx, x, y, w, h, s, theme) {
+    ctx.save();
+    // Subtle canvas background inside frame
+    ctx.fillStyle = theme.base;
+    ctx.fillRect(x, y, w, h);
+    drawDotGrid(ctx, x + w, y + h, s * 0.7, theme.border, 26, 1.3);
+
+    const cx = x + w * 0.25;
+    const cy = y + h * 0.50;
+    const rootW = Math.min(168 * s, w * 0.31);
+    const rootH = 44 * s;
+    const nodeFont = makeFont(600, 14 * s, "ui");
+    ctx.font = nodeFont;
+    const nodes = [
+      { nx: x + w * 0.68, ny: y + h * 0.20, col: theme.branches[0], label: "Markdown + KaTeX" },
+      { nx: x + w * 0.70, ny: y + h * 0.40, col: theme.branches[1], label: "Tab / Enter Flow" },
+      { nx: x + w * 0.69, ny: y + h * 0.60, col: theme.branches[2], label: "Audio / Text AI" },
+      { nx: x + w * 0.66, ny: y + h * 0.80, col: theme.branches[3], label: "Cross-Links" },
+    ].map((n) => ({
+      ...n,
+      nw: Math.min(w * 0.44, Math.max(124 * s, Math.ceil(ctx.measureText(n.label).width + 28 * s))),
+      nh: 36 * s,
+    }));
+
+    for (const n of nodes) {
+      const startX = cx + rootW * 0.45;
+      const startY = cy;
+      const endX = n.nx - n.nw / 2;
+      const endY = n.ny;
+      ctx.strokeStyle = n.col;
+      ctx.lineWidth = 3 * s;
+      ctx.beginPath();
+      ctx.moveTo(startX, startY);
+      ctx.bezierCurveTo((startX + endX) / 2, startY, (startX + endX) / 2, endY, endX, endY);
+      ctx.stroke();
+
+      roundRectPath(ctx, n.nx - n.nw / 2, n.ny - n.nh / 2, n.nw, n.nh, 9 * s);
+      ctx.fillStyle = theme.surface;
+      ctx.fill();
+      ctx.strokeStyle = n.col;
+      ctx.lineWidth = 2 * s;
+      ctx.stroke();
+
+      ctx.fillStyle = theme.ink;
+      ctx.font = nodeFont;
+      ctx.textBaseline = "middle";
+      ctx.textAlign = "center";
+      ctx.fillText(n.label, n.nx, n.ny);
+    }
+
+    roundRectPath(ctx, cx - rootW / 2, cy - rootH / 2, rootW, rootH, 12 * s);
+    ctx.fillStyle = theme.accent;
+    ctx.fill();
+    ctx.fillStyle = theme.onAccent;
+    ctx.font = makeFont(700, 16 * s, "ui");
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "center";
+    ctx.fillText("LazyMindmap", cx, cy);
+    ctx.restore();
+  }
+
+  function drawScreenshotFrame(ctx, x, y, w, h, s, theme, photoImg) {
+    if (w < 60 || h < 60) return;
+    ctx.save();
+    // Soft elevation shadow
+    ctx.shadowColor = "rgba(0, 0, 0, 0.32)";
+    ctx.shadowBlur = 24 * s;
+    ctx.shadowOffsetY = 10 * s;
+    roundRectPath(ctx, x, y, w, h, 20 * s);
+    ctx.fillStyle = theme.surface;
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    roundRectPath(ctx, x, y, w, h, 20 * s);
+    ctx.clip();
+
+    const chromeH = Math.round(34 * s);
+    ctx.fillStyle = theme.elevated;
+    ctx.fillRect(x, y, w, chromeH);
+
+    // Neutral / teal chrome dots only (never orange or violet)
+    const dotCols = [theme.border, theme.muted, theme.accent];
+    for (let i = 0; i < 3; i++) {
+      ctx.fillStyle = dotCols[i];
+      ctx.beginPath();
+      ctx.arc(x + (20 + i * 16) * s, y + chromeH / 2, 4.5 * s, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const innerY = y + chromeH;
+    const innerH = h - chromeH;
+    if (photoImg) {
+      const isSpotMascot = photoImg.width <= 600 && photoImg.height <= 600;
+      ctx.fillStyle = isSpotMascot ? "#FBFAF6" : theme.base;
+      ctx.fillRect(x, innerY, w, innerH);
+      if (isSpotMascot) {
+        drawImageContain(ctx, photoImg, x + 20 * s, innerY + 14 * s, w - 40 * s, innerH - 28 * s);
+      } else {
+        drawImageCover(ctx, photoImg, x, innerY, w, innerH);
+      }
+    } else {
+      drawMockMindmap(ctx, x, innerY, w, innerH, s, theme);
+    }
+    ctx.restore();
+
+    ctx.save();
+    roundRectPath(ctx, x, y, w, h, 20 * s);
+    ctx.strokeStyle = theme.border;
+    ctx.lineWidth = Math.max(1.5, 1.5 * s);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawChipsRow(ctx, chips, x, y, maxW, maxRows, s, theme, centered = false, rects = null) {
+    if (!chips || !chips.length) return 0;
+    const gapX = 10 * s;
+    const gapY = 10 * s;
+    const font = makeFont(600, 20 * s, "mono");
+    ctx.save();
+    ctx.font = font;
+    const items = chips.map((c) => {
+      const m = ctx.measureText(c);
+      const pw = Math.ceil(m.width + 28 * s);
+      const ph = Math.ceil(20 * s * (hasMyanmar(c) ? 1.5 : 1.25) + 14 * s);
+      return { text: c, w: Math.min(pw, maxW), h: ph };
+    });
+    ctx.restore();
+
+    const rows = [];
+    let curRow = [];
+    let curW = 0;
+    for (const item of items) {
+      const nextW = curRow.length ? curW + gapX + item.w : item.w;
+      if (nextW <= maxW || !curRow.length) {
+        curRow.push(item);
+        curW = nextW;
+      } else {
+        if (rows.length + 1 >= maxRows) break;
+        rows.push({ items: curRow, w: curW });
+        curRow = [item];
+        curW = item.w;
+      }
+    }
+    if (curRow.length && rows.length < maxRows) {
+      rows.push({ items: curRow, w: curW });
+    }
+
+    let cy = y;
+    for (const row of rows) {
+      let cx = centered ? x + (maxW - row.w) / 2 : x;
+      let rowH = 0;
+      for (const item of row.items) {
+        const r = drawPill(ctx, item.text, cx, cy, {
+          font,
+          bg: theme.chipBg,
+          fg: theme.chipText,
+          border: theme.border,
+          padX: 14 * s,
+          padY: 7 * s,
+          radius: 9 * s,
+          uppercase: false,
+          rects,
+          tag: "chip",
+        });
+        cx += r.w + gapX;
+        if (r.h > rowH) rowH = r.h;
+      }
+      cy += rowH + gapY;
+    }
+    return cy - y - (rows.length ? gapY : 0);
+  }
+
+  function isShown(cfg, key) {
+    if (cfg.sections && cfg.sections[key] === false) return false;
+    if (Array.isArray(cfg.hidden) && cfg.hidden.includes(key)) return false;
+    return true;
+  }
+
+  function drawHeaderRow(ctx, cfg, theme, box, s, rects) {
+    const showLogo = isShown(cfg, "logo");
+    const badgeText = isShown(cfg, "badge") ? String(cfg.data.badge || "").trim() : "";
+    if (!showLogo && !badgeText) return box.y;
+
+    let rowBottom = box.y;
+    if (showLogo && DECODED_ASSETS.bearMark) {
+      const iconSz = Math.round(52 * s);
+      ctx.drawImage(DECODED_ASSETS.bearMark, box.x, box.y, iconSz, iconSz);
+      const brandFont = makeFont(400, 38 * s, "display");
+      ctx.save();
+      ctx.font = brandFont;
+      ctx.fillStyle = theme.ink;
+      ctx.textBaseline = "middle";
+      ctx.textAlign = "left";
+      const textX = box.x + iconSz + 12 * s;
+      const textY = box.y + iconSz / 2;
+      ctx.fillText("LazyMindmap", textX, textY);
+      const bw = ctx.measureText("LazyMindmap").width;
+      ctx.restore();
+      rects.push({ x: box.x, y: box.y, w: iconSz + 12 * s + bw, h: iconSz, isText: true, tag: "logo" });
+      rowBottom = Math.max(rowBottom, box.y + iconSz);
+    }
+
+    if (badgeText) {
+      const font = makeFont(700, 21 * s, "mono");
+      ctx.save();
+      ctx.font = font;
+      const display = hasMyanmar(badgeText) ? badgeText : badgeText.toUpperCase();
+      const estW = Math.ceil(ctx.measureText(display).width + 36 * s);
+      ctx.restore();
+      const bx = box.x + box.w - estW;
+      const r = drawPill(ctx, badgeText, bx, box.y + 4 * s, {
+        font,
+        bg: theme.pillBg,
+        fg: theme.pillText,
+        padX: 18 * s,
+        padY: 8 * s,
+        radius: 999,
+        uppercase: true,
+        rects,
+        tag: "badge",
+      });
+      rowBottom = Math.max(rowBottom, r.y + r.h);
+    }
+
+    return rowBottom;
+  }
+
+  function drawFooterRow(ctx, cfg, theme, box, s, rects, includeCta = true) {
+    const footerUrl = isShown(cfg, "footer") ? String(cfg.data.footer || "").trim() : "";
+    const ctaText = includeCta && isShown(cfg, "cta") ? String(cfg.data.cta || "").trim() : "";
+    if (!footerUrl && !ctaText) return box.y + box.h;
+
+    let topY = box.y + box.h;
+    let ctaRect = null;
+    if (ctaText) {
+      const ctaFont = makeFont(700, 22 * s, "ui");
+      ctx.save();
+      ctx.font = ctaFont;
+      const estW = Math.ceil(ctx.measureText(ctaText).width + 44 * s);
+      const estH = Math.ceil(22 * s * (hasMyanmar(ctaText) ? 1.5 : 1.2) + 18 * s);
+      ctx.restore();
+      const cy = box.y + box.h - estH;
+      ctaRect = drawPill(ctx, ctaText, box.x + box.w - estW, cy, {
+        font: ctaFont,
+        bg: theme.pillBg,
+        fg: theme.pillText,
+        padX: 22 * s,
+        padY: 9 * s,
+        radius: 999,
+        uppercase: false,
+        rects,
+        tag: "cta",
+      });
+      topY = Math.min(topY, ctaRect.y);
+    }
+
+    if (footerUrl) {
+      const urlFont = makeFont(500, 22 * s, "mono");
+      const maxUrlW = ctaRect ? Math.max(180 * s, ctaRect.x - box.x - 20 * s) : box.w;
+      ctx.save();
+      ctx.font = urlFont;
+      const shownUrl = truncateLine(ctx, footerUrl, maxUrlW);
+      const urlH = 22 * s * 1.25;
+      const uy = ctaRect ? ctaRect.y + (ctaRect.h - urlH) / 2 : box.y + box.h - urlH;
+      ctx.fillStyle = theme.muted;
+      ctx.textBaseline = "top";
+      ctx.textAlign = "left";
+      ctx.fillText(shownUrl, box.x, uy);
+      const uw = ctx.measureText(shownUrl).width;
+      ctx.restore();
+      rects.push({ x: box.x, y: uy, w: uw, h: urlH, isText: true, tag: "footer" });
+      topY = Math.min(topY, uy);
+    }
+
+    return topY;
+  }
+
+  function renderYoutubeTemplate(ctx, cfg, theme, box, s, photoImg, rects, warnings) {
+    const headerBottom = drawHeaderRow(ctx, cfg, theme, box, s, rects);
+    const footerTop = drawFooterRow(ctx, cfg, theme, box, s, rects, true);
+    const midTop = headerBottom + (headerBottom > box.y ? 28 * s : 0);
+    const midH = Math.max(120, footerTop - midTop - (footerTop < box.y + box.h ? 24 * s : 0));
+
+    const isLandscape = box.w > box.h * 1.15;
+    const showPhoto = isShown(cfg, "photo");
+
+    const kickerText = isShown(cfg, "kicker") ? String(cfg.data.kicker || "").trim() : "";
+    const titleText = String(cfg.data.title || "").trim();
+    const subText = isShown(cfg, "subtitle") ? String(cfg.data.subtitle || "").trim() : "";
+    const chips = isShown(cfg, "chips") ? (cfg.chips || []) : [];
+
+    if (isLandscape) {
+      const textW = showPhoto ? Math.round(box.w * 0.55) : box.w;
+      const gapCol = Math.round(32 * s);
+      const frameX = box.x + textW + gapCol;
+      const frameW = box.x + box.w - frameX;
+
+      let cy = midTop;
+      if (kickerText) {
+        const kFit = fitText({
+          ctx, text: kickerText, role: "ui", weight: 700,
+          maxSize: 28 * s, minSize: 20 * s, maxLines: 1, maxW: textW, maxH: 52 * s, warnings, label: "kicker",
+        });
+        drawFittedText(ctx, kFit, box.x, cy, theme.accent, "left", textW, rects, "kicker");
+        cy += kFit.height + 12 * s;
+      }
+
+      // Reserve space below title for subtitle + chips
+      const subReserve = subText ? 58 * s : 0;
+      const chipsReserve = chips.length ? 60 * s : 0;
+      const titleMaxH = Math.max(80 * s, midTop + midH - cy - subReserve - chipsReserve - 8 * s);
+
+      if (titleText) {
+        const tFit = fitText({
+          ctx, text: titleText, role: "ui", weight: 800,
+          maxSize: 64 * s, minSize: 24 * s, maxLines: 4, maxW: textW, maxH: titleMaxH, warnings, label: "title",
+        });
+        drawFittedText(ctx, tFit, box.x, cy, theme.ink, "left", textW, rects, "title");
+        cy += tFit.height + 12 * s;
+      }
+
+      if (subText) {
+        const remSub = Math.max(36 * s, midTop + midH - cy - (chips.length ? 68 * s : 0));
+        const sFit = fitText({
+          ctx, text: subText, role: "ui", weight: 400,
+          maxSize: 26 * s, minSize: 18 * s, maxLines: 2, maxW: textW, maxH: remSub, warnings, label: "subtitle",
+        });
+        drawFittedText(ctx, sFit, box.x, cy, theme.muted, "left", textW, rects, "subtitle");
+        cy += sFit.height + 16 * s;
+      }
+
+      if (chips.length && cy + 44 * s <= midTop + midH) {
+        drawChipsRow(ctx, chips, box.x, cy, textW, 2, s * 0.85, theme, false, rects);
+      }
+
+      if (showPhoto) {
+        drawScreenshotFrame(ctx, frameX, midTop, frameW, midH, s * 0.85, theme, photoImg);
+      }
+    } else {
+      let cy = midTop;
+      if (kickerText) {
+        const kFit = fitText({
+          ctx, text: kickerText, role: "ui", weight: 700,
+          maxSize: 32 * s, minSize: 22 * s, maxLines: 1, maxW: box.w, maxH: 56 * s, warnings, label: "kicker",
+        });
+        drawFittedText(ctx, kFit, box.x, cy, theme.accent, "left", box.w, rects, "kicker");
+        cy += kFit.height + 12 * s;
+      }
+      const frameMin = showPhoto ? Math.max(260 * s, midH * 0.36) : 0;
+      const titleMaxH = Math.max(90 * s, midTop + midH - cy - frameMin - (subText ? 90 * s : 0) - (chips.length ? 80 * s : 0));
+      if (titleText) {
+        const tFit = fitText({
+          ctx, text: titleText, role: "ui", weight: 800,
+          maxSize: 72 * s, minSize: 36 * s, maxLines: 4, maxW: box.w, maxH: titleMaxH, warnings, label: "title",
+        });
+        drawFittedText(ctx, tFit, box.x, cy, theme.ink, "left", box.w, rects, "title");
+        cy += tFit.height + 14 * s;
+      }
+      if (subText) {
+        const sFit = fitText({
+          ctx, text: subText, role: "ui", weight: 400,
+          maxSize: 30 * s, minSize: 20 * s, maxLines: 2, maxW: box.w, maxH: 96 * s, warnings, label: "subtitle",
+        });
+        drawFittedText(ctx, sFit, box.x, cy, theme.muted, "left", box.w, rects, "subtitle");
+        cy += sFit.height + 16 * s;
+      }
+      if (chips.length) {
+        const chH = drawChipsRow(ctx, chips, box.x, cy, box.w, 2, s, theme, false, rects);
+        cy += chH + 20 * s;
+      }
+      if (showPhoto) {
+        const frameH = midTop + midH - cy;
+        if (frameH > 120 * s) {
+          drawScreenshotFrame(ctx, box.x, cy, box.w, frameH, s, theme, photoImg);
+        }
+      }
+    }
+  }
+
+  function renderFeatureTemplate(ctx, cfg, theme, box, s, photoImg, rects, warnings) {
+    const headerBottom = drawHeaderRow(ctx, cfg, theme, box, s, rects);
+    const footerTop = drawFooterRow(ctx, cfg, theme, box, s, rects, true);
+    const midTop = headerBottom + (headerBottom > box.y ? 28 * s : 0);
+    const midBottom = footerTop - (footerTop < box.y + box.h ? 24 * s : 0);
+    const totalMidH = Math.max(160, midBottom - midTop);
+
+    const kickerText = isShown(cfg, "kicker") ? String(cfg.data.kicker || "").trim() : "";
+    const titleText = String(cfg.data.title || "").trim();
+    const subText = isShown(cfg, "subtitle") ? String(cfg.data.subtitle || "").trim() : "";
+    const chips = isShown(cfg, "chips") ? (cfg.chips || []).slice(0, 4) : [];
+    const showPhoto = isShown(cfg, "photo");
+
+    let cy = midTop;
+    if (kickerText) {
+      const kFit = fitText({
+        ctx, text: kickerText, role: "ui", weight: 700,
+        maxSize: 30 * s, minSize: 20 * s, maxLines: 1, maxW: box.w, maxH: 52 * s, warnings, label: "kicker",
+      });
+      drawFittedText(ctx, kFit, box.x, cy, theme.accent, "left", box.w, rects, "kicker");
+      cy += kFit.height + 10 * s;
+    }
+
+    // Reserve space for photo (>=35% H) and bullets
+    const minPhotoH = showPhoto ? Math.round(box.h * 0.35) : 0;
+    const bulletLineH = 38 * s;
+    const bulletsH = chips.length ? chips.length * bulletLineH + 16 * s : 0;
+    const titleMaxH = Math.max(80 * s, totalMidH - (cy - midTop) - minPhotoH - bulletsH - (subText ? 84 * s : 0) - 24 * s);
+
+    if (titleText) {
+      const tFit = fitText({
+        ctx, text: titleText, role: "ui", weight: 800,
+        maxSize: 72 * s, minSize: 36 * s, maxLines: 3, maxW: box.w, maxH: titleMaxH, warnings, label: "title",
+      });
+      drawFittedText(ctx, tFit, box.x, cy, theme.ink, "left", box.w, rects, "title");
+      cy += tFit.height + 12 * s;
+    }
+
+    if (subText) {
+      const sFit = fitText({
+        ctx, text: subText, role: "ui", weight: 400,
+        maxSize: 30 * s, minSize: 20 * s, maxLines: 2, maxW: box.w, maxH: 92 * s, warnings, label: "subtitle",
+      });
+      drawFittedText(ctx, sFit, box.x, cy, theme.muted, "left", box.w, rects, "subtitle");
+      cy += sFit.height + 18 * s;
+    }
+
+    const frameH = showPhoto ? Math.max(140 * s, midBottom - cy - bulletsH - (bulletsH ? 18 * s : 0)) : 0;
+    if (showPhoto && frameH > 80 * s) {
+      drawScreenshotFrame(ctx, box.x, cy, box.w, frameH, s, theme, photoImg);
+      cy += frameH + 18 * s;
+    }
+
+    if (chips.length) {
+      const bFont = makeFont(600, 24 * s, "ui");
+      for (let i = 0; i < chips.length; i++) {
+        if (cy + 34 * s > midBottom) break;
+        const col = theme.branches[i % theme.branches.length];
+        ctx.save();
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.arc(box.x + 12 * s, cy + 16 * s, 11 * s, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = theme.onAccent;
+        ctx.font = makeFont(800, 15 * s, "ui");
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("✓", box.x + 12 * s, cy + 16 * s);
+
+        ctx.font = bFont;
+        ctx.fillStyle = theme.ink;
+        ctx.textAlign = "left";
+        ctx.textBaseline = "top";
+        const line = truncateLine(ctx, chips[i], box.w - 38 * s);
+        ctx.fillText(line, box.x + 34 * s, cy + (hasMyanmar(line) ? 0 : 2 * s));
+        const tw = ctx.measureText(line).width;
+        ctx.restore();
+        rects.push({ x: box.x, y: cy, w: 34 * s + tw, h: 32 * s, isText: true, tag: `bullet_${i}` });
+        cy += bulletLineH;
+      }
+    }
+  }
+
+  function renderWorkflowTemplate(ctx, cfg, theme, box, s, _photoImg, rects, warnings) {
+    const headerBottom = drawHeaderRow(ctx, cfg, theme, box, s, rects);
+    const footerTop = drawFooterRow(ctx, cfg, theme, box, s, rects, true);
+    const midTop = headerBottom + (headerBottom > box.y ? 26 * s : 0);
+    const midBottom = footerTop - (footerTop < box.y + box.h ? 22 * s : 0);
+
+    const kickerText = isShown(cfg, "kicker") ? String(cfg.data.kicker || "").trim() : "";
+    const titleText = String(cfg.data.title || "").trim();
+    const subText = isShown(cfg, "subtitle") ? String(cfg.data.subtitle || "").trim() : "";
+    const steps = isShown(cfg, "chips") ? (cfg.chips || []).slice(0, 5) : [];
+
+    let cy = midTop;
+    if (kickerText) {
+      const kFit = fitText({
+        ctx, text: kickerText, role: "ui", weight: 700,
+        maxSize: 30 * s, minSize: 20 * s, maxLines: 1, maxW: box.w, maxH: 52 * s, warnings, label: "kicker",
+      });
+      drawFittedText(ctx, kFit, box.x, cy, theme.accent, "left", box.w, rects, "kicker");
+      cy += kFit.height + 10 * s;
+    }
+
+    const stepsReserve = steps.length ? Math.min(steps.length * 104 * s, (midBottom - midTop) * 0.56) : 0;
+    const titleMaxH = Math.max(80 * s, midBottom - cy - stepsReserve - (subText ? 76 * s : 0) - 20 * s);
+
+    if (titleText) {
+      const tFit = fitText({
+        ctx, text: titleText, role: "ui", weight: 800,
+        maxSize: 66 * s, minSize: 32 * s, maxLines: 3, maxW: box.w, maxH: titleMaxH, warnings, label: "title",
+      });
+      drawFittedText(ctx, tFit, box.x, cy, theme.ink, "left", box.w, rects, "title");
+      cy += tFit.height + 12 * s;
+    }
+
+    if (subText) {
+      const sFit = fitText({
+        ctx, text: subText, role: "ui", weight: 400,
+        maxSize: 28 * s, minSize: 18 * s, maxLines: 2, maxW: box.w, maxH: 84 * s, warnings, label: "subtitle",
+      });
+      drawFittedText(ctx, sFit, box.x, cy, theme.muted, "left", box.w, rects, "subtitle");
+      cy += sFit.height + 18 * s;
+    }
+
+    if (steps.length) {
+      const availH = Math.max(100 * s, midBottom - cy);
+      const gap = Math.min(16 * s, availH * 0.04);
+      const cardH = Math.min(110 * s, (availH - gap * (steps.length - 1)) / steps.length);
+      const spineX = box.x + 24 * s;
+      const cardX = box.x + 58 * s;
+      const cardW = box.w - 58 * s;
+
+      if (steps.length > 1) {
+        ctx.save();
+        ctx.strokeStyle = theme.border;
+        ctx.lineWidth = 3 * s;
+        ctx.beginPath();
+        ctx.moveTo(spineX, cy + cardH / 2);
+        ctx.lineTo(spineX, cy + (steps.length - 1) * (cardH + gap) + cardH / 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      for (let i = 0; i < steps.length; i++) {
+        const sy = cy + i * (cardH + gap);
+        const col = theme.branches[i % theme.branches.length];
+
+        // Connector twig
+        ctx.save();
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 2.5 * s;
+        ctx.beginPath();
+        ctx.moveTo(spineX, sy + cardH / 2);
+        ctx.lineTo(cardX, sy + cardH / 2);
+        ctx.stroke();
+
+        // Node dot with number
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.arc(spineX, sy + cardH / 2, 18 * s, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = theme.onAccent;
+        ctx.font = makeFont(700, 17 * s, "mono");
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(String(i + 1), spineX, sy + cardH / 2);
+
+        // Card surface
+        roundRectPath(ctx, cardX, sy, cardW, cardH, 14 * s);
+        ctx.fillStyle = theme.surface;
+        ctx.fill();
+        ctx.strokeStyle = theme.border;
+        ctx.lineWidth = 1.5 * s;
+        ctx.stroke();
+        ctx.restore();
+
+        const stepFit = fitText({
+          ctx, text: steps[i], role: "ui", weight: 600,
+          maxSize: 28 * s, minSize: 16 * s, maxLines: 2,
+          maxW: cardW - 36 * s, maxH: cardH - 14 * s, warnings, label: `step_${i + 1}`,
+        });
+        const textY = sy + Math.max(6 * s, (cardH - stepFit.height) / 2);
+        drawFittedText(ctx, stepFit, cardX + 18 * s, textY, theme.ink, "left", cardW - 36 * s, rects, `step_${i + 1}`);
+      }
+    }
+  }
+
+  function renderQuoteTemplate(ctx, cfg, theme, box, s, _photoImg, rects, warnings) {
+    const headerBottom = drawHeaderRow(ctx, cfg, theme, box, s, rects);
+    const footerTop = drawFooterRow(ctx, cfg, theme, box, s, rects, true);
+    const midTop = headerBottom + (headerBottom > box.y ? 32 * s : 0);
+    const midBottom = footerTop - (footerTop < box.y + box.h ? 28 * s : 0);
+    const midH = Math.max(160, midBottom - midTop);
+
+    const quoteText = String(cfg.data.title || "").trim();
+    const authorText = String(cfg.data.author || "").trim();
+    const roleText = isShown(cfg, "subtitle") ? String(cfg.data.subtitle || "").trim() : "";
+
+    const quoteGlyphH = 74 * s;
+    const authorReserve = authorText ? 60 * s : 0;
+    const roleReserve = roleText ? 48 * s : 0;
+    const qMaxH = Math.max(100 * s, midH - quoteGlyphH - authorReserve - roleReserve - 40 * s);
+
+    const qFit = fitText({
+      ctx, text: quoteText, role: "display", weight: 400, style: hasMyanmar(quoteText) ? "normal" : "italic",
+      maxSize: 82 * s, minSize: 34 * s, maxLines: 6, maxW: box.w - 20 * s, maxH: qMaxH,
+      lineHeight: hasMyanmar(quoteText) ? 1.5 : 1.18, warnings, label: "quote",
+    });
+
+    const blockH = quoteGlyphH + qFit.height + (authorText ? 54 * s : 0) + (roleText ? 40 * s : 0);
+    let cy = midTop + Math.max(0, (midH - blockH) * 0.45);
+
+    // Big opening quote glyph
+    ctx.save();
+    ctx.font = makeFont(400, 118 * s, "display");
+    ctx.fillStyle = theme.accent;
+    ctx.textBaseline = "top";
+    ctx.textAlign = "left";
+    ctx.fillText("“", box.x, cy - 12 * s);
+    ctx.restore();
+    rects.push({ x: box.x, y: cy, w: 54 * s, h: quoteGlyphH * 0.8, isText: true, tag: "quote_glyph" });
+    cy += quoteGlyphH;
+
+    drawFittedText(ctx, qFit, box.x, cy, theme.ink, "left", box.w - 20 * s, rects, "quote_body");
+    cy += qFit.height + 26 * s;
+
+    if (authorText) {
+      ctx.save();
+      ctx.fillStyle = theme.accent;
+      ctx.beginPath();
+      ctx.arc(box.x + 8 * s, cy + 16 * s, 6 * s, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = theme.accent;
+      ctx.lineWidth = 2 * s;
+      ctx.beginPath();
+      ctx.moveTo(box.x + 14 * s, cy + 16 * s);
+      ctx.lineTo(box.x + 42 * s, cy + 16 * s);
+      ctx.stroke();
+
+      ctx.font = makeFont(700, 28 * s, "ui");
+      ctx.fillStyle = theme.ink;
+      ctx.textBaseline = "top";
+      ctx.textAlign = "left";
+      const label = `— ${authorText}`;
+      ctx.fillText(label, box.x + 52 * s, cy);
+      const aw = ctx.measureText(label).width;
+      ctx.restore();
+      rects.push({ x: box.x, y: cy, w: 52 * s + aw, h: 36 * s, isText: true, tag: "author" });
+      cy += 42 * s;
+    }
+
+    if (roleText) {
+      const rFit = fitText({
+        ctx, text: roleText, role: "mono", weight: 500,
+        maxSize: 22 * s, minSize: 16 * s, maxLines: 1, maxW: box.w - 52 * s, maxH: 40 * s, warnings, label: "role",
+      });
+      drawFittedText(ctx, rFit, box.x + (authorText ? 52 * s : 0), cy, theme.muted, "left", box.w - 52 * s, rects, "role");
+    }
+  }
+
+  function renderAnnounceTemplate(ctx, cfg, theme, box, s, _photoImg, rects, warnings) {
+    const headerBottom = drawHeaderRow(ctx, cfg, theme, box, s, rects);
+    // For announce, CTA is centered in the hero body so footer only renders URL
+    const footerTop = drawFooterRow(ctx, cfg, theme, box, s, rects, false);
+    const midTop = headerBottom + (headerBottom > box.y ? 28 * s : 0);
+    const midBottom = footerTop - (footerTop < box.y + box.h ? 24 * s : 0);
+    const midH = Math.max(160, midBottom - midTop);
+
+    const kickerText = isShown(cfg, "kicker") ? String(cfg.data.kicker || "").trim() : "";
+    const titleText = String(cfg.data.title || "").trim();
+    const subText = isShown(cfg, "subtitle") ? String(cfg.data.subtitle || "").trim() : "";
+    const ctaText = isShown(cfg, "cta") ? String(cfg.data.cta || "").trim() : "";
+    const showMascot = isShown(cfg, "mascot") && DECODED_ASSETS.bearEmpty;
+
+    const mascotReserve = showMascot ? Math.min(340 * s, midH * 0.34) : 0;
+    const ctaReserve = ctaText ? 76 * s : 0;
+    const subReserve = subText ? 96 * s : 0;
+    const kickerReserve = kickerText ? 48 * s : 0;
+    const titleMaxH = Math.max(96 * s, midH - mascotReserve - ctaReserve - subReserve - kickerReserve - 40 * s);
+
+    const kFit = kickerText ? fitText({
+      ctx, text: kickerText, role: "mono", weight: 700,
+      maxSize: 26 * s, minSize: 18 * s, maxLines: 1, maxW: box.w, maxH: 46 * s, warnings, label: "kicker",
+    }) : null;
+    const tFit = titleText ? fitText({
+      ctx, text: titleText, role: "ui", weight: 800,
+      maxSize: 108 * s, minSize: 40 * s, maxLines: 4, maxW: box.w, maxH: titleMaxH, warnings, label: "title",
+    }) : null;
+    const sFit = subText ? fitText({
+      ctx, text: subText, role: "ui", weight: 400,
+      maxSize: 32 * s, minSize: 20 * s, maxLines: 2, maxW: Math.min(box.w, 820 * s), maxH: 100 * s, warnings, label: "subtitle",
+    }) : null;
+
+    let totalContentH = 0;
+    if (kFit) totalContentH += kFit.height + 14 * s;
+    if (tFit) totalContentH += tFit.height + 16 * s;
+    if (sFit) totalContentH += sFit.height + 24 * s;
+    if (ctaText) totalContentH += 64 * s + 24 * s;
+    if (showMascot) totalContentH += mascotReserve;
+
+    let cy = midTop + Math.max(0, (midH - totalContentH) / 2);
+
+    if (kFit) {
+      drawFittedText(ctx, kFit, box.x, cy, theme.accent, "center", box.w, rects, "kicker");
+      cy += kFit.height + 14 * s;
+    }
+    if (tFit) {
+      drawFittedText(ctx, tFit, box.x, cy, theme.ink, "center", box.w, rects, "title");
+      cy += tFit.height + 16 * s;
+    }
+    if (sFit) {
+      const subW = Math.min(box.w, 820 * s);
+      drawFittedText(ctx, sFit, box.x + (box.w - subW) / 2, cy, theme.muted, "center", subW, rects, "subtitle");
+      cy += sFit.height + 24 * s;
+    }
+    if (ctaText) {
+      const ctaFont = makeFont(700, 26 * s, "ui");
+      ctx.save();
+      ctx.font = ctaFont;
+      const cw = Math.ceil(ctx.measureText(ctaText).width + 56 * s);
+      ctx.restore();
+      const r = drawPill(ctx, ctaText, box.x + (box.w - cw) / 2, cy, {
+        font: ctaFont,
+        bg: theme.pillBg,
+        fg: theme.pillText,
+        padX: 28 * s,
+        padY: 12 * s,
+        radius: 999,
+        uppercase: false,
+        rects,
+        tag: "cta",
+      });
+      cy += r.h + 24 * s;
+    }
+    if (showMascot) {
+      const availM = Math.max(100 * s, midBottom - cy);
+      const cardH = Math.min(mascotReserve, availM);
+      const cardW = Math.min(box.w * 0.72, cardH * 1.18);
+      const cardX = box.x + (box.w - cardW) / 2;
+      ctx.save();
+      ctx.shadowColor = "rgba(0, 0, 0, 0.25)";
+      ctx.shadowBlur = 24 * s;
+      ctx.shadowOffsetY = 8 * s;
+      roundRectPath(ctx, cardX, cy, cardW, cardH, 24 * s);
+      ctx.fillStyle = "#FBFAF6";
+      ctx.fill();
+      ctx.restore();
+      ctx.save();
+      roundRectPath(ctx, cardX, cy, cardW, cardH, 24 * s);
+      ctx.clip();
+      drawImageContain(ctx, DECODED_ASSETS.bearEmpty, cardX + 14 * s, cy + 12 * s, cardW - 28 * s, cardH - 24 * s);
+      ctx.restore();
+    }
+  }
+
+  const TEMPLATES = {
+    youtube: {
+      label: "YouTube / Tutorial Cover",
+      fields: ["badge", "kicker", "title", "subtitle", "chips", "cta", "footer", "photo"],
+      render: renderYoutubeTemplate,
+    },
+    feature: {
+      label: "Feature Spotlight",
+      fields: ["badge", "kicker", "title", "subtitle", "chips", "cta", "footer", "photo"],
+      render: renderFeatureTemplate,
+    },
+    workflow: {
+      label: "Workflow / Steps Card",
+      fields: ["badge", "kicker", "title", "subtitle", "chips", "cta", "footer"],
+      render: renderWorkflowTemplate,
+    },
+    quote: {
+      label: "Quote / Insight Card",
+      fields: ["badge", "title", "subtitle", "author", "footer"],
+      render: renderQuoteTemplate,
+    },
+    announce: {
+      label: "Launch / Announcement",
+      fields: ["badge", "kicker", "title", "subtitle", "cta", "footer", "mascot"],
+      render: renderAnnounceTemplate,
+    },
+  };
+
+  function validateLayout(rects, box, warnings) {
+    const textRects = rects.filter((r) => r.isText && r.w > 0 && r.h > 0);
+    for (const r of textRects) {
+      if (
+        r.x < box.x - 2 ||
+        r.y < box.y - 2 ||
+        r.x + r.w > box.x + box.w + 2 ||
+        r.y + r.h > box.y + box.h + 2
+      ) {
+        warnings.push(`Overflow on ${r.tag} outside safe content box.`);
+      }
+    }
+    for (let i = 0; i < textRects.length; i++) {
+      for (let j = i + 1; j < textRects.length; j++) {
+        const a = textRects[i];
+        const b = textRects[j];
+        const overlapX = a.x < b.x + b.w - 2 && a.x + a.w - 2 > b.x;
+        const overlapY = a.y < b.y + b.h - 2 && a.y + a.h - 2 > b.y;
+        if (overlapX && overlapY) {
+          warnings.push(`Overlap between ${a.tag} and ${b.tag}.`);
+        }
+      }
+    }
+  }
+
+  const canvas = document.getElementById("studioCanvas");
+  const ctx = canvas.getContext("2d");
+
+  async function render(cfg) {
+    const sizeKey = SIZES[cfg.size] ? cfg.size : "yt";
+    const tplKey = TEMPLATES[cfg.tpl] ? cfg.tpl : "youtube";
+    const bgKey = GROUNDS[cfg.bg] ? cfg.bg : "dark";
+    const sz = SIZES[sizeKey];
+    const theme = GROUNDS[bgKey];
+    const tpl = TEMPLATES[tplKey];
+
+    canvas.width = sz.w;
+    canvas.height = sz.h;
+
+    const s = sz.w / 1080;
+    const margin = sizeKey === "yt" ? 64 : Math.round(72 * s);
+    const safeTop = sz.safeTop || 0;
+    const safeBottom = sz.safeBottom || 0;
+    const box = {
+      x: margin,
+      y: margin + safeTop,
+      w: sz.w - margin * 2,
+      h: sz.h - margin * 2 - safeTop - safeBottom,
+    };
+
+    ctx.clearRect(0, 0, sz.w, sz.h);
+    theme.paint(ctx, sz.w, sz.h, s);
+
+    if (isShown(cfg, "grid") && bgKey !== "dotgrid" && bgKey !== "paper") {
+      drawDotGrid(ctx, sz.w, sz.h, s, theme.isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.08)", 28, 1.5);
+    }
+
+    if (isShown(cfg, "artwork")) {
+      drawDecorativeNodes(ctx, sz.w, sz.h, s, theme, tplKey === "announce" ? "radial" : "corners");
+    }
+
+    const firstPhoto = Array.isArray(cfg.photos) && cfg.photos.length ? cfg.photos[0] : null;
+    const photoImg = firstPhoto ? await loadImage(firstPhoto) : null;
+
+    const rects = [];
+    const warnings = [];
+    tpl.render(ctx, cfg, theme, box, s, photoImg, rects, warnings);
+    validateLayout(rects, box, warnings);
+
+    window.__lastWarnings = warnings;
+    updateStageMeta(sz, tplKey, bgKey, warnings);
+    return warnings;
+  }
+
+  window.renderFromConfig = async function renderFromConfig(rawCfg = {}) {
+    await window.__assetsReady;
+    await document.fonts.ready;
+    const cfg = {
+      size: rawCfg.size || "yt",
+      tpl: rawCfg.tpl || "youtube",
+      bg: rawCfg.bg || "dark",
+      sections: {
+        logo: true, footer: true, artwork: true, grid: false,
+        badge: true, kicker: true, subtitle: true, chips: true, photo: true, mascot: true,
+        ...(rawCfg.sections || {}),
+      },
+      data: {
+        badge: "", kicker: "", title: "", subtitle: "", author: "", cta: "",
+        footer: DEFAULT_FOOTER_URL,
+        ...(rawCfg.data || {}),
+      },
+      hidden: Array.isArray(rawCfg.hidden) ? rawCfg.hidden : [],
+      chips: Array.isArray(rawCfg.chips) ? rawCfg.chips : [],
+      photos: Array.isArray(rawCfg.photos) ? rawCfg.photos : [],
+    };
+    await render(cfg);
+    return canvas.toDataURL("image/png");
+  };
+
+  // --- Interactive Browser UI ---
+  const DEFAULT_STATE = {
+    size: "yt",
+    tpl: "youtube",
+    bg: "dark",
+    filename: "lazymindmap_tutorial",
+    data: {
+      badge: "TUTORIAL",
+      kicker: "LazyMindmap in 5 minutes",
+      title: "Map Your Ideas at the Speed of Thought",
+      subtitle: "Keyboard-first mind mapping with Markdown, math & AI.",
+      author: "Lazy Bear",
+      cta: "Watch now",
+      footer: DEFAULT_FOOTER_URL,
+    },
+    chipsText: "Tab|Enter|Shift+Tab|Ctrl+D",
+    photoDataUrl: "",
+    photoName: "",
+    sections: {
+      logo: true, footer: true, artwork: true, grid: false,
+      badge: true, kicker: true, subtitle: true, chips: true, photo: true, mascot: true,
+    },
+  };
+
+  let uiState = structuredClone(DEFAULT_STATE);
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      uiState = {
+        ...DEFAULT_STATE,
+        ...parsed,
+        data: { ...DEFAULT_STATE.data, ...(parsed.data || {}) },
+        sections: { ...DEFAULT_STATE.sections, ...(parsed.sections || {}) },
+      };
+    }
+  } catch (_) {}
+
+  const el = (id) => document.getElementById(id);
+
+  function populateSelects() {
+    el("fSize").innerHTML = Object.entries(SIZES)
+      .map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("");
+    el("fTpl").innerHTML = Object.entries(TEMPLATES)
+      .map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("");
+    el("fBg").innerHTML = Object.entries(GROUNDS)
+      .map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("");
+  }
+
+  function syncInputsFromState() {
+    el("fSize").value = uiState.size;
+    el("fTpl").value = uiState.tpl;
+    el("fBg").value = uiState.bg;
+    el("fBadge").value = uiState.data.badge;
+    el("fKicker").value = uiState.data.kicker;
+    el("fTitle").value = uiState.data.title;
+    el("fSubtitle").value = uiState.data.subtitle;
+    el("fChips").value = uiState.chipsText;
+    el("fAuthor").value = uiState.data.author;
+    el("fCta").value = uiState.data.cta;
+    el("fFooter").value = uiState.data.footer;
+    el("fFilename").value = uiState.filename;
+    el("photoStatus").textContent = uiState.photoName || (uiState.photoDataUrl ? "Image loaded" : "No image uploaded (mock mindmap used)");
+    document.querySelectorAll('#togglesGrid input[type="checkbox"]').forEach((cb) => {
+      cb.checked = uiState.sections[cb.dataset.sec] !== false;
+    });
+  }
+
+  function updateStageMeta(sz, tplKey, bgKey, warnings) {
+    el("dimPill").textContent = `${sz.w} × ${sz.h} px`;
+    el("tplMetaPill").textContent = `${tplKey} · ${bgKey}`;
+    const box = el("warningsBox");
+    if (warnings && warnings.length) {
+      box.textContent = warnings.join(" | ");
+      box.classList.add("visible");
+    } else {
+      box.textContent = "";
+      box.classList.remove("visible");
+    }
+  }
+
+  let saveTimer = null;
+  function saveStateDebounced() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      try {
+        const clone = { ...uiState };
+        if (clone.photoDataUrl && clone.photoDataUrl.length > 2_000_000) {
+          clone.photoDataUrl = "";
+          clone.photoName = "";
+        }
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(clone));
+      } catch (_) {}
+    }, 250);
+  }
+
+  function buildConfigFromUi() {
+    return {
+      size: uiState.size,
+      tpl: uiState.tpl,
+      bg: uiState.bg,
+      sections: { ...uiState.sections },
+      data: { ...uiState.data },
+      hidden: [],
+      chips: uiState.chipsText.split("|").map((x) => x.trim()).filter(Boolean),
+      photos: uiState.photoDataUrl ? [uiState.photoDataUrl] : [],
+    };
+  }
+
+  async function refreshPreview() {
+    await window.__assetsReady;
+    await render(buildConfigFromUi());
+  }
+
+  function slugify(str) {
+    return (String(str || "lazymindmap_asset").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || "lazymindmap_asset");
+  }
+
+  function bindUi() {
+    const mapInputs = [
+      ["fSize", (v) => { uiState.size = v; }],
+      ["fTpl", (v) => { uiState.tpl = v; }],
+      ["fBg", (v) => { uiState.bg = v; }],
+      ["fBadge", (v) => { uiState.data.badge = v; }],
+      ["fKicker", (v) => { uiState.data.kicker = v; }],
+      ["fTitle", (v) => { uiState.data.title = v; }],
+      ["fSubtitle", (v) => { uiState.data.subtitle = v; }],
+      ["fChips", (v) => { uiState.chipsText = v; }],
+      ["fAuthor", (v) => { uiState.data.author = v; }],
+      ["fCta", (v) => { uiState.data.cta = v; }],
+      ["fFooter", (v) => { uiState.data.footer = v; }],
+      ["fFilename", (v) => { uiState.filename = v; }],
+    ];
+    for (const [id, setter] of mapInputs) {
+      const node = el(id);
+      const evt = node.tagName === "SELECT" ? "change" : "input";
+      node.addEventListener(evt, () => {
+        setter(node.value);
+        saveStateDebounced();
+        refreshPreview();
+      });
+    }
+
+    document.querySelectorAll('#togglesGrid input[type="checkbox"]').forEach((cb) => {
+      cb.addEventListener("change", () => {
+        uiState.sections[cb.dataset.sec] = cb.checked;
+        saveStateDebounced();
+        refreshPreview();
+      });
+    });
+
+    const drop = el("photoDrop");
+    const fileInput = el("photoInput");
+    const handleFile = (file) => {
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        uiState.photoDataUrl = String(reader.result || "");
+        uiState.photoName = file.name;
+        el("photoStatus").textContent = file.name;
+        saveStateDebounced();
+        refreshPreview();
+      };
+      reader.readAsDataURL(file);
+    };
+    drop.addEventListener("click", () => fileInput.click());
+    drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("dragover"); });
+    drop.addEventListener("dragleave", () => drop.classList.remove("dragover"));
+    drop.addEventListener("drop", (e) => {
+      e.preventDefault();
+      drop.classList.remove("dragover");
+      if (e.dataTransfer && e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
+    });
+    fileInput.addEventListener("change", () => {
+      if (fileInput.files && fileInput.files[0]) handleFile(fileInput.files[0]);
+    });
+    el("clearPhotoBtn").addEventListener("click", () => {
+      uiState.photoDataUrl = "";
+      uiState.photoName = "";
+      fileInput.value = "";
+      el("photoStatus").textContent = "No image uploaded (mock mindmap used)";
+      saveStateDebounced();
+      refreshPreview();
+    });
+
+    el("exportBtn").addEventListener("click", () => {
+      let fname = (uiState.filename || "").trim() || slugify(uiState.data.title);
+      if (!fname.toLowerCase().endsWith(".png")) fname += ".png";
+      canvas.toBlob((blob) => {
+        if (!blob) return;
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = fname;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }, "image/png");
+    });
+
+    el("copyCfgBtn").addEventListener("click", async () => {
+      const json = JSON.stringify(buildConfigFromUi(), null, 2);
+      try {
+        await navigator.clipboard.writeText(json);
+        el("copyCfgBtn").textContent = "Copied!";
+        setTimeout(() => { el("copyCfgBtn").textContent = "Copy Config JSON"; }, 1200);
+      } catch (_) {}
+    });
+
+    el("resetBtn").addEventListener("click", () => {
+      uiState = structuredClone(DEFAULT_STATE);
+      localStorage.removeItem(STORAGE_KEY);
+      syncInputsFromState();
+      refreshPreview();
+    });
+  }
+
+  populateSelects();
+  syncInputsFromState();
+  bindUi();
+  if (ASSETS.bearMark) el("brandLogoImg").src = ASSETS.bearMark;
+  window.__assetsReady.then(refreshPreview);
+})();
+  </script>
+</body>
+</html>
