@@ -31,6 +31,7 @@ import { FloatingCrossLinkToolbar } from "./components/FloatingCrossLinkToolbar"
 import { FloatingNodeToolbar } from "./components/FloatingNodeToolbar";
 import { PrivacyModal, TermsModal } from "./components/LegalModals";
 import { LlmAssistantDrawer } from "./components/LlmAssistantDrawer";
+import { LoadingSpinner } from "./components/LoadingSpinner";
 import {
   GuestOnboardingCoach,
   ImageLightboxModal,
@@ -230,6 +231,7 @@ export function App() {
   const [searchPage, setSearchPage] = useState(1);
   const [isSmoothPanning, setIsSmoothPanning] = useState(false);
   const [isTidying, setIsTidying] = useState(false);
+  const [workspaceLoading, setWorkspaceLoading] = useState(true);
   const [uploadingImageCounts, setUploadingImageCounts] = useState<Record<string, number>>({});
   const [crossLinkSourceId, setCrossLinkSourceId] = useState<string | null>(null);
   const [crossLinkPointer, setCrossLinkPointer] = useState<{ x: number; y: number } | null>(null);
@@ -298,6 +300,8 @@ export function App() {
     signOut,
   } = useAccount();
 
+  const isAppLoading = accountLoading || workspaceLoading;
+
   const announce = useCallback((msg: string, actionLabel?: string, onAction?: () => void) => {
     setLiveStatus(msg);
     setToast({ msg, actionLabel, onAction });
@@ -316,7 +320,7 @@ export function App() {
   }, [announce, t]);
 
   useEffect(() => {
-    if (accountLoading || missingNotice) return;
+    if (isAppLoading || missingNotice) return;
     if (account.authenticated) return;
     if (onboardingAutoCheckedRef.current) return;
     onboardingAutoCheckedRef.current = true;
@@ -324,7 +328,7 @@ export function App() {
     if (shouldShowGuestOnboarding(account.authenticated, state)) {
       setOnboardingOpen(true);
     }
-  }, [accountLoading, account.authenticated, missingNotice]);
+  }, [isAppLoading, account.authenticated, missingNotice]);
 
   const hasSelection = useMemo(
     () => selectedIds.some((id) => Boolean(doc.nodes[id])),
@@ -468,8 +472,12 @@ export function App() {
 
   // Load workspace for the current user scope (guest or signed-in) once auth state settles
   useEffect(() => {
-    if (accountLoading) return;
+    if (accountLoading) {
+      setWorkspaceLoading(true);
+      return;
+    }
     let active = true;
+    setWorkspaceLoading(true);
     initializedRef.current = false;
     dirtyRef.current = false;
     if (saveTimerRef.current) {
@@ -478,69 +486,73 @@ export function App() {
     }
 
     (async () => {
-      const { summaries, backendOnline } = await listMapsDual();
-      const lastId = getLastOpenedMapId();
-      const targetId =
-        (lastId && summaries.some((s) => s.id === lastId) ? lastId : summaries[0]?.id) || null;
+      try {
+        const { summaries, backendOnline } = await listMapsDual();
+        const lastId = getLastOpenedMapId();
+        const targetId =
+          (lastId && summaries.some((s) => s.id === lastId) ? lastId : summaries[0]?.id) || null;
 
-      let loaded: MindMapDocument | null = null;
-      if (targetId) {
-        loaded = await loadMapDual(targetId);
-      }
-
-      const guestLocalOnly = !account.authenticated && account.firebaseConfigured;
-      let initialSaveOk = guestLocalOnly ? true : backendOnline;
-      let initialSaveErr: string | undefined = initialSaveOk
-        ? undefined
-        : t("toast.serverUnreachableCache");
-
-      if (!loaded) {
-        loaded = createInitialMap();
-        const saveRes = await saveMapDual(loaded);
-        initialSaveOk = saveRes.ok;
-        initialSaveErr = saveRes.error;
-      }
-
-      if (!active) return;
-      pendingNewNodeRef.current = null;
-      setDoc(loaded);
-      setPast([]);
-      setFuture([]);
-      setSelectedIds([loaded.rootIds[0]]);
-      setSelectedCrossLinkId(null);
-      setEditingId(null);
-      await refreshMapList(loaded);
-
-      if (initialSaveOk) {
-        setSaveState("saved");
-        setSaveError(null);
-        setSaveErrorDismissed(false);
-        const timeStr = new Date().toLocaleTimeString([], {
-          hour: "2-digit",
-          minute: "2-digit",
-        });
-        setLastSavedTime(timeStr);
-      } else {
-        setSaveState("error");
-        setSaveError(initialSaveErr || t("toast.serverUnreachableLocal"));
-        setSaveErrorDismissed(false);
-      }
-
-      initializedRef.current = true;
-      initialFitPendingRef.current = true;
-      if (initialFitTimerRef.current) window.clearTimeout(initialFitTimerRef.current);
-      initialFitTimerRef.current = window.setTimeout(() => {
-        initialFitPendingRef.current = false;
-      }, 350);
-
-      requestAnimationFrame(() => {
-        const el = viewportRef.current;
-        if (!el) return;
-        const fit = computeFitViewport(layoutsRef.current, el.clientWidth, el.clientHeight);
-        if (fit) {
-          setViewport(fit);
+        let loaded: MindMapDocument | null = null;
+        if (targetId) {
+          loaded = await loadMapDual(targetId);
         }
-      });
+
+        const guestLocalOnly = !account.authenticated && account.firebaseConfigured;
+        let initialSaveOk = guestLocalOnly ? true : backendOnline;
+        let initialSaveErr: string | undefined = initialSaveOk
+          ? undefined
+          : t("toast.serverUnreachableCache");
+
+        if (!loaded) {
+          loaded = createInitialMap();
+          const saveRes = await saveMapDual(loaded);
+          initialSaveOk = saveRes.ok;
+          initialSaveErr = saveRes.error;
+        }
+
+        if (!active) return;
+        pendingNewNodeRef.current = null;
+        setDoc(loaded);
+        setPast([]);
+        setFuture([]);
+        setSelectedIds([loaded.rootIds[0]]);
+        setSelectedCrossLinkId(null);
+        setEditingId(null);
+        await refreshMapList(loaded);
+
+        if (initialSaveOk) {
+          setSaveState("saved");
+          setSaveError(null);
+          setSaveErrorDismissed(false);
+          const timeStr = new Date().toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+          });
+          setLastSavedTime(timeStr);
+        } else {
+          setSaveState("error");
+          setSaveError(initialSaveErr || t("toast.serverUnreachableLocal"));
+          setSaveErrorDismissed(false);
+        }
+
+        initializedRef.current = true;
+        initialFitPendingRef.current = true;
+        if (initialFitTimerRef.current) window.clearTimeout(initialFitTimerRef.current);
+        initialFitTimerRef.current = window.setTimeout(() => {
+          initialFitPendingRef.current = false;
+        }, 350);
+
+        requestAnimationFrame(() => {
+          const el = viewportRef.current;
+          if (!el) return;
+          const fit = computeFitViewport(layoutsRef.current, el.clientWidth, el.clientHeight);
+          if (fit) {
+            setViewport(fit);
+          }
+        });
+      } finally {
+        if (active) setWorkspaceLoading(false);
+      }
     })();
     return () => {
       active = false;
@@ -785,7 +797,9 @@ export function App() {
       const list = Array.from(files);
       if (list.length === 0) return;
 
-      const imageCount = list.filter((f) => f.type.startsWith("image/")).length;
+      const imageCount = list.filter(
+        (f) => f.type.startsWith("image/") || /\.(png|jpe?g|gif|webp|avif|bmp|svg)$/i.test(f.name)
+      ).length;
       if (imageCount > 0) {
         setUploadingImageCounts((prev) => ({
           ...prev,
@@ -849,6 +863,7 @@ export function App() {
   useEffect(() => {
     const onPaste = async (e: ClipboardEvent) => {
       if (
+        isAppLoading ||
         editingId ||
         shortcutsOpen ||
         imageModalOpen ||
@@ -932,6 +947,7 @@ export function App() {
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
   }, [
+    isAppLoading,
     editingId,
     shortcutsOpen,
     imageModalOpen,
@@ -1218,6 +1234,7 @@ export function App() {
   }, [hasSelection, selectedIds.length, doc, primarySelectedId]);
 
   const anyDialogOpen =
+    isAppLoading ||
     shortcutsOpen ||
     imageModalOpen ||
     subtreeModalOpen ||
@@ -2878,6 +2895,7 @@ export function App() {
     searchOpen,
     searchMatchIdSet,
     activeSearchNodeId,
+    uploadingImageCounts,
     getZoomScale,
     handleSelectNode,
     handleCommitEdit,
@@ -2901,6 +2919,12 @@ export function App() {
 
   return (
     <div className="mf-app">
+      <div
+        className="mf-app-shell"
+        inert={isAppLoading || undefined}
+        aria-hidden={isAppLoading || undefined}
+        aria-busy={isAppLoading || undefined}
+      >
       {saveState === "error" && saveError && !saveErrorDismissed && (
         <div className="mf-save-error-banner" role="alert">
           <div className="mf-save-error-msg">
@@ -3912,6 +3936,42 @@ export function App() {
           onRefreshAccount={refreshAccount}
           onAnnounce={announce}
         />
+      )}
+      </div>
+      {isAppLoading && (
+        <div
+          className="mf-app-loading-overlay"
+          role="status"
+          aria-live="polite"
+          aria-busy="true"
+          onPointerDown={(e) => e.stopPropagation()}
+          onWheel={(e) => e.stopPropagation()}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+        >
+          <div className="mf-app-loading-card">
+            <img
+              src={lazyBear404Url}
+              alt={t("canvas.loadingIllustrationAlt")}
+              width={156}
+              height={156}
+              decoding="async"
+              fetchPriority="high"
+              className="mf-bear-illustration"
+            />
+            <h2>{t("canvas.loadingWorkspaceTitle")}</h2>
+            <p className="mf-app-loading-status">
+              <LoadingSpinner size={18} />
+              <span>
+                {accountLoading
+                  ? t("canvas.loadingAccountDetail")
+                  : t("canvas.loadingNodesDetail")}
+              </span>
+            </p>
+          </div>
+        </div>
       )}
       <Analytics />
     </div>
