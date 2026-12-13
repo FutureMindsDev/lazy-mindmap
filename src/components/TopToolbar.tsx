@@ -486,6 +486,17 @@ export function TopToolbar({
         </button>
 
         <button
+          type="button"
+          className="mf-btn mf-donate-cta-btn"
+          title={t("menu.supportDonate")}
+          aria-label={t("menu.supportDonate")}
+          onClick={onOpenDonate}
+        >
+          <Heart size={15} className="mf-donate-cta-icon" aria-hidden="true" />
+          <span className="mf-donate-cta-label">{t("menu.supportDonate")}</span>
+        </button>
+
+        <button
           ref={menuTriggerRef}
           type="button"
           className="mf-btn mf-hamburger-btn"

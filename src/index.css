@@ -902,6 +902,32 @@ button svg[class*="lucide-chevron"] {
   position: relative;
 }
 
+.mf-donate-cta-btn {
+  min-inline-size: 34px;
+  min-block-size: 34px;
+  padding: 5px 11px;
+  gap: 6px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  border-radius: 8px;
+  border: 1px solid var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent-color);
+  transition: background-color var(--dur-1) var(--ease-spring),
+    border-color var(--dur-1) var(--ease-spring),
+    color var(--dur-1) var(--ease-spring);
+}
+
+.mf-donate-cta-btn:hover {
+  background: var(--accent-color);
+  border-color: var(--accent-color);
+  color: var(--on-accent);
+}
+
+.mf-donate-cta-icon {
+  flex-shrink: 0;
+}
+
 .mf-hamburger-btn {
   min-inline-size: 34px;
   min-block-size: 34px;
@@ -6723,8 +6749,14 @@ dialog.mf-onboarding-coach[open] {
   .mf-floating-label,
   .mf-sync-label,
   .mf-sync-time,
-  .mf-account-label {
+  .mf-account-label,
+  .mf-donate-cta-label {
     display: none;
+  }
+
+  .mf-donate-cta-btn {
+    padding-inline: 0;
+    justify-content: center;
   }
 
   .mf-toolbar {
