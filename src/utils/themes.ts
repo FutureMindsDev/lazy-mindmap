@@ -66,7 +66,9 @@ export const NODE_COLOR_SWATCHES = [
   "#f1f5f9",
 ];
 
-export const NODE_PALETTE_SWATCHES = NODE_COLOR_SWATCHES.slice(0, 14);
+export const NODE_PALETTE_SWATCHES = NODE_COLOR_SWATCHES.filter(
+  (swatch) => swatch !== "#65a30d"
+).slice(0, 13);
 
 export const FONT_SIZE_PRESETS = [
   { label: "Small", size: 12 },
