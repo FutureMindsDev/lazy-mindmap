@@ -127,7 +127,8 @@ function NodeImageTile({
 
   return (
     <figure
-      className={`mf-node-img-wrap ${loaded ? "" : "is-loading"}`.trim()}
+      className={`mf-node-img-wrap ${loaded ? "" : "is-loading mf-img-skeleton"}`.trim()}
+      aria-busy={!loaded}
       style={{
         width: `${img.width || 180}px`,
         margin: 0,
@@ -153,7 +154,7 @@ function NodeImageTile({
       />
       {!loaded && (
         <div className="mf-node-img-loading" role="status" aria-label={t("nodeCard.loadingImageAria")}>
-          <LoadingSpinner size={20} />
+          <LoadingSpinner size={22} />
         </div>
       )}
       {isSelected && !isEditing && (
@@ -224,13 +225,15 @@ function NodeImageTile({
           </button>
         </div>
       )}
-      <span
-        className="mf-img-resize-handle"
-        title={t("nodeCard.resizePhoto")}
-        onPointerDown={(e) => onStartImageResize(e, img)}
-      >
-        ↔
-      </span>
+      {loaded && (
+        <span
+          className="mf-img-resize-handle"
+          title={t("nodeCard.resizePhoto")}
+          onPointerDown={(e) => onStartImageResize(e, img)}
+        >
+          ↔
+        </span>
+      )}
       {img.caption && <figcaption className="mf-img-caption">{img.caption}</figcaption>}
     </figure>
   );
@@ -660,8 +663,8 @@ export const MindMapNodeCard = memo(function MindMapNodeCard({
           />
         ))}
         {pending > 0 && (
-          <div className="mf-node-img-uploading" role="status" aria-live="polite">
-            <LoadingSpinner size={18} />
+          <div className="mf-node-img-uploading mf-img-skeleton" role="status" aria-live="polite" aria-busy="true">
+            <LoadingSpinner size={20} />
             <span>{t("nodeCard.uploadingImages", { count: pending })}</span>
           </div>
         )}
