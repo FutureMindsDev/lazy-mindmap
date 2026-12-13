@@ -2,6 +2,15 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { computeMindMapLayout } from "../utils/layoutEngine";
+import {
+  hexToHsv,
+  hexToRgb as parseHexToRgb,
+  hslToRgb,
+  hsvToHex,
+  normalizeHex,
+  rgbToHex,
+  rgbToHsl as convertRgbToHsl,
+} from "../utils/colorMath";
 import { MIND_THEMES, NODE_COLOR_SWATCHES, NODE_PALETTE_SWATCHES } from "../utils/themes";
 import { buildExportSvgString } from "../utils/exporters";
 import { createInitialMap } from "../utils/treeOps";
@@ -225,5 +234,30 @@ describe("Sprint 8 — Audio & Voice Input Helpers", () => {
     expect(audioExtensionForMime("audio/mp4")).toBe("m4a");
     expect(audioExtensionForMime("audio/ogg;codecs=opus")).toBe("ogg");
     expect(audioExtensionForMime("audio/wav")).toBe("wav");
+  });
+});
+
+describe("CustomColorPicker — Color Math Conversions", () => {
+  it("normalizes 3-digit and 6-digit hex codes and rejects invalid strings", () => {
+    expect(normalizeHex("#abc")).toBe("#aabbcc");
+    expect(normalizeHex("0F766E")).toBe("#0f766e");
+    expect(normalizeHex("  #2563EB  ")).toBe("#2563eb");
+    expect(normalizeHex("#xyz")).toBeNull();
+    expect(normalizeHex("#12345")).toBeNull();
+  });
+
+  it("round-trips RGB, HSV, and HSL color values accurately with clamping", () => {
+    expect(parseHexToRgb("#0f766e")).toEqual({ r: 15, g: 118, b: 110 });
+    expect(rgbToHex({ r: 15, g: 118, b: 110 })).toBe("#0f766e");
+    expect(rgbToHex({ r: -10, g: 300, b: 128.4 })).toBe("#00ff80");
+
+    const hsv = hexToHsv("#2563eb");
+    expect(hsvToHex(hsv)).toBe("#2563eb");
+
+    const hsl = convertRgbToHsl({ r: 37, g: 99, b: 235 });
+    const roundTripped = hslToRgb(hsl);
+    expect(Math.abs(roundTripped.r - 37)).toBeLessThanOrEqual(2);
+    expect(Math.abs(roundTripped.g - 99)).toBeLessThanOrEqual(2);
+    expect(Math.abs(roundTripped.b - 235)).toBeLessThanOrEqual(2);
   });
 });

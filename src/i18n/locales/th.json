@@ -997,5 +997,17 @@
   "errors.AUTH_REQUIRED": "โปรดเข้าสู่ระบบเพื่อใช้งานซิงก์คลาวด์และบัญชีผู้ใช้",
   "errors.MAP_NOT_FOUND": "ไม่พบแผนผังความคิด",
   "errors.FILE_NOT_FOUND": "ไม่พบไฟล์",
-  "errors.NETWORK_ERROR": "ข้อผิดพลาดเครือข่าย — โปรดตรวจสอบการเชื่อมต่ออินเทอร์เน็ต"
+  "errors.NETWORK_ERROR": "ข้อผิดพลาดเครือข่าย — โปรดตรวจสอบการเชื่อมต่ออินเทอร์เน็ต",
+
+  "colorPicker.saturationAria": "ความอิ่มตัวและความสว่างของสี",
+  "colorPicker.hueAria": "เฉดสี (Hue)",
+  "colorPicker.formatSwitchTooltip": "สลับรูปแบบค่าสี (RGB / HEX / HSL)",
+  "colorPicker.formatSwitchAria": "สลับรูปแบบค่าสี ปัจจุบัน {format}",
+  "colorPicker.redAria": "ค่าสีแดง (0–255)",
+  "colorPicker.greenAria": "ค่าสีเขียว (0–255)",
+  "colorPicker.blueAria": "ค่าสีน้ำเงิน (0–255)",
+  "colorPicker.hexAria": "รหัสสี Hex",
+  "colorPicker.hueChannelAria": "มุมเฉดสี Hue (0–360)",
+  "colorPicker.satChannelAria": "ความอิ่มตัว Saturation (0–100%)",
+  "colorPicker.lightChannelAria": "ความสว่าง Lightness (0–100%)"
 }
