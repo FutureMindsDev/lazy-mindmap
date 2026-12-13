@@ -8,6 +8,7 @@ import {
 } from "react";
 import { useToolbarFocusGroup } from "../hooks/useToolbarFocusGroup";
 import { useI18n } from "../i18n/I18nContext";
+import { CustomColorPicker } from "./CustomColorPicker";
 import { FloatingToolbarTooltip } from "./FloatingToolbarTooltip";
 import {
   AlignCenter,
@@ -163,6 +164,7 @@ export function FloatingNodeToolbar({
 }: FloatingNodeToolbarProps) {
   const { t } = useI18n();
   const [panel, setPanel] = useState<ActivePanel>(null);
+  const [customPickerOpen, setCustomPickerOpen] = useState(false);
   const barRef = useRef<HTMLDivElement>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const moreBtnRef = useRef<HTMLButtonElement>(null);
@@ -172,6 +174,7 @@ export function FloatingNodeToolbar({
   const isEyeDropperSupported = typeof getEyeDropperCtor() === "function";
 
   useEffect(() => {
+    setCustomPickerOpen(false);
     return () => {
       eyeDropperAbortRef.current?.abort();
       eyeDropperAbortRef.current = null;
@@ -661,19 +664,15 @@ export function FloatingNodeToolbar({
             >
               <Pipette size={14} aria-hidden="true" />
             </button>
-            <label className="mf-swatch mf-swatch-gradient" title={t("nodeToolbar.customColor")}>
-              <input
-                type="color"
-                aria-label={t("nodeToolbar.customFillAria")}
-                value={pickerFillValue}
-                onChange={(e) =>
-                  onSetColors({
-                    color: e.target.value,
-                    textColor: getContrastTextColor(e.target.value),
-                  })
-                }
-              />
-            </label>
+            <button
+              type="button"
+              className={`mf-swatch mf-swatch-gradient ${customPickerOpen ? "is-selected" : ""}`}
+              aria-label={t("nodeToolbar.customFillAria")}
+              aria-expanded={customPickerOpen}
+              aria-pressed={customPickerOpen}
+              title={t("nodeToolbar.customColor")}
+              onClick={() => setCustomPickerOpen((o) => !o)}
+            />
             <button
               type="button"
               className={`mf-swatch mf-swatch-no-fill ${!effectiveFill ? "is-selected" : ""}`}
@@ -701,6 +700,18 @@ export function FloatingNodeToolbar({
               />
             ))}
           </div>
+          {customPickerOpen && (
+            <CustomColorPicker
+              value={pickerFillValue}
+              ariaLabel={t("nodeToolbar.customFillAria")}
+              onChange={(hex) =>
+                onSetColors({
+                  color: hex,
+                  textColor: getContrastTextColor(hex),
+                })
+              }
+            />
+          )}
         </div>
       )}
 
@@ -737,17 +748,15 @@ export function FloatingNodeToolbar({
             >
               <Pipette size={14} aria-hidden="true" />
             </button>
-            <label className="mf-swatch mf-swatch-gradient" title={t("nodeToolbar.customColor")}>
-              <input
-                type="color"
-                aria-label={t("nodeToolbar.customEdgeAria")}
-                value={pickerEdgeValue}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  onSetColors({ edgeColor: v, borderColor: v });
-                }}
-              />
-            </label>
+            <button
+              type="button"
+              className={`mf-swatch mf-swatch-gradient ${customPickerOpen ? "is-selected" : ""}`}
+              aria-label={t("nodeToolbar.customEdgeAria")}
+              aria-expanded={customPickerOpen}
+              aria-pressed={customPickerOpen}
+              title={t("nodeToolbar.customColor")}
+              onClick={() => setCustomPickerOpen((o) => !o)}
+            />
             {NODE_PALETTE_SWATCHES.map((swatch) => (
               <button
                 key={swatch}
@@ -764,6 +773,13 @@ export function FloatingNodeToolbar({
               />
             ))}
           </div>
+          {customPickerOpen && (
+            <CustomColorPicker
+              value={pickerEdgeValue}
+              ariaLabel={t("nodeToolbar.customEdgeAria")}
+              onChange={(hex) => onSetColors({ edgeColor: hex, borderColor: hex })}
+            />
+          )}
         </div>
       )}
 

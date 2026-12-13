@@ -997,5 +997,17 @@
   "errors.AUTH_REQUIRED": "Please sign in to access cloud sync and account features.",
   "errors.MAP_NOT_FOUND": "Mind map not found.",
   "errors.FILE_NOT_FOUND": "File not found.",
-  "errors.NETWORK_ERROR": "Network error — please check your connection."
+  "errors.NETWORK_ERROR": "Network error — please check your connection.",
+
+  "colorPicker.saturationAria": "Color saturation and brightness",
+  "colorPicker.hueAria": "Hue",
+  "colorPicker.formatSwitchTooltip": "Switch color format (RGB / HEX / HSL)",
+  "colorPicker.formatSwitchAria": "Switch color format, currently {format}",
+  "colorPicker.redAria": "Red channel (0–255)",
+  "colorPicker.greenAria": "Green channel (0–255)",
+  "colorPicker.blueAria": "Blue channel (0–255)",
+  "colorPicker.hexAria": "Hex color value",
+  "colorPicker.hueChannelAria": "Hue angle (0–360)",
+  "colorPicker.satChannelAria": "Saturation percentage (0–100)",
+  "colorPicker.lightChannelAria": "Lightness percentage (0–100)"
 }

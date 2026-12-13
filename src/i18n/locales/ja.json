@@ -997,5 +997,17 @@
   "errors.AUTH_REQUIRED": "クラウド同期とアカウント機能を利用するにはログインしてください。",
   "errors.MAP_NOT_FOUND": "マインドマップが見つかりません。",
   "errors.FILE_NOT_FOUND": "ファイルが見つかりません。",
-  "errors.NETWORK_ERROR": "ネットワークエラー — 接続をご確認ください。"
+  "errors.NETWORK_ERROR": "ネットワークエラー — 接続をご確認ください。",
+
+  "colorPicker.saturationAria": "色の彩度と明度",
+  "colorPicker.hueAria": "色相 (Hue)",
+  "colorPicker.formatSwitchTooltip": "カラー形式を切り替え (RGB / HEX / HSL)",
+  "colorPicker.formatSwitchAria": "カラー形式を切り替え（現在: {format}）",
+  "colorPicker.redAria": "赤チャンネル (0–255)",
+  "colorPicker.greenAria": "緑チャンネル (0–255)",
+  "colorPicker.blueAria": "青チャンネル (0–255)",
+  "colorPicker.hexAria": "HEX カラー値",
+  "colorPicker.hueChannelAria": "色相角度 (0–360)",
+  "colorPicker.satChannelAria": "彩度パーセンテージ (0–100)",
+  "colorPicker.lightChannelAria": "輝度パーセンテージ (0–100)"
 }

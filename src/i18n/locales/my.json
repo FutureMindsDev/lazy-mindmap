@@ -997,5 +997,17 @@
   "errors.AUTH_REQUIRED": "Cloud sync နှင့် အကောင့်ဝန်ဆောင်မှုများ သုံးရန် အကောင့်ဝင်ပါ။",
   "errors.MAP_NOT_FOUND": "Mind map ကို မတွေ့ပါ။",
   "errors.FILE_NOT_FOUND": "ဖိုင်ကို မတွေ့ပါ။",
-  "errors.NETWORK_ERROR": "ကွန်ရက်အမှား — သင့်အင်တာနက်ချိတ်ဆက်မှုကို စစ်ဆေးပါ။"
+  "errors.NETWORK_ERROR": "ကွန်ရက်အမှား — သင့်အင်တာနက်ချိတ်ဆက်မှုကို စစ်ဆေးပါ။",
+
+  "colorPicker.saturationAria": "အရောင်ပြည့်ဝမှုနှင့် အလင်းအမှောင်",
+  "colorPicker.hueAria": "အရောင်တန်ဖိုး (Hue)",
+  "colorPicker.formatSwitchTooltip": "အရောင်ဖော်မတ် ပြောင်းမည် (RGB / HEX / HSL)",
+  "colorPicker.formatSwitchAria": "အရောင်ဖော်မတ် ပြောင်းမည်၊ လက်ရှိ {format}",
+  "colorPicker.redAria": "အနီရောင် တန်ဖိုး (0–255)",
+  "colorPicker.greenAria": "အစိမ်းရောင် တန်ဖိုး (0–255)",
+  "colorPicker.blueAria": "အပြာရောင် တန်ဖိုး (0–255)",
+  "colorPicker.hexAria": "Hex အရောင်ကုဒ်",
+  "colorPicker.hueChannelAria": "Hue ထောင့်တန်ဖိုး (0–360)",
+  "colorPicker.satChannelAria": "Saturation ရာခိုင်နှုန်း (0–100)",
+  "colorPicker.lightChannelAria": "Lightness ရာခိုင်နှုန်း (0–100)"
 }
