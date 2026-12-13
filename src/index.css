@@ -3043,6 +3043,52 @@ dialog.mf-onboarding-coach[open] {
   padding: 0;
 }
 
+.mf-swatch-eyedropper[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.mf-swatch-eyedropper[aria-disabled="true"]:hover {
+  transform: none;
+}
+
+.mf-swatch-gradient {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: conic-gradient(
+    from 0deg,
+    #ef4444,
+    #f59e0b,
+    #eab308,
+    #22c55e,
+    #06b6d4,
+    #3b82f6,
+    #8b5cf6,
+    #ec4899,
+    #ef4444
+  );
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.16);
+  overflow: hidden;
+}
+
+.mf-swatch-gradient:focus-within {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
+}
+
+.mf-swatch-gradient input[type="color"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  border: 0;
+  padding: 0;
+}
+
 /* Node Resize Handles & Quick-Add Button */
 .mf-node-resize-e,
 .mf-node-resize-w {
@@ -6543,7 +6589,8 @@ dialog.mf-onboarding-coach[open] {
   }
 
   .mf-swatch,
-  .mf-swatch-picker {
+  .mf-swatch-picker,
+  .mf-swatch-gradient {
     min-inline-size: 44px;
     min-block-size: 44px;
     height: 44px;

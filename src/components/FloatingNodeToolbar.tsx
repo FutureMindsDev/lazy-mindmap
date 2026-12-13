@@ -60,6 +60,22 @@ import { getNodeFormattingState } from "../utils/treeOps";
 
 type ActivePanel = "color" | "edge-color" | "shape" | "text" | "photo" | "tasks" | "more" | null;
 
+interface EyeDropperResult {
+  sRGBHex: string;
+}
+
+interface EyeDropperInstance {
+  open: (options?: { signal?: AbortSignal }) => Promise<EyeDropperResult>;
+}
+
+type EyeDropperCtor = new () => EyeDropperInstance;
+
+function getEyeDropperCtor(): EyeDropperCtor | undefined {
+  return typeof window !== "undefined"
+    ? (window as unknown as { EyeDropper?: EyeDropperCtor }).EyeDropper
+    : undefined;
+}
+
 interface FloatingNodeToolbarProps {
   selectedNodes: MindMapNode[];
   totalVisibleCount: number;
@@ -151,7 +167,46 @@ export function FloatingNodeToolbar({
   const toolbarRef = useRef<HTMLDivElement>(null);
   const moreBtnRef = useRef<HTMLButtonElement>(null);
   const moreMenuRef = useRef<HTMLDivElement>(null);
+  const eyeDropperAbortRef = useRef<AbortController | null>(null);
   useToolbarFocusGroup(toolbarRef);
+  const isEyeDropperSupported = typeof getEyeDropperCtor() === "function";
+
+  useEffect(() => {
+    return () => {
+      eyeDropperAbortRef.current?.abort();
+      eyeDropperAbortRef.current = null;
+    };
+  }, [panel]);
+
+  const handleEyeDropperPick = async (target: "fill" | "edge") => {
+    const EyeDropperClass = getEyeDropperCtor();
+    if (!EyeDropperClass) return;
+    eyeDropperAbortRef.current?.abort();
+    const controller = new AbortController();
+    eyeDropperAbortRef.current = controller;
+    try {
+      const result = await new EyeDropperClass().open({ signal: controller.signal });
+      if (result?.sRGBHex) {
+        if (target === "fill") {
+          onSetColors({
+            color: result.sRGBHex,
+            textColor: getContrastTextColor(result.sRGBHex),
+          });
+        } else {
+          onSetColors({
+            edgeColor: result.sRGBHex,
+            borderColor: result.sRGBHex,
+          });
+        }
+      }
+    } catch {
+      // Ignore user cancellation / AbortError
+    } finally {
+      if (eyeDropperAbortRef.current === controller) {
+        eyeDropperAbortRef.current = null;
+      }
+    }
+  };
 
   const primary = selectedNodes[0];
   const isMulti = selectedNodes.length > 1;
@@ -592,8 +647,21 @@ export function FloatingNodeToolbar({
           </div>
 
           <div className="mf-swatch-grid mf-swatch-grid-fill">
-            <label className="mf-swatch mf-swatch-picker" title={t("nodeToolbar.customColor")}>
+            <button
+              type="button"
+              className="mf-swatch mf-swatch-picker mf-swatch-eyedropper"
+              aria-label={t("nodeToolbar.eyedropperFillAria")}
+              aria-disabled={!isEyeDropperSupported ? "true" : undefined}
+              title={
+                isEyeDropperSupported
+                  ? t("nodeToolbar.eyedropper")
+                  : t("nodeToolbar.eyedropperUnsupported")
+              }
+              onClick={() => void handleEyeDropperPick("fill")}
+            >
               <Pipette size={14} aria-hidden="true" />
+            </button>
+            <label className="mf-swatch mf-swatch-gradient" title={t("nodeToolbar.customColor")}>
               <input
                 type="color"
                 aria-label={t("nodeToolbar.customFillAria")}
@@ -655,8 +723,21 @@ export function FloatingNodeToolbar({
           </div>
 
           <div className="mf-swatch-grid">
-            <label className="mf-swatch mf-swatch-picker" title={t("nodeToolbar.customColor")}>
+            <button
+              type="button"
+              className="mf-swatch mf-swatch-picker mf-swatch-eyedropper"
+              aria-label={t("nodeToolbar.eyedropperEdgeAria")}
+              aria-disabled={!isEyeDropperSupported ? "true" : undefined}
+              title={
+                isEyeDropperSupported
+                  ? t("nodeToolbar.eyedropper")
+                  : t("nodeToolbar.eyedropperUnsupported")
+              }
+              onClick={() => void handleEyeDropperPick("edge")}
+            >
               <Pipette size={14} aria-hidden="true" />
+            </button>
+            <label className="mf-swatch mf-swatch-gradient" title={t("nodeToolbar.customColor")}>
               <input
                 type="color"
                 aria-label={t("nodeToolbar.customEdgeAria")}
