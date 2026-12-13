@@ -3080,15 +3080,18 @@ dialog.mf-onboarding-coach[open] {
 
 /* Custom Inline Color Picker (no redundant eyedropper, button-styled RGB/HEX/HSL + format tooltip) */
 .mf-cp {
-  border-top: 1px solid var(--border-color);
   margin-top: 10px;
-  padding-top: 10px;
+  padding: 10px;
+  border-radius: 14px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06);
 }
 
 .mf-cp-sv-pad {
   position: relative;
   height: 124px;
-  border-radius: 7px;
+  border-radius: 9px;
   box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.16);
   cursor: crosshair;
   touch-action: none;
