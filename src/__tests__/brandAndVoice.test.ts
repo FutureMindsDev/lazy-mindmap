@@ -109,7 +109,8 @@ describe("Sprint 8 — Deep Teal Brand System & WCAG AA Contrast", () => {
   it("uses Deep Teal as the default theme and bans orange/violet hues across MIND_THEMES and swatches", () => {
     expect(MIND_THEMES.ocean.rootBg).toBe("#0F766E");
     expect(NODE_COLOR_SWATCHES[0]).toBe("#0F766E");
-    expect(NODE_PALETTE_SWATCHES.length).toBe(14);
+    expect(NODE_PALETTE_SWATCHES.length).toBe(13);
+    expect(NODE_PALETTE_SWATCHES).not.toContain("#65a30d");
 
     for (const theme of Object.values(MIND_THEMES)) {
       assertNotOrangeOrViolet(theme.rootBg, `${theme.id}.rootBg`);
